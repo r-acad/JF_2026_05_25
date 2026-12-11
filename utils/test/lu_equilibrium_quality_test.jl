@@ -1,7 +1,5 @@
 using Test, LinearAlgebra, SparseArrays
 
-# Exercise the production solve helpers without loading a complete model or
-# relying on private decks, exported matrices, or a reference executable.
 module LUEquilibriumQualityHarness
 using LinearAlgebra, SparseArrays
 using OpenJFEM.Solver: @solver_stage, _measure_solver_stage, _timed_factorization

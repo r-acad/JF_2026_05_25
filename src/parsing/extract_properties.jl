@@ -6,8 +6,6 @@ function extract_props_shell(cards)
         pid = to_id(parse_reference_number(safe_get(c, 3)))
         mid = to_id(parse_reference_number(safe_get(c, 4)))
         t = parse_reference_number(safe_get(c, 5), 0.0)
-        # MID2 = field 5 (c[6]): blank → membrane-only (Reference V70.5: blank MID2 = no bending stiffness)
-        # 12I/T^3 = field 6 (c[7]), MID3 = field 7 (c[8]), TS/T = field 8 (c[9]), NSM = field 9 (c[10])
         mid2_val = parse_reference_number(safe_get(c, 6), nothing)
         mid2_blank = isnothing(mid2_val) || mid2_val == 0
         mid2 = mid2_blank ? 0 : to_id(mid2_val)
@@ -470,10 +468,6 @@ function extract_pbeam(cards)
             end
         end
 
-        # K1, K2 follow after all stations. The reference solver's PBEAM
-        # default is K1 = K2 = 1.0 (shear-flexible; unlike PBAR, whose blank
-        # K1/K2 omit shear flexibility). An explicit 0.0 still selects the
-        # rigid-shear limit downstream (As -> Inf), matching the reference.
         K1 = Float64(parse_reference_number(safe_get(c, k),   1.0))
         K2 = Float64(parse_reference_number(safe_get(c, k+1), 1.0))
         S1 = Float64(parse_reference_number(safe_get(c, k+2), 0.0))

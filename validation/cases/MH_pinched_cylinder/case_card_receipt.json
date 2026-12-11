@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "MH_pinched_cylinder",
-  "built_utc": "2026-10-19T10:12:25.299877+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "f1ba4f9bc1c87f153fd2084bdf4cb6ceda892284b00a130d030630abd62c547f",
+  "case_metadata_sha256": "71eca645bf7e5172d255ec80d8d4f3e642fdb6023d714e6aa1eec1861a4e3dec",
   "visual_data_sha256": "2ad4688587f7cd55c364f8d1d71b1165be7f1d2af0414c7ac078f3bfe4182e56",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "244c4d45c3d6c1dfad134c54d1d859c12d56c85adbf355587e52598e365e637b",
+    "case_card.pdf": "3be8f4629b00f3ae119f025f31167bb0f08ad7845dd7c0458061a1bbaacb22bd",
     "metrics.csv": "dc78b4c518d7efe5ff86194c4fc3b4d90ed8e0f16bc3e48d3be240bfc69e0176",
     "figures/deformation.png": "6edae5cbd29d1f1fd5ac7f35b01ac0d1b39789b02a4eeb0268a31241919a8c94",
     "figures/deformation.svg": "407f9c5376a61e337682e3ae94436203d41c0afc9780c9fe141563b732642d18",

@@ -168,6 +168,25 @@ function routed_applied_loads(m::Model, loads; params=m.params)
         "structure"=>routing_source_diagnostics(rawstructure,fuel_positions,sources.structure),
         "engine"=>routing_source_diagnostics(rawengines,[s.position for s in rawengines],
             (force=[s.force for s in rawengines],moment=[s.moment for s in rawengines]))))
+    matching=get(loads.summary,"lift_matching",nothing)
+    if matching!==nothing && get(matching,"enabled",false)
+        # Use the actual forces routed to FE grids. VLM lift is in wind axes,
+        # whereas the root shear diagram and support reactions use BASIC Z.
+        source_forces=diagnostics["sources"]
+        aero=source_forces["aerodynamic"]["applied_force_N"]
+        vlm=loads.summary["method"]=="vortex_lattice"
+        alpha=vlm ? Float64(loads.summary["alpha_deg"]) : 0.0
+        half_lift=cosd(alpha)*aero[3]-sind(alpha)*aero[1]
+        diagnostics["vertical_balance"]=Dict(
+            "lift_axis"=>vlm ? "wind" : "BASIC Z",
+            "full_aircraft_target_N"=>2 * matching["target_scaled_half_lift_N"],
+            "full_aircraft_lift_N"=>2 * half_lift,
+            "half_wing_aero_Fz_N"=>aero[3],
+            "structure_Fz_N"=>source_forces["structure"]["applied_force_N"][3],
+            "fuel_Fz_N"=>source_forces["fuel"]["applied_force_N"][3],
+            "engine_Fz_N"=>source_forces["engine"]["applied_force_N"][3],
+            "net_Fz_N"=>sum((s.force[3] for s in targets);init=0.0))
+    end
     terminal=aerodynamic_terminal_diagnostics(m,loads,params);diagnostics["terminal_aerodynamic"]=terminal
     diagnostics["maximum_target_moment"]=if isempty(targets)
         nothing

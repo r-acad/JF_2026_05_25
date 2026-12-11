@@ -27,9 +27,7 @@ SUBCASE 1
   LABEL = Static preload (unit axial compression)
   SPC = 1
   LOAD = 1
-$ The preload field is the part of this SOL 105 case that both solvers agree
-$ is well-posed, so it is requested and used as the parity target for this row.
-$ See validation/README.md, "Tabulated commercial-solver values".
+$ Record the static preload displacement separately from the buckling eigenvalue.
   DISPLACEMENT = ALL
 SUBCASE 2
   LABEL = Buckling eigenvalue
@@ -41,7 +39,6 @@ $ ---- cylindrical coord system: axis along global Z, ref radius along +X
 CORD2C, 1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,+CC1
 +CC1, 1.0, 0.0, 0.0
 $ ---- eigenvalue extraction: subspace inverse iteration ----
-$ EIGB / INV is more robust than EIGRL on the reference solver build.
 $ Range [0, 1e10] brackets sigma_cr ~= 1.27e9 Pa.
 EIGB, 1, INV, 0.0, 1.0E10, 4
 $ ---- drilling DOF: the in-plane drilling rotation (local Rz) carries no

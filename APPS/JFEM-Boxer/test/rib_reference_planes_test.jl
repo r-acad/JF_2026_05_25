@@ -103,3 +103,64 @@ end
     @test payload["default_plane_reference"]=="normal_to_chords_plane"
     @test payload["ribs"][2]["plane_normal"]≈collect(selected.normal)
 end
+
+@testset "Tilted rib at a sharp spar corner" begin
+    p = merge(rib_reference_fixture(), Dict{String,Any}(
+        "planform.area"=>4., "planform.aspect_ratio"=>4., "planform.dihedral"=>6.,
+        "box.end_eta"=>1., "box.rib_pitch"=>.5, "box.stringer_pitch"=>.12,
+        "box.front_spar_xc"=>.2, "box.rear_spar_xc"=>.55,
+        "box.front_spar_points"=>[Dict("eta"=>.5,"dxc"=>.02)],
+        "box.rear_spar_points"=>[Dict("eta"=>.5,"dxc"=>.02,"stringer_angle"=>0.)],
+        "mesh.elements_spar_height"=>3,
+        "ribs.masters"=>[Dict("eta"=>.5,"pitch"=>.5,"angle"=>90.,
+                              "mode"=>"flight_direction","plane"=>"normal_to_midplane")]))
+    for model in ("beam","shell")
+        p["stringers.model"] = model
+        p["properties.stringer_flange_width"] = .025
+        m = RP.build_model(first(RP.normalize_params(p)))
+        @test RP.all_checks_pass(m)
+        grid = m.grid
+        jr = only(j for j in grid.ribs if grid.etas[j+1] == .5)
+        @test grid.lower_etas[end,jr+1] > .5 > grid.upper_etas[end,jr+1]
+        # With three through-height cells the kink crosses the middle cell's
+        # rib edge. Only one triangle on each side of each spar is needed.
+        web_trias = [s for s in m.groups if s.kind == :tria && RP.component_base_pid(s.pid) == RP.PID_SPAR_WEB]
+        @test sum(length(s.eids) for s in web_trias) == 4
+        @test all(s -> s.kind != :tria || isempty(s.eids) || s in web_trias, m.groups)
+        nodes(pid) = Set(id for s in m.groups if RP.component_base_pid(s.pid)==pid for id in s.conn)
+        for i in (0,RP.ni(grid)), skin in (RP.PID_SKIN_UPPER,RP.PID_SKIN_LOWER)
+            shared = intersect(nodes(skin), nodes(RP.PID_SPAR_WEB), nodes(RP.PID_SPAR_CAP))
+            @test count(id -> m.node_keys[id][1]==i && abs(m.xyz[3id-1]/m.wing.semispan-.5)<1e-10, shared) == 1
+        end
+        eids = [eid for s in m.groups for eid in s.eids]
+        @test allunique(eids)
+    end
+end
+
+@testset "Smooth vertical-shift stations on inclined ribs" begin
+    p = rib_reference_fixture()
+    p["planform.dihedral"] = 6.
+    p["ribs.plane"] = "normal_to_midplane"
+    p["loft.vertical_shift_stations"] = [Dict("eta"=>e,"shift_percent"=>v) for (e,v) in ((.1,0.),(.45,2.),(.8,4.))]
+    for method in ("cosine","linear")
+        p["loft.vertical_shift_interpolation"] = method
+        for model in ("beam","shell")
+            p["stringers.model"] = model
+            m = RP.build_model(p)
+            @test RP.all_checks_pass(m)
+            @test !(.45 in RP.loft_kink_etas(m.wing))
+            # The linear schedule starts and ends inside the wing. Its slope
+            # changes at both clamped ends. The cosine has zero end slopes.
+            knots = [m.xyz[3id-1]/m.wing.semispan for (id,key) in enumerate(m.node_keys)
+                     if key[1]==0 && key[3]<0]
+            if method == "linear"
+                @test all(e -> any(k -> abs(k-e)<1e-10, knots), (.1,.8))
+                @test all(k -> min(abs(k-.1),abs(k-.8))<1e-10, knots)
+            else
+                @test .45 in m.grid.etas
+                @test isempty(knots)
+                @test all(s -> !endswith(s.name,"_KINKS"), m.groups)
+            end
+        end
+    end
+end

@@ -291,7 +291,7 @@
     }
   ],
   "visual_file": "results/visual_data.json",
-  "solver_revision": "a70f997cce40",
+  "solver_revision": "Archived solver build used for this recorded run",
   "run_date": "2026-10-19",
   "equations": [
     "F_2D=diag(lambda,mu); E_GL,2D=(F_2D^T*F_2D-I_2D)/2; thickness strain condensed by plane stress",

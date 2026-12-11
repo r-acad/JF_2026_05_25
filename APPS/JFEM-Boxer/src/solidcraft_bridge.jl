@@ -45,6 +45,7 @@ mutable struct SolidCraftBridge
     cli_path::String
     address::String
     server_info::Dict{String,Any}
+    tools::Set{String}
     timeout::Float64
     cancelled::Function
     request_lock::ReentrantLock
@@ -141,7 +142,18 @@ end
 
 function solidcraft_tool!(bridge::SolidCraftBridge,name::AbstractString,args=Dict{String,Any}();timeout::Real=bridge.timeout)
     deadline=time()+timeout
-    result = solidcraft_rpc!(bridge,"tools/call",Dict("name"=>name,"arguments"=>args);timeout)
+    tool,arguments = name,args
+    if !(name in bridge.tools)
+        if name == "list_commands"
+            tool,arguments = "find_commands",Dict("query"=>args["filter"],"limit"=>30)
+        else
+            id,params = name == "execute" ? (args["command"],args["params"]) :
+                name == "save" ? ("file.save",args) :
+                name == "new_design" ? ("file.new",args) : throw(ArgumentError("Unavailable SolidCraft tool: $name"))
+            tool,arguments = "call_command",Dict("id"=>id,"params"=>params)
+        end
+    end
+    result = solidcraft_rpc!(bridge,"tools/call",Dict("name"=>tool,"arguments"=>arguments);timeout)
     while true
         value = solidcraft_decode(result)
         message = value isa AbstractString ? value : ""
@@ -156,7 +168,7 @@ function solidcraft_tool!(bridge::SolidCraftBridge,name::AbstractString,args=Dic
         end
         get(result,"isError",false) && throw(solidcraft_tool_error(name,value))
         value isa AbstractDict && get(value,"ok",true)===false && throw(solidcraft_tool_error(name,value))
-        return value
+        return tool == "find_commands" ? value["matches"] : value
     end
 end
 
@@ -175,7 +187,7 @@ function solidcraft_mcp_session(cli_path::AbstractString,args::Vector{String};
         rethrow(error)
     end
     bridge = SolidCraftBridge(process,Channel{Any}(128),nothing,path,io,temporary_log,
-        app_process,String(app_path),String(cli_path),String(address),Dict{String,Any}(),Float64(timeout),cancelled,ReentrantLock(),0,false)
+        app_process,String(app_path),String(cli_path),String(address),Dict{String,Any}(),Set{String}(),Float64(timeout),cancelled,ReentrantLock(),0,false)
     bridge.reader = @async begin
         try
             for line in eachline(process)
@@ -198,7 +210,10 @@ function solidcraft_mcp_session(cli_path::AbstractString,args::Vector{String};
         solidcraft_send!(bridge,Dict("jsonrpc"=>"2.0","method"=>"notifications/initialized"))
         catalog=solidcraft_rpc!(bridge,"tools/list")
         names=Set(String(tool["name"]) for tool in get(catalog,"tools",Any[]))
-        required=Set(["new_design","batch","inspect_design","save","execute"])
+        bridge.tools=names
+        required=Set(["batch","inspect_design","measure"])
+        "call_command" in names || union!(required,["new_design","save","execute"])
+        "find_commands" in names || push!(required,"list_commands")
         missing=setdiff(required,names)
         isempty(missing) || throw(ErrorException("SolidCraft MCP is missing required tools: "*join(sort!(collect(missing)),", ")))
         return bridge

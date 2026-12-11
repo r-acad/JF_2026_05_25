@@ -254,7 +254,26 @@ function run_solidcraft_export!(job, params, options)
         checkpoints = solidcraft_cap_checkpoints_supported(bridge)
         for (index, body) in enumerate(bodies)
             progress("Creating $(body["name"])")
-            receipt,retried = solidcraft_construct_body!(bridge,job,body,index,checkpoints,progress)
+            receipt,retried = try
+                solidcraft_construct_body!(bridge,job,body,index,checkpoints,progress)
+            catch failure
+                if !(failure isa InterruptException) && !solidcraft_export_cancelled(job)
+                    # A standalone script can be replayed with solidcraft-cli eval
+                    # without rebuilding the hundreds of preceding wing bodies.
+                    try
+                        solidcraft_export_receipt(job.folder,"failed_component",Dict("commands"=>body["commands"]))
+                        lock(SOLIDCRAFT_EXPORT_LOCK) do
+                            job.result["component_script"] = joinpath(job.folder,"failed_component.json")
+                            retry_path = joinpath(job.folder,"body_"*lpad(index,5,'0')*"_cap_retry.json")
+                            isfile(retry_path) && (job.result["cap_retry_script"] = retry_path)
+                        end
+                    catch receipt_error
+                        receipt_error isa InterruptException && rethrow()
+                        @warn "Could not save standalone SolidCraft component" exception=receipt_error
+                    end
+                end
+                rethrow()
+            end
             cap_retries += retried
             solidcraft_export_receipt(job.folder,"body_"*lpad(index,5,'0'),receipt)
             lock(SOLIDCRAFT_EXPORT_LOCK) do
@@ -353,6 +372,10 @@ function run_solidcraft_export!(job, params, options)
             else
                 job.state = "failed"
                 job.message = "SolidCraft export failed during "*job.message*". "*sprint(showerror,error)
+                if haskey(job.result,"component_script")
+                    job.message *= " Standalone component script: "*job.result["component_script"]
+                    haskey(job.result,"cap_retry_script") && (job.message *= " Alternate capping script: "*job.result["cap_retry_script"])
+                end
                 haskey(job.result,"path") && (job.message *= " The complete native model is saved and can be opened using the path below.")
             end
         end

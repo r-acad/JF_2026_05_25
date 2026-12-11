@@ -1,30 +1,6 @@
-# Finite-element conversion of beam cross-sections.
-#
-# PBARL, PBEAML, PBRSECT and PBMSECT sections are converted to PBAR/PBEAM values with a
-# finite-element solution on the section, the conversion method of the input format. The method
-# was established on six section meshes of the reference solver and on its printed properties
-# for 90 library sections:
-#   - elements are six-node triangles; the Saint-Venant warping solution on the reference meshes
-#     reproduces the printed area, inertias, torsion constant and shear factors to the printed
-#     digits;
-#   - boundary subdivision: target size h = sqrt(area)/SECTION_SIZE_DIVISOR; a straight outline
-#     segment of length L gets N equal edges, N the largest power of two not above L/h (at least
-#     one); next to a re-entrant corner the nearest of those edges is cut into 1/4, 1/4, 1/2 of its
-#     length and the next one into two halves;
-#   - a re-entrant corner is surrounded by four triangles whose interior edges are about as long as
-#     the smallest boundary edge at the corner.
-# The edge counts of the exported meshes bound the size factor h/sqrt(area) above 0.1159 and at
-# most 0.125; the value used, 1/8.3, is the middle of that interval. Over the 85 non-circular
-# library sections the torsion constant differs from the reference by 0.17 % rms (0.43 % at most)
-# and this spread is the same for every factor in the interval, so the choice inside it is not
-# a tuned quantity. The interior triangulation of the reference is unstructured and is not
-# reproduced: interior points come from a Delaunay refinement to a graded size field, and that
-# difference is what the remaining spread measures.
-#
-# Section coordinates are (z, y): z along the element z axis (horizontal in the section figures),
-# y along the element y axis. I1 = integral y^2, I2 = integral z^2, I12 = integral y z about the
-# centroid. Shear factors are the energy-equivalent values of the two Poisson problems with unit
-# bending-stress gradients, without Poisson coupling (6/7 for a circle, 5/6 for a rectangle).
+# Finite-element beam-section properties. The boundary follows the library profile.
+# A graded triangular mesh resolves the Saint-Venant warping field. Re-entrant
+# corners receive smaller edges, and section integrals supply the torsion and shear properties.
 
 const SECTION_SIZE_DIVISOR = 8.3
 const SECTION_GRADATION = 0.4
@@ -65,8 +41,7 @@ end
 """
     section_library_loops(type, dims)
 
-Outline of a beam-library section as loops of (z, y) points, the outer loop first. Every
-definition was checked against the area and inertias of the reference solver.
+Outline of a beam-library section as loops of (z, y) points, the outer loop first.
 Returns `nothing` for a section type without a definition here.
 """
 function section_library_loops(type::AbstractString, dims)

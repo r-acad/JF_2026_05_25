@@ -59,7 +59,6 @@
     "repository\\Manifest.toml": "063530f1bd504a40ff9bb3a44dcec84735d960d7e4da41819a218577d1244ec3",
     "recorded_validation_driver.jl": "76c4ffe8a45634ddfeac74e111ebac091c5289b220a5e78c24aaae35deef798f"
   },
-  "git_head_at_start": "b74dcdff3fee727f93400f328dc44691bd9ad9e3",
   "input_include_tree_hashes": {
     "run_uCRM-9_static_cruise_coarse.bdf": {
       "Mesh/Coarse/FEM/run_uCRM-9_static_cruise_coarse.bdf": "eac1d58b300a7200cdf17722c3a37fdc4f82efc7af20c8388cdace94fd163450",

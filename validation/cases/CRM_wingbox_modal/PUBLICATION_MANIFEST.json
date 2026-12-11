@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "CRM_wingbox_modal",
-  "solver_revision": "a70f997",
-  "built_utc": "2026-10-19T11:48:55.289007+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Reproducibility / historical regression",
   "artifact_provenance": "Explicitly curated public source inputs, actual JFEM numerical outputs, independent references and reviewed figures/PDF. See attribution, source and image receipts.",
   "files": {
     "case.json": {
-      "sha256": "a373fd204a9ab439a3e9ea1ceb827459fa042e17b7b97612ed94dda92582d325",
-      "bytes": 3699
+      "sha256": "4f656b4178fd60256ae367fb8b7f4ea003b9a5a9bca9f6990b38c2ce6d79c1bb",
+      "bytes": 3740
     },
     "case_card.pdf": {
-      "sha256": "119a9c30ca9d99966dbb17710b7cf42946efc19829aac786f079ec96ae4d482e",
-      "bytes": 480095
+      "sha256": "8fc304eb052973dc4c91312562d5b5fb6062783fb3e4554a66962bbd574c18ca",
+      "bytes": 480071
     },
     "case_card_receipt.json": {
-      "sha256": "8d8cf37b5d5f822863ac827a71a70a92e335f12806059bacb6f41bb53d1e07a7",
-      "bytes": 1538
+      "sha256": "53a672d1807b26db54da312cf3d3d1023f6fb07da4dddd5a46398be7a7eb12da",
+      "bytes": 1517
     },
     "figures/boxer/01_model_solid_isometric.json": {
       "sha256": "253c2ab690640ac770a7a637ac051739ec91fc57385d3ba275ea8ba6d84edab4",
@@ -195,8 +195,8 @@
       "bytes": 5431256
     },
     "results/provenance.json": {
-      "sha256": "3628b2496e65bb9887f905f8396bffe36affb00c6d448c2bc920efaf36b12580",
-      "bytes": 1048
+      "sha256": "de643e3a6f5a9ba0af91846d8a13c63157138d63214b71dabc0b775c5ce11add",
+      "bytes": 1056
     },
     "results/results.json": {
       "sha256": "788d5cc564f345073c1bcd2efefb79fa13e64d69faac6b2d39ce88cf02eedd7a",

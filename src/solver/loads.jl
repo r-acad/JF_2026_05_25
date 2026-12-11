@@ -565,12 +565,6 @@ function _resolve_loads!(model, sid::Int, scale, id_map, elem_map, node_coords,
                 else
                     load_dir = normalize(normal_vec)
                 end
-                # 2026-08-05: CTRIA3 pressure lumping is the same equal-share
-                # force rule as every other face (A*p/n per node, no nodal
-                # moments), matching the reference solver. The former special
-                # path routed transverse pressure through the removed macro-quad
-                # condensation, which added a partial nodal-moment component the
-                # reference does not produce.
                 if length(nids) in (6, 8)
                     # CQUAD8 / CTRIA6: consistent forces of the quadratic surface.
                     fixed_direction = haskey(pload, "N") && norm(pload["N"]) > 1e-30 ? load_dir : nothing

@@ -10,7 +10,7 @@
   "julia_version": "1.13.1",
   "wall_seconds_including_compilation": 101.0827222,
   "source_receipt_sha256": "728043d16b80287a53eeeb9bbb0790f09cd0d3d2269bfb65eab7021fafcef005",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "published_files": {
     "BA_cylinder_axial_buckling_N32x08_EIGRL.BUCKLING.JSON": "2c16839d024107298d55b0d107ea33dffe680b06bbb16c1d0dcbc9a7f5533d9c",
     "BA_cylinder_axial_buckling_N32x08_EIGRL.jfem": "899283321ea1c6548d64e234e74e381e67240f39e9ad3b8cb342df299c7d2fb8",

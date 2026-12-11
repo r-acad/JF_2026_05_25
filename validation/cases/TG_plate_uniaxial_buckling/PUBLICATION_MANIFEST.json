@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "TG_plate_uniaxial_buckling",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Independent analytical verification",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "683aac6f08d97eb864c68b37c5b0416c70e26a86efcacac23e193a9163893904",
-      "bytes": 2820
+      "sha256": "8fb994a0a8403fcba04a4ad82661108c80ef9f4a1f72f4cc2ff5ae73814f819e",
+      "bytes": 2861
     },
     "case_card.pdf": {
-      "sha256": "74b720afa467aee2ce13f50187c0b0e407b36e5c0ad5e23edc5ae4483c4bb019",
-      "bytes": 444943
+      "sha256": "1314da35a7a144108d32a9616ac9326a899675d25d0c6a32497ca6c7d6a31b16",
+      "bytes": 444923
     },
     "case_card_receipt.json": {
-      "sha256": "027b8485120c8617cf4b9a685b3bf027621adcf49952aa46420ee0af4c5a8d20",
-      "bytes": 1305
+      "sha256": "26b4c29c6423e6d13f533b2c8f49240a278c60f843f6d33b3e32cfb613402637",
+      "bytes": 1285
     },
     "figures/deformation.png": {
       "sha256": "12562c7931032afd9efb3ea710df00a4bae840a6558cb0cbaa51b5ece383af3f",
@@ -47,12 +47,12 @@
       "bytes": 268
     },
     "model.bdf": {
-      "sha256": "79e741bbb3d88882153f2fd7f2e47f65952e8a3e40b11f27f68bfa67fa2f14d5",
-      "bytes": 4784
+      "sha256": "55abee4f437b9b8be05199e50dd0bd57f40666fd4d51260854b5d1bf327a4714",
+      "bytes": 4546
     },
     "results/provenance.json": {
-      "sha256": "a88042bc71b569604c0162a6e69e5b8139ddcc284f57a6280a064dc226d440e7",
-      "bytes": 1184
+      "sha256": "9af6f88ddd7b7cae5939e661ddb285f00286718c9e6ae3b6d4c3a85d35bc6805",
+      "bytes": 1467
     },
     "results/results.json": {
       "sha256": "2f7e475dffb303b7674b10b67ab47b3dfa7db6dd53a65d105fe5e99f1001fd81",

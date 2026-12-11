@@ -134,12 +134,7 @@ function handle_import_reference_prepare(st,req)
     end
 end
 
-"""Browse files on this computer without a detached desktop dialog.
-
-An ownerless Windows OpenFileDialog can remain hidden behind the browser,
-leaving its HTTP request waiting indefinitely. Listing local paths in the app
-keeps cancellation/navigation visible and retains automatic INCLUDE access.
-"""
+"""List local entries for in-app navigation when a desktop chooser is unavailable."""
 function imported_directory_listing(raw;default_directory=homedir(),all_files=false,offset=0,limit=500)
     directory=strip(String(raw));isempty(directory)&&(directory=default_directory)
     length(directory)<=32767&&!occursin('\0',directory)||throw(ArgumentError("Invalid folder path"))
@@ -177,12 +172,14 @@ end
 
 function handle_import_reference_pick(st,req)
     try
-        Sys.iswindows()||throw(ArgumentError("The native path picker is available on Windows. Paste the full main-deck path to read this computer's INCLUDE tree."))
-        raw=isempty(req.body) ? Dict() : JSON.parse(String(req.body))
+        raw=study_save_request(req)
+        mode=String(get(raw,"mode","open"))
+        mode in ("open","folder")||throw(ArgumentError("Choose a file or folder."))
         initial=String(get(raw,"path",st.root));format=String(get(raw,"format","auto"))
         format in ("auto","reference","abaqus")||throw(ArgumentError("Invalid source format"))
         length(initial)<=32767&&!occursin('\0',initial)||throw(ArgumentError("Invalid initial path"))
-        result=native_windows_file_dialog(:open;initial,format)
+        initial=isempty(initial) ? st.root : normpath(joinpath(st.root,initial))
+        result=desktop_path_dialog(Symbol(mode);initial,format)
         json_response(result)
     catch err
         error_response("Open file dialog: "*describe_error(err))

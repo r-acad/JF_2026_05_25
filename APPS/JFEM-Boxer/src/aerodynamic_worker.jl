@@ -21,7 +21,8 @@ function run_aerodynamic_request(input;runtime=Dict(),reused=false,persistent=fa
     started=time()
     try
         request=JSON.parsefile(input)
-        result=WingFEGen.run_aerodynamic_study(request["parameters"],request["settings"];mesh_only=request["mesh_only"],progress=write_progress)
+        save_wake = data -> SensitivityFileIO.write_text(joinpath(folder,"wake_diagnostic.json"),JSON.json(data))
+        result=WingFEGen.run_aerodynamic_study(request["parameters"],request["settings"];mesh_only=request["mesh_only"],progress=write_progress,on_wake_failure=save_wake)
         result["signature"]=request["signature"]
         result["runtime"]=merge(Dict{String,Any}(runtime),Dict("julia_threads"=>Threads.nthreads(),"blas_threads"=>BLAS.get_num_threads(),
             "worker_pid"=>getpid(),"persistent_worker"=>persistent,"worker_reused"=>reused,

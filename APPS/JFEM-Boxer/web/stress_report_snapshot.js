@@ -50,8 +50,11 @@
   const small=JSON.stringify({allowables:context.allowables,assessmentPolicy:context.assessmentPolicy,assessmentPolicyWarnings:context.assessmentPolicyWarnings,componentFixities:context.componentFixities,expectedCases:context.expectedCases,
    caseLabels:entries(context.caseLabels),eulerFixity:context.eulerFixityCoefficient,eulerEndFactor:context.eulerEndFactor,skinFixity:context.skinFixityCoefficient,
    generated:context.generated,sourceUnits:context.sourceUnits,layoutToken:context.layoutToken??context.layout_token},(_,value)=>typeof value==='number'&&!Number.isFinite(value)?String(value):value);
-  const values=[context.studyEpoch,context.signature,context.meshIdentity,context.elements,context.cases,context.panels,context.componentGroups,
-   context.eulerColumns,context.stringerBlades,context.skinBucklingPanels,context.componentBuckling,small];
+  const values=[context.studyEpoch,context.signature,context.meshIdentity,context.cases,small];
+  // A generated model's definition and full mesh identity survive rebuilding
+  // identical viewport buffers. Imported models also need their property objects.
+  if(!context.generated||!context.signature||!context.meshIdentity)values.push(context.elements,context.panels,context.componentGroups,
+   context.eulerColumns,context.stringerBlades,context.skinBucklingPanels,context.componentBuckling);
   for(const[id,parent]of entries(context.cases)){
    values.push(id,parent,parent?.analysis,parent?.analysis_type,parent?.solution,parent?.modeKind);
    const variants=entries(parent?.variants);
@@ -90,5 +93,5 @@
   }
   return{select,reset};
  }
- return{create};
+ return{create,stamp,same};
 });

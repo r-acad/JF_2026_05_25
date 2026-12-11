@@ -4,8 +4,8 @@ include(joinpath(@__DIR__,"..","src","WingFEGen.jl"))
 const W=WingFEGen
 function solver_parser_path()
     explicit = strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""))
-    container = abspath(joinpath(@__DIR__,"..",".."))
-    candidates = isempty(explicit) ? [container,joinpath(container,"01_PUBLIC_PROJECT_REPOSITORY","JFEM")] : [abspath(explicit)]
+    container = abspath(joinpath(@__DIR__,"..","..",".."))
+    candidates = isempty(explicit) ? [container] : [abspath(explicit)]
     for root in candidates
         parser = joinpath(root,"src","parsing","ReferenceParser.jl")
         isfile(parser) && return parser

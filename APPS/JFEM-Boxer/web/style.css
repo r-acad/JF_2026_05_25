@@ -1,3 +1,7 @@
+.output-folder-controls { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.output-folder-controls > input { flex: 1 1 8rem; min-width: 0; }
+.output-folder-controls > button { flex: 0 0 auto; }
+
 /* =========================================================================
    JFEM-Boxer web app styling
    ========================================================================= */
@@ -602,8 +606,19 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 #sidebar { grid-column: 1; min-width: 0; overflow: hidden; }
 #sidebar > .panel-heading { display: flex; align-items: center; flex: 0 0 auto; padding: 7px 12px; min-height: 34px; margin: 0; border-bottom: 1px solid var(--line); font-size: 11px; text-transform: none; letter-spacing: .2px; color: #b7c9da; }
 #sidebar > .panel-heading .panel-toggle { margin: 0 9px 0 0; }
-#workspace-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#btn-max-drawing { margin-left: auto; padding: 3px 8px; font-size: 11px; flex: 0 0 auto; }
+#sidebar > .panel-heading { flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px; }
+#sidebar > .panel-heading .panel-toggle { margin-right: 3px; }
+#workspace-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Help and lock buttons of a heading that repeats the panel title (syncWorkspaceHeading). */
+.workspace-title-tools { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }
+.workspace-title-tools:empty { display: none; }
+.workspace-title-tools > button { flex: 0 0 auto; margin: 0; }
+.workspace-title-tools > .parameter-lock { padding: 3px 8px; font-size: 11px; }
+.workspace-title-tools > :is(.help-icon,.help-button) { width: 19px; height: 19px; flex: 0 0 19px; }
+.parameter-heading.title-merged { display: none; }
+#sidebar.panel-collapsed .workspace-title-tools { display: none; }
+#btn-max-drawing { padding: 3px 8px; font-size: 11px; flex: 0 0 auto; }
+.workspace-title-tools:empty ~ #btn-max-drawing { margin-left: auto; }
 
 .drawing-workbench,.drawing-stage,.drawing-parameters { display: contents; }
 @media (min-width:1100px) {
@@ -743,6 +758,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 }
 #deck-status.deck-stale { color:#f2c16c; }
 .nonlinear-warning { border: 1px solid #ff5668; background: #4d101bea; color: #ffe2e5; padding: 9px 11px; border-radius: 5px; font-size: 12px; line-height: 1.5; }
+#case-lift-balance { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25em .8em; font-variant-numeric: tabular-nums; }
+#case-lift-balance strong { grid-column: 1 / -1; }
+#case-lift-balance span:nth-of-type(even) { text-align: right; }
+#case-lift-balance span:nth-last-child(-n+2) { font-weight: 600; border-top: 1px solid #52718d; padding-top: .25em; }
+#stale-analyze-fem { pointer-events: auto; margin-left: .5em; }
 #result-notices { position: absolute; top: 12px; left: 16px; max-width: min(480px, 56%); pointer-events: none; z-index: 5; display: grid; gap: 8px; }
 #result-notices #comparison-key { position: static; max-width: none; margin: 0; }
 #load-clock { position: absolute; top: 12px; right: 16px; display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: #131e2cf0; border: 1px solid #53687e; border-radius: 7px; color: #eaf3ff; pointer-events: none; z-index: 5; }

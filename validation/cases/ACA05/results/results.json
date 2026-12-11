@@ -465,6 +465,6 @@
     "scope": "Homogeneous in-plane finite-strain plane-stress St Venant-Kirchhoff membrane verification. All normal displacement and rotational DOFs constrained. This tests geometric nonlinear equations, not finite-rotation bending, plasticity, or measured material response."
   },
   "scope": "Homogeneous in-plane finite-strain reduced plane-stress St Venant-Kirchhoff membrane verification. Thickness strain is condensed, not fixed to zero. All normal displacement and rotational DOFs constrained. This tests geometric nonlinear equations, not finite-rotation bending, plasticity, or measured material response.",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "source_snapshot_file": "results/solver_source_sha256.json"
 }

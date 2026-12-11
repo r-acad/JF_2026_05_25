@@ -20,6 +20,22 @@ for(const factor of [.02,.5,1.1,2,10]){
 for(const deltaMode of [0,1,2]){
   const normal=V.wheelZoomFactor({deltaY:-3,deltaMode,altKey:false}),fine=V.wheelZoomFactor({deltaY:-3,deltaMode,altKey:true});near(Math.log(fine),.1*Math.log(normal));
 }
+// Ctrl or Cmd with Shift zooms the image ten times finer; Shift alone does not. With Shift the browser
+// reports the wheel as a horizontal delta, which is used then.
+{
+  const step=event=>Math.log(V.wheelZoomFactor(event));
+  const coarse=step({deltaY:-100,ctrlKey:true}),fine=step({deltaY:-100,ctrlKey:true,shiftKey:true});
+  near(fine,.1*coarse);near(step({deltaY:-100,metaKey:true,shiftKey:true}),fine);near(step({deltaY:0,deltaX:-100,ctrlKey:true,shiftKey:true}),fine);
+  near(step({deltaY:-100,shiftKey:true}),coarse);near(step({deltaY:0,deltaX:-100}),0);
+}
+// Image zoom field: two decimals, and a step of one percent from the value shown.
+{
+  assert.equal(V.imageZoomPercent(4.4816891,1),448.17);assert.equal(V.imageZoomPercent(2,1),200);assert.equal(V.imageZoomPercent(1e-9,1),.01);
+  const field={};V.showImageZoom(field,448.16891);assert.deepEqual(field,{step:"1",min:"0.17",value:"448.17"});
+  V.showImageZoom(field,250);assert.deepEqual(field,{step:"1",min:"1",value:"250"});
+  V.showImageZoom(field,99.999);assert.deepEqual(field,{step:"1",min:"1",value:"100"});
+  V.showImageZoom(field,0.004);assert.deepEqual(field,{step:"1",min:"0.01",value:"0.01"});
+}
 const normal=V.zoomTransform({...state,pin:null},"viewport",2,{x:100,y:80});
 assert.deepEqual(normal,{x:80,y:-144,scale:3.5});
 assert.throws(()=>V.imageTransformAtPin({image:{x:32768,y:1},drawing:{x:0,y:0}},1e4));

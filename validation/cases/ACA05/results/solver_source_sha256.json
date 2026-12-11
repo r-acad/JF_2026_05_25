@@ -1,5 +1,5 @@
 {
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "sha256": {
     "src/BucklingOutput.jl": "7de6214af2804a73f42c3dbb3066c1dc41ab33b8d73bdfbb238b6c064914f955",
     "src/Export.jl": "32b1641d9ac8b3310064ec31d19e068044d86d0c2e83507868ecd23153e0499a",

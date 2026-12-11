@@ -1,17 +1,17 @@
 (function(){
  'use strict';const api=WingReserveFactorTableData,get=id=>document.getElementById(id),CHANNEL='JFEM-Boxer.reserve-factor-table.v1',token=location.hash.slice(1),parent=window.opener,origin=location.origin;
- let snapshot={report:null},model=null,connected=false,lastSeen=Date.now(),initialized=false,page=0,clearedMessage='';const PAGE_SIZE=200;const propertyDrafts=new Map();
+ let snapshot={report:null},model=null,connected=false,lastSeen=Date.now(),preferredComponent='skins',preferredView='grid',page=0,clearedMessage='';const PAGE_SIZE=200;const propertyDrafts=new Map();
  const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
  const send=(type,payload={})=>{if(parent&&!parent.closed)parent.postMessage({channel:CHANNEL,token,type,...payload},origin);};
  const options=()=>({component:get('structural-group').value||'all',view:get('table-view').value,filter:get('property-filter').value,palette:get('table-palette').value,presentation:get('table-presentation').value,onlyBelowOne:get('only-below-one').checked});
  const shown=value=>api.format(value),finite=Number.isFinite,millimeters=value=>finite(value)?shown(value*1000):'Unavailable';
  function controls(){
-  const selected=get('structural-group'),view=get('table-view'),previous=selected.value;
+  const selected=get('structural-group'),view=get('table-view');
   const available=api.build({...snapshot,component:'all',view:'flat'}).components||[];
   selected.replaceChildren();
   for(const item of available){const option=node('option',item.label);option.value=item.id;selected.append(option);}
-  selected.value=available.some(item=>item.id===previous)?previous:'all';
-  if(!initialized){view.value='flat';initialized=true;}
+  selected.value=available.some(item=>item.id===preferredComponent)?preferredComponent:'all';
+  view.value=preferredView;
   const selection=api.build({...snapshot,component:selected.value,view:view.value});
   const gridOption=view.querySelector('[value="grid"]');gridOption.disabled=!selection.gridAvailable;
   gridOption.title=selection.layoutReason||'Arrange this component by physical rib or rib bay.';
@@ -102,12 +102,12 @@
  }
  function focusProperty(pid){
   pid=Number(pid);if(!Number.isSafeInteger(pid)||pid<=0)return;
-  get('structural-group').value='all';get('table-view').value='flat';get('property-filter').value='';get('only-below-one').checked=false;page=0;render();
+  get('structural-group').value=preferredComponent='all';get('table-view').value=preferredView='flat';get('property-filter').value='';get('only-below-one').checked=false;page=0;render();
   const index=model.rows.findIndex(row=>Number(row.pid)===pid||(row.record?.propertyIds||[]).some(id=>Number(id)===pid));if(index>=0){page=Math.floor(index/PAGE_SIZE);render();}
   const shownPid=index>=0?model.rows[index].pid:pid,picked=document.querySelector('.rf-value[data-pid="'+shownPid+'"]');
   picked?.closest('tr')?.scrollIntoView?.({block:'center'});
  }
- get('structural-group').onchange=()=>{page=0;controls();render();};get('table-view').onchange=()=>{page=0;controls();render();};get('only-below-one').onchange=()=>{page=0;render();send('only-below-one',{value:get('only-below-one').checked});};get('property-filter').oninput=()=>{page=0;render();};get('previous-page').onclick=()=>{page--;render();};get('next-page').onclick=()=>{page++;render();};get('help-button').onclick=()=>{get('help').hidden=!get('help').hidden;get('help-button').setAttribute('aria-expanded',String(!get('help').hidden));};
+ get('structural-group').onchange=()=>{preferredComponent=get('structural-group').value;page=0;controls();render();};get('table-view').onchange=()=>{preferredView=get('table-view').value;page=0;controls();render();};get('only-below-one').onchange=()=>{page=0;render();send('only-below-one',{value:get('only-below-one').checked});};get('property-filter').oninput=()=>{page=0;render();};get('previous-page').onclick=()=>{page--;render();};get('next-page').onclick=()=>{page++;render();};get('help-button').onclick=()=>{get('help').hidden=!get('help').hidden;get('help-button').setAttribute('aria-expanded',String(!get('help').hidden));};
  get('table-palette').onchange=get('table-presentation').onchange=()=>render();get('failure-mode').onchange=()=>{if(!connected)return;send('failure-mode',{value:get('failure-mode').value});get('failure-mode').disabled=true;get('connection').textContent='Updating the failure-mode assessment in the Study window…';};
  for(const[format,mime,extension]of[['csv','text/csv','csv'],['markdown','text/markdown','md'],['html','text/html','html']])get('export-'+format).onclick=()=>{if(!model)return;const blob=new Blob([api[format](model)],{type:mime+';charset=utf-8'}),url=URL.createObjectURL(blob),link=node('a');link.href=url;link.download='reserve-factors-'+(model.component||model.group)+'.'+extension;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  addEventListener('message',event=>{const message=event.data;if(event.origin!==origin||event.source!==parent||!message||message.channel!==CHANNEL||message.token!==token)return;lastSeen=Date.now();if(message.type==='snapshot'){snapshot=api.compact(message.snapshot);if(snapshot.report)clearedMessage='';connected=true;page=0;get('only-below-one').checked=snapshot.onlyBelowOne;controls();render();}else if(message.type==='clear'){clearedMessage=message.reason||'Waiting for current analysis results.';snapshot={report:null,requestedFailureMode:snapshot.requestedFailureMode};connected=true;page=0;render();}else if(message.type==='focus-property'){focusProperty(message.pid);}else if(message.type==='disconnected'){connected=false;propertyDrafts.clear();render();}else if(message.type==='property-draft'){receivePropertyDraft(message);}else if(message.type==='property-edit-error'){get('table-error').hidden=false;get('table-error').textContent=message.message;}else if(message.type==='error'){snapshot.error=message.message;render();}});

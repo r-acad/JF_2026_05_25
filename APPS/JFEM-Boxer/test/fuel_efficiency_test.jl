@@ -5,8 +5,8 @@ length(ARGS)==2||error("Usage: julia --project=. test/fuel_efficiency_test.jl <e
 const evidence=abspath(ARGS[1]);const fixtures=abspath(ARGS[2]);mkpath(evidence);mkpath(fixtures)
 function solver_parser_path()
     explicit=strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""))
-    container=abspath(joinpath(@__DIR__,"..",".."))
-    candidates=isempty(explicit) ? [container,joinpath(container,"01_PUBLIC_PROJECT_REPOSITORY","JFEM")] : [abspath(explicit)]
+    container=abspath(joinpath(@__DIR__,"..","..",".."))
+    candidates=isempty(explicit) ? [container] : [abspath(explicit)]
     for root in candidates
         parser=joinpath(root,"src","parsing","ReferenceParser.jl")
         isfile(parser)&&return parser
@@ -27,7 +27,7 @@ p=merge(F.default_params(),Dict{String,Any}("planform.area"=>8.,"planform.aspect
     "mesh.elements_between_stringers"=>1,"mesh.aero_chord_points"=>11,"mesh.elements_spar_height"=>1,
     "fuel.enabled"=>true,"fuel.start_rib"=>1,"fuel.end_rib"=>3,"fuel.density"=>800.,
     "loads.fuel_percent"=>25.,"loads.fuel_accel_x"=>.2,"loads.fuel_accel_y"=>.1,"loads.fuel_accel_z"=>-1.,
-    "loads.load_factor"=>1.5,"loads.lift_total"=>0.,"loads.torque_y"=>0.,"loads.method"=>"analytic",
+    "loads.load_factor"=>1.5,"loads.lift_total"=>0.,"loads.torque_y"=>0.,"loads.match_aircraft_lift"=>false,"loads.method"=>"analytic",
     "loads.structure_inertia"=>false,"leading_edge.enabled"=>false,"properties.rib_stiffeners_enabled"=>false,"output.solution"=>"103"))
 p=F.normalize_params(p)[1];model=F.build_model(p)
 viewmodel(eff,percent=25.)=F.sensitivity_model(model,merge(copy(p),Dict("fuel.fill_efficiency"=>eff,"loads.fuel_percent"=>percent)))

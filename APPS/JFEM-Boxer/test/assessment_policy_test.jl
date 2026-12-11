@@ -13,7 +13,7 @@ function policy_fixture()
         "box.end_eta"=>1.,"box.rib_pitch"=>1.,"box.stringer_pitch"=>.3,
         "mesh.elements_between_ribs"=>1,"mesh.elements_between_stringers"=>1,
         "mesh.elements_spar_height"=>1,"airfoil.n_points"=>21,"mesh.aero_chord_points"=>11,
-        "loads.method"=>"analytic","loads.lift_total"=>100.,"loads.torque_y"=>35.,
+        "loads.match_aircraft_lift"=>false,"loads.method"=>"analytic","loads.lift_total"=>100.,"loads.torque_y"=>35.,
         "loads.structure_inertia"=>true,"loads.fuel_accel_x"=>.2,
         "loads.fuel_accel_y"=>-.3,"loads.fuel_accel_z"=>-2.,"fuel.enabled"=>true,
         "loads.fuel_percent"=>60.,"leading_edge.enabled"=>false,"output.solution"=>"101",
@@ -44,6 +44,7 @@ tests=@testset "Independent limit, ultimate and buckling policy contracts" begin
     fresh,unknown=W.normalize_params(Dict{String,Any}())
     @test isempty(unknown)
     @test fresh["loads.load_factor"]==1.
+    @test fresh["loads.match_aircraft_lift"]
     @test !haskey(fresh,"assessment.migration_note")
     # Explicit old multipliers are authored physical cases, never divided or
     # silently rewritten. Sparse old TOMLs also keep their former implicit1.5.

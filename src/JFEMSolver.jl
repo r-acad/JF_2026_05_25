@@ -273,14 +273,16 @@ function _sol200_lite_apply_group_initial_value!(model, kind::Symbol, pid::Int, 
     return nothing
 end
 
-function _sol200_lite_validate_mass_scope(model, kinds)
+function _sol200_lite_validate_mass_scope(model, kinds; fixed_static_components=false)
     if !isempty(get(model, "CRODs", Dict())) || !isempty(get(model, "CONRODs", Dict())) ||
        !isempty(get(model, "CSOLIDs", Dict())) || !isempty(get(model, "CONM1s", Dict())) ||
-       !isempty(get(model, "CONM2s", Dict())) || !isempty(get(model, "CMASS1s", Dict())) ||
+       (!fixed_static_components && !isempty(get(model, "CONM2s", Dict()))) || !isempty(get(model, "CMASS1s", Dict())) ||
        !isempty(get(model, "CMASS2s", Dict())) || !isempty(get(model, "PMASSs", Dict()))
+        fixed_static_components && error("SOL 200-lite static sizing supports shells, bars and fixed CONM2s. The deck contains another mass or structural element family.")
         error("SOL 200-lite route currently supports shell/bar sizing decks without rods, solids, or concentrated mass contributions")
     end
 
+    fixed_static_components && return nothing
     if !(:shell_thickness in kinds) && !isempty(get(model, "CSHELLs", Dict()))
         error("SOL 200-lite route requires shell elements to be included in the selected sizing families")
     end
@@ -610,19 +612,24 @@ function _sol200_lite_pcomp_ply_area(model::Dict, pid::Int)
     return area
 end
 
-function _sol200_lite_shell_mass(model::Dict)
+function _sol200_lite_shell_mass(model::Dict; elements=values(get(model, "CSHELLs", Dict())), fixed_components=false)
     total_mass = 0.0
-    for (_, el_any) in get(model, "CSHELLs", Dict())
+    for el_any in elements
         el = el_any::AbstractDict
         pid = Int(el["PID"])
         prop = get(get(model, "PSHELLs", Dict()), string(pid), nothing)
         prop isa AbstractDict || error("SOL 200-lite material route could not find shell property $pid")
+        if fixed_components
+            length(el["NODES"]) in (3,4) || error("SOL 200-lite fixed-shell mass requires a CTRIA3 or CQUAD4")
+            Solver.shell_corner_thickness_data(el, prop) === nothing ||
+                error("SOL 200-lite cannot yet count fixed shells with element corner thicknesses")
+        end
         area = Solver._element_area(el["NODES"], model)
         prop_type = uppercase(string(get(prop, "TYPE", "PSHELL")))
         if prop_type == "PCOMP_CLT"
             ply_mass_per_area = 0.0
             for (ply_idx, ply) in enumerate(get(prop, "PLY_DATA", Any[]))
-                rho = _sol200_lite_pcomp_ply_density(model, pid, ply_idx)
+                rho = _sol200_lite_pcomp_ply_density(model, pid, ply_idx; physical=fixed_components)
                 ply_mass_per_area += rho * Float64(ply["z_top"] - ply["z_bot"])
             end
             total_mass += area * (ply_mass_per_area + Float64(get(prop, "NSM", 0.0)))
@@ -666,7 +673,7 @@ function _sol200_lite_material_density_mass_coefficients(model::Dict, relation_s
     return coeffs
 end
 
-function _sol200_lite_pcomp_ply_density(model::Dict, pid::Int, ply_idx::Int)
+function _sol200_lite_pcomp_ply_density(model::Dict, pid::Int, ply_idx::Int; physical=false)
     prop = get(get(model, "PSHELLs", Dict()), string(pid), nothing)
     prop isa AbstractDict || error("SOL 200-lite PCOMP ply route could not find PCOMP property $pid")
     ply_data = get(prop, "PLY_DATA", nothing)
@@ -677,6 +684,7 @@ function _sol200_lite_pcomp_ply_density(model::Dict, pid::Int, ply_idx::Int)
     isnothing(mid) && error("SOL 200-lite PCOMP ply route could not identify material for PCOMP $pid ply $ply_idx")
     mat = get(get(model, "MATs", Dict()), string(mid), nothing)
     mat isa AbstractDict || error("SOL 200-lite PCOMP ply route could not find material $mid for PCOMP $pid ply $ply_idx")
+    physical && return Float64(get(mat, "RHO", 0.0))
     rho = Float64(get(mat, "RHO", 1.0))
     return rho > 0.0 ? rho : 1.0
 end
@@ -1680,7 +1688,7 @@ function _sol200_lite_translate(model::Dict)
     end
 
     kinds = Solver._normalize_sizing_kinds(kinds_raw)
-    _sol200_lite_validate_mass_scope(model, kinds)
+    _sol200_lite_validate_mass_scope(model, kinds; fixed_static_components=(forward_sol_type == 101))
 
     for kind in kinds
         usage = _sol200_lite_property_usage(model, kind)
@@ -1691,7 +1699,8 @@ function _sol200_lite_translate(model::Dict)
                 push!(selected_pids, pid)
             end
         end
-        selected_pids == Set(keys(usage)) || error("SOL 200-lite route requires DVPREL1 coverage for every active property in sizing family $kind")
+        issubset(selected_pids, keys(usage)) || error("SOL 200-lite DVPREL1 references an unused property in sizing family $kind")
+        forward_sol_type == 101 || selected_pids == Set(keys(usage)) || error("SOL 200-lite route requires DVPREL1 coverage for every active property in sizing family $kind")
     end
 
     constraint_summary = Dict{String,Any}()
@@ -1905,6 +1914,48 @@ function _sol200_lite_translate(model::Dict)
     return translated_objective, forward_sol_type, kinds, x_min, x_max, move_limit, max_iter, tol, mass_target, response_constraints, route_summary, sorted_group_specs
 end
 
+# Keep untouched properties and their mass in the physical model. Only selected
+# elements share the per-element property split used by the grouped optimizer.
+function _sol200_lite_static_sizing_scope(model, group_specs, selected_sid)
+    selected = Dict(kind => Set{Int}() for kind in (:shell_thickness, :bar_area))
+    for group in group_specs, (kind, pids) in group["property_ids_by_kind"]
+        union!(selected[kind], pids)
+    end
+    sizing_model = copy(model)
+    fixed_mass = 0.0
+    has_fixed = !isempty(get(model,"CONM2s",Dict()))
+    for mass in values(get(model,"CONM2s",Dict()))
+        m = Float64(mass["M"])
+        isfinite(m) && m >= 0 || error("SOL 200-lite requires a finite nonnegative CONM2 mass")
+        fixed_mass += m
+    end
+    for (family,kind) in (("CSHELLs",:shell_thickness),("CBARs",:bar_area),("CBEAMs",:bar_area))
+        elements = get(model, family, Dict())
+        design = filter(pair -> last(pair)["PID"] in selected[kind], elements)
+        length(design) == length(elements) && continue
+        has_fixed = true
+        sizing_model[family] = design
+        fixed = (el for (eid,el) in elements if !haskey(design,eid))
+        if family == "CSHELLs"
+            fixed_mass += _sol200_lite_shell_mass(model; elements=fixed, fixed_components=true)
+        else
+            for el in fixed
+                prop = model["PBARLs"][string(el["PID"])]
+                mat = model["MATs"][string(prop["MID"])]
+                fixed_mass += Solver._bar_element_length(el,model) *
+                    (Float64(prop["A"]) * Float64(get(mat,"RHO",0.0)) + Float64(get(prop,"NSM",0.0)))
+            end
+        end
+    end
+    if has_fixed
+        load = Solver._adjoint_subcase_load_id(model, selected_sid)
+        Solver._adjoint_guard_load_derivatives!(model, load,
+            [Dict("type"=>String(kind)) for (kind,pids) in selected if !isempty(pids)])
+    end
+    isfinite(fixed_mass) && fixed_mass >= 0 || error("SOL 200-lite fixed component mass is invalid")
+    return sizing_model, fixed_mass
+end
+
 function _solve_sol200_lite(model::Dict)
     stress_route = _sol200_lite_stress_objective(model)
     !isnothing(stress_route) && return _solve_sol200_lite_stress_response(model, stress_route)
@@ -1935,7 +1986,10 @@ function _solve_sol200_lite(model::Dict)
         end
     end
 
-    vars = Solver._prepare_sizing_variable_data!(opt_model, kinds)
+    sizing_model, fixed_component_mass = forward_sol_type == 101 ?
+        _sol200_lite_static_sizing_scope(opt_model, group_specs, selected_sid) : (opt_model, 0.0)
+    vars = Solver._prepare_sizing_variable_data!(sizing_model, kinds)
+    haskey(sizing_model, "_optimization") && (opt_model["_optimization"] = sizing_model["_optimization"])
     isempty(vars) && error("SOL 200-lite route did not produce any active sizing variables")
     var_lookup = Dict{Tuple{Symbol, Int}, Solver.SizingVarData}()
     for var in vars
@@ -1984,7 +2038,8 @@ function _solve_sol200_lite(model::Dict)
     end
 
     variable_mass_initial = sum(grouped_var.x0 * grouped_var.mass_coeff for grouped_var in grouped_vars)
-    fixed_mass_initial = sum(grouped_var.fixed_mass for grouped_var in grouped_vars)
+    fixed_mass_initial = fixed_component_mass + sum(grouped_var.fixed_mass for grouped_var in grouped_vars)
+    route_summary["fixed_component_mass"] = fixed_component_mass
     total_mass_initial = variable_mass_initial + fixed_mass_initial
     variable_mass_initial > 0.0 || error("SOL 200-lite route could not compute a positive initial sizing mass")
     route_summary["variable_mass_initial"] = variable_mass_initial
@@ -1997,6 +2052,7 @@ function _solve_sol200_lite(model::Dict)
             route_summary["grouped_design_variable_count"] = 1
             Solver.optimize_grouped_single_variable_mass_minimization(
                 opt_model, solve_model, grouped_vars[1];
+                fixed_mass=fixed_mass_initial,
                 response_constraints=response_constraints,
                 x_min=Float64(x_min[1]),
                 x_max=Float64(x_max[1]),
@@ -2009,6 +2065,7 @@ function _solve_sol200_lite(model::Dict)
             route_summary["multi_group_constraint_search"] = length(response_constraints) > 1
             Solver.optimize_grouped_static_response_mass_minimization(
                 opt_model, solve_model, grouped_vars;
+                fixed_mass=fixed_mass_initial,
                 response_constraints=response_constraints,
                 x_min=x_min,
                 x_max=x_max,
@@ -2018,11 +2075,17 @@ function _solve_sol200_lite(model::Dict)
             )
         end
     else
+        if fixed_component_mass > 0
+            minimum_mass = fixed_mass_initial + sum(group.mass_coeff * lower for (group,lower) in zip(grouped_vars,x_min))
+            minimum_mass > mass_target && !_sol200_lite_numeric_equal(minimum_mass, mass_target) &&
+                error("SOL 200-lite mass target $mass_target is below the minimum feasible mass $minimum_mass with the fixed components")
+        end
         effective_variable_mass_target = max(mass_target - fixed_mass_initial, 0.0)
         vol_frac = mass_target / total_mass_initial
         route_summary["effective_variable_mass_target"] = effective_variable_mass_target
         route_summary["vol_frac"] = vol_frac
         Solver.optimize_grouped_sizing(opt_model, solve_model, grouped_vars;
+            fixed_mass=fixed_mass_initial,
             objective=translated_objective,
             x_min=x_min,
             x_max=x_max,
@@ -3272,12 +3335,6 @@ function _solve_sol105(model, cc, K, K_eig, id_map, X, ndof, node_R,
                     _with_active_temperature_material(static_model, temp_load_id_static, run_static) :
                     run_static()
 
-            # JFEM_SOL105_STATIC_U_PCH_OVERRIDE (research probe): replace the
-            # static preload displacement field with a SOL101 PUNCH
-            # displacement file from the reference solver before Kg assembly.
-            # Decisive attribution tool: if the buckling error persists with
-            # the exact reference field, the Kg operator/assembly is at
-            # fault; if it vanishes, the static field is.
             let pch_path = strip(get(ENV, "JFEM_SOL105_STATIC_U_PCH_OVERRIDE", ""))
                 if !isempty(pch_path) && isfile(pch_path)
                     n_over = 0
@@ -3313,15 +3370,6 @@ function _solve_sol105(model, cc, K, K_eig, id_map, X, ndof, node_R,
                 end
             end
 
-            # Load-aware static (2-pass): the default kernel routes warped/curved
-            # elements onto MITC4, which matches Reference under compression but
-            # diverges under shear. The right kernel depends on the element's
-            # internal stress, known only after this first static solve. If any
-            # element is non-flat AND shear-dominated, reassemble the static
-            # stiffness forcing those elements onto the flat MacNeal kernel and
-            # RE-SOLVE — the corrected u_static then feeds Kg (where the effect
-            # actually lands). Gated by JFEM_SOL105_LOAD_AWARE_KERNEL (off by
-            # default; reverts to the exact prior behavior when off).
             if Solver.sol105_load_aware_kernel_enabled()
                 _with_active_temperature_material(static_model, temp_load_id_static) do
                     shear_map = Solver.classify_shear_dominant_elements(

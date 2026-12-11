@@ -30,10 +30,10 @@ const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
    const base=path.join(fixture,scenario),raw=read(path.join(base,'results.json')),source=read(path.join(base,'source.json'));
    const loaded=await page.evaluate(async({model,raw,source})=>{
     state.studyEpoch++;state.data=MessagePack.decode(Uint8Array.from(model));state.values=state.data.model_params;state.importedDeck={...state.data.imported_deck,source:{...source,analysis:raw.imported_analysis}};state.autoMeshEnabled=false;document.getElementById('auto-mesh').checked=false;buildForm(state.schema,state.values);buildModel(state.data);state.modelSignature=formSignature();state.jobSignature=state.modelSignature;state.activeCase=17;state.jobId=raw.job;setModelDirty(false);setBusy(false);markStudySaved();
-    const accepted=await loadJfemResults();document.getElementById('splash').hidden=true;document.getElementById('animate').checked=false;state.autoMeshReady=true;activateWorkspaceTab('material');return{accepted,error:state.resultReadError};
+    const accepted=await loadJfemResults();document.getElementById('splash').hidden=true;document.getElementById('animate').checked=false;state.autoMeshReady=true;activateWorkspaceTab('computerfs');return{accepted,error:state.resultReadError};
    },{model:[...fs.readFileSync(path.join(base,'model.msgpack'))],raw,source});assert(loaded.accepted,JSON.stringify(loaded));
    const select=page.locator('#material-library-select');if(await select.isVisible())await select.selectOption('8');else await page.locator('#allowable-material').selectOption('8');
-   await page.locator('#allowable-mode').selectOption('stress');await page.locator('#allowable-stress').fill('400000');await page.evaluate(()=>activateWorkspaceTab('stressreport'));
+   await page.locator('#allowable-mode').selectOption('stress');await page.locator('#allowable-stress').fill('400000');await page.evaluate(()=>computeReserveFactors());await page.evaluate(()=>activateWorkspaceTab('stressreport'));
    await page.locator('#stress-report-failure-mode').selectOption('von_mises');
    if(!popup){const pending=page.waitForEvent('popup');await page.locator('#btn-reserve-factor-table').click();popup=await pending;await popup.waitForLoadState();popup.setDefaultTimeout(30000);}
    await popup.waitForFunction(()=>document.querySelectorAll('.rf-value[data-value]:not([data-value=""])').length===2);
@@ -50,7 +50,7 @@ const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
     await page.locator('#stress-report-method').selectOption(method);await popup.waitForFunction(expected=>document.querySelector('#envelope-method').textContent.includes(expected),{maximum:'Maximum',mean:'Average',trimmed_mean:'Average below percentile'}[method]);
     const rows=await page.evaluate(()=>state.stressReport.report.rows);for(const row of rows)await popup.waitForFunction(({pid,value})=>Math.abs(Number(document.querySelector('.rf-value[data-pid="'+pid+'"]').dataset.value)-value)<1e-10*Math.max(1,value),{pid:row.pid,value:row.reserveFactor});
    }
-   await page.evaluate(()=>activateWorkspaceTab('material'));if(await select.isVisible())await select.selectOption('8');else await page.locator('#allowable-material').selectOption('8');await page.locator('#allowable-stress').fill('200000');
+   await page.evaluate(()=>activateWorkspaceTab('computerfs'));if(await select.isVisible())await select.selectOption('8');else await page.locator('#allowable-material').selectOption('8');await page.locator('#allowable-stress').fill('200000');
    const updated=await page.evaluate(()=>state.stressReport.report.rows);for(const row of updated)await popup.waitForFunction(({pid,value})=>Number(document.querySelector('.rf-value[data-pid="'+pid+'"]').dataset.value)===value,{pid:row.pid,value:row.reserveFactor});
    for(const format of['csv','markdown','html']){const pending=popup.waitForEvent('download');await popup.locator('#export-'+format).click();const download=await pending,file=path.join(out,scenario+'-'+download.suggestedFilename());await download.saveAs(file);const text=fs.readFileSync(file,'utf8');assert.match(text,/Reserve factor/i);assert(text.includes('101')&&text.includes('202'));assert(text.includes('source stress units'));assert(text.includes('Average below percentile'));}
    await popup.screenshot({path:path.join(out,scenario+'-imported-property-list.png')});

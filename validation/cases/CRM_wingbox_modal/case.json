@@ -85,7 +85,7 @@
   ],
   "visual_file": "results/visual_data.json",
   "run_date": "2026-10-19",
-  "solver_revision": "a70f997",
+  "solver_revision": "Archived solver build used for this recorded run",
   "model_files": [
     "model.bdf"
   ],

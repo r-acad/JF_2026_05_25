@@ -29,7 +29,7 @@
  entries('case-speed_of_sound','Local speed of sound in m/s, used to convert Mach number to true airspeed and assess the flow condition. Active in Manual atmosphere mode.');
  entries('case-lift_total','Total prescribed lift on the modeled half lifting surface, in newtons. Its spanwise distribution is selected separately. Aircraft lift matching replaces this target when enabled.');
  entries('case-distribution','Shape of the prescribed span load. The distribution is normalized to the selected half-surface lift, so changing its shape redistributes the same total force.');
- entries('case-match_aircraft_lift','Set half-wing lift to half the complete-aircraft weight times load factor. Prescribed loading uses this target directly; VLM adjusts angle of attack to achieve it.');
+ entries('case-match_aircraft_lift','Match the complete aircraft aerodynamic lift to n times its weight. The symmetric half-wing carries half that lift. Wing, fuel and engine inertia contribute separately to the net vertical force at the root.');
  entries('case-aircraft_mass','Complete-aircraft mass in kg, not half-wing structural mass. Lift matching uses L_half = mass × 9.80665 × n / 2.');
  entries('case-maneuver_factor','Aircraft lift load factor n, in multiples of weight. Used with complete-aircraft mass for the matched half-wing lift target.');
  entries('case-torque_y','Additional applied torque about BASIC Y, in N·m, combined with the case loading. Its sign follows the right-hand rule.');

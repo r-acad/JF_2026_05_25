@@ -353,6 +353,6 @@
     "scope": "One bending plane, Euler-Bernoulli idealization, linear isotropic elasticity; coupled translational mass without added rotary inertia. These are equation-verification cases rather than experiments."
   },
   "scope": "One bending plane, Euler-Bernoulli idealization, linear isotropic elasticity; coupled translational mass without added rotary inertia. These are equation-verification cases rather than experiments.",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "source_snapshot_file": "results/solver_source_sha256.json"
 }

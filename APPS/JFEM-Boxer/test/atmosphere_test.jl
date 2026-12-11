@@ -25,7 +25,7 @@ const W = WingFEGen
     @test W.isa1976(-5000.)["pressure_Pa"] > sea["pressure_Pa"]
     @test_throws ArgumentError W.isa1976(86001.)
     @test_throws ArgumentError W.isa1976(NaN)
-    p = merge(W.default_params(), Dict{String,Any}("loads.method"=>"vortex_lattice", "aero.speed"=>100.,
+    p = merge(W.default_params(), Dict{String,Any}("loads.match_aircraft_lift"=>false,"loads.method"=>"vortex_lattice", "aero.speed"=>100.,
         "aero.span_panels"=>4, "aero.chord_panels"=>2, "aero.alpha"=>2., "planform.area"=>4.,
         "planform.aspect_ratio"=>4., "box.rib_pitch"=>1., "box.stringer_pitch"=>.35,
         "mesh.elements_between_ribs"=>1, "mesh.elements_between_stringers"=>1))

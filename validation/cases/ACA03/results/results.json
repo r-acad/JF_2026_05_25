@@ -438,6 +438,6 @@
     "minimum_transverse_shape_MAC": 0.9999984731866199
   },
   "scope": "Thin, flat, symmetric specially orthotropic laminate: B=D16=D26=0. Navier theory excludes transverse-shear deformation. The finite-element model adds transverse-shear flexibility and discretization effects. The modal case uses reference-surface mass without independent rotary inertia, matching that reference assumption. Edge-normal w constrained, bending rotations free. First six roots are compared in ascending order.",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "source_snapshot_file": "results/solver_source_sha256.json"
 }

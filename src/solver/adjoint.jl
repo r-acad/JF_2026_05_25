@@ -2270,8 +2270,10 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
     blank_candidates = [_sol101_blank_mid3_dv_candidate(dv, model) for dv in design_vars]
     pcomp_candidates = [!isempty(_pcomp_dv_properties(dv,model)) ||
         dv["type"] in ("pcomp_ply_thickness", "pcomp_ply_angle") for dv in design_vars]
-    candidates = blank_candidates .| pcomp_candidates
-    use_full_fd = (blank_candidates .& _sol101_blank_mid3_policy_active()) .| pcomp_candidates
+    displacement_only = all(r -> r["type"] in ("displacement", "ks_displacement"), responses)
+    warped_thickness = [displacement_only && _sol101_warped_thickness_dv(dv,model,id_map,X) for dv in design_vars]
+    candidates = blank_candidates .| pcomp_candidates .| warped_thickness
+    use_full_fd = (blank_candidates .& _sol101_blank_mid3_policy_active()) .| pcomp_candidates .| warped_thickness
     full_fd_cache = Dict{String,Any}()
     checked_subcases = Set{Int}()
     for dv in design_vars
@@ -2292,7 +2294,7 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
                 constraint_map=get(results,"rbe3_map",Dict()))
             for (i,dv) in enumerate(design_vars)
                 use_full_fd[i] || continue
-                _guard_mapped_quad4_local_dkdx!(dv, model, get(sc,"id_map",id_map), get(sc,"node_coords",X))
+                _guard_mapped_quad4_local_dkdx!(dv, model, get(sc,"id_map",id_map), get(sc,"node_coords",X); allow_warp=warped_thickness[i])
             end
             push!(checked_subcases, sc["sid"])
         end

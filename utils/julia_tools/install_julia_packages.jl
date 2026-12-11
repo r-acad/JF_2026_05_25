@@ -259,6 +259,8 @@ function prepare_shared_image(repo, options;
         failure isa InterruptException && rethrow()
         println(io, "Setup is ready using normal Julia package loading.")
         println(io, "Shared image creation was skipped: ", sprint(showerror, failure))
+        image_dir = joinpath(repo, "sysimage")
+        JFEMSysimageBuildGuard.print_build_resources(io, isdir(image_dir) ? image_dir : repo)
         if failure isa JFEMSysimageBuildGuard.BuildUnavailable && !isempty(failure.directory)
             println(io, "Image-build diagnostics: ", failure.directory)
         end

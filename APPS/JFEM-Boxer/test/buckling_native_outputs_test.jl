@@ -3,8 +3,8 @@ using Test
 include(joinpath(@__DIR__,"..","src","WingFEGen.jl"));const W=WingFEGen
 length(ARGS)==3||error("Usage: julia --project=. test/buckling_native_outputs_test.jl <two-preload-column.bdf> <native-output-root> <evidence-dir>")
 const deckpath=abspath(ARGS[1]);const resultroot=abspath(ARGS[2]);const evidence=abspath(ARGS[3]);mkpath(evidence)
-container=abspath(joinpath(@__DIR__,"..",".."));explicit=strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""))
-candidates=isempty(explicit) ? [container,joinpath(container,"01_PUBLIC_PROJECT_REPOSITORY","JFEM")] : [abspath(explicit)]
+container=abspath(joinpath(@__DIR__,"..","..",".."));explicit=strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""))
+candidates=isempty(explicit) ? [container] : [abspath(explicit)]
 parser=findfirst(root->isfile(joinpath(root,"src","parsing","ReferenceParser.jl")),candidates)
 parser===nothing&&error("Set JFEM_SOLVER_SOURCE_ROOT to the JFEM repository root")
 include(joinpath(candidates[parser],"src","parsing","ReferenceParser.jl"));const N=ReferenceParser

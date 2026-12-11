@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "MH_hemispherical_shell",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Published shell benchmark",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "7b785a3e8a6821156c9bd71676ede9e2b23624768ab42c8deeb0a896574a4d2e",
-      "bytes": 3791
+      "sha256": "3c6c56c2b7a738ad83d936d0aaa1b5111e734c96059a804fb6ae89c52f2e538a",
+      "bytes": 3832
     },
     "case_card.pdf": {
-      "sha256": "7c44eb6868972ded3e98ff189496cf552a39b47dc45479bb21dfc1350c99f266",
-      "bytes": 269157
+      "sha256": "28409293175a3b8c7ff4554792f6106effd4348de9ad6961c130bea3b9908d68",
+      "bytes": 269135
     },
     "case_card_receipt.json": {
-      "sha256": "e0710eda9c6c34df00068d3a2448031f7116c232855dcd32ad9dd5122f65906d",
-      "bytes": 1113
+      "sha256": "8e634636ace937d81184e9aec5451319af689e9837112ca44dec37c4d44098cc",
+      "bytes": 1095
     },
     "convergence/N08/model.bdf": {
       "sha256": "0f1953b0c7f511c9e6a492a1e5c6de3ae7bfea85f466d7edbd220cba1d739e1f",
@@ -35,8 +35,8 @@
       "bytes": 16699
     },
     "convergence/N08/results/provenance.json": {
-      "sha256": "5f1b664e09e355e275aeed9eca0ad34b0c3aeb2d9cb80adf974e35dfbfaeea1d",
-      "bytes": 1192
+      "sha256": "a418cf4d9040227257b830ded7c3199d092cd9d8857940d24d6c4466b0146dae",
+      "bytes": 1200
     },
     "convergence/N08/results/results.json": {
       "sha256": "b2d0a356fe5a2d82fede0eb5420d3bdccc7c67d8e3558cee23c916d9dfbb9505",
@@ -63,8 +63,8 @@
       "bytes": 16270
     },
     "convergence/N16/results/provenance.json": {
-      "sha256": "ad413a4bbd49e5119afd53c4d0802d1467d7f04af5d02ab6c505ec1225f0d764",
-      "bytes": 1192
+      "sha256": "364a3d0b9b76ac867343e4eca5dc7d72902aa5c71fcd913d6e101ae591a66975",
+      "bytes": 1200
     },
     "convergence/N16/results/results.json": {
       "sha256": "160d4e700bafec8db20bc0afe859adcef7eab50c8519ebbcac17ed44259a8d0d",
@@ -95,8 +95,8 @@
       "bytes": 359
     },
     "model.bdf": {
-      "sha256": "57586693c424a0119155d60c902612130fa0c7ae375c31b1875f2cb861c86108",
-      "bytes": 4283
+      "sha256": "9346823bfb5c3fe8f4e4479c89e0c06380aaaf248306f1c9f6cf86b3a36a2ecb",
+      "bytes": 3962
     },
     "results/hemispherical_shell.jfem": {
       "sha256": "27e1a2d782908f37b168bceeefa81c3389512f13a7be273dc23ac59274142cb3",
@@ -115,8 +115,8 @@
       "bytes": 237
     },
     "results/provenance.json": {
-      "sha256": "4d7a94a8cd04482d2169e7be705b9ad32e5a1426bb217947cc2ff5356e2ef6af",
-      "bytes": 1244
+      "sha256": "a1c0f157942109a4d816bc42b9ab879409e6d42d31d008af2297321f4714343d",
+      "bytes": 1503
     },
     "results/results.json": {
       "sha256": "60f8db11286d971c60a292d1bca8c97a70409155d1815dfb79ecf650e4b6aed1",

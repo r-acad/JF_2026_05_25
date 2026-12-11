@@ -21,7 +21,7 @@ function aerodynamic_recontrol(w,patches,s)
     end
 end
 
-function aerodynamic_derivatives(w,controls,patches,s,base;work=nothing,progress=(stage,done,total)->nothing)
+function aerodynamic_derivatives(w,controls,patches,s,base;work=nothing,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     # Derivative coordinates: angles in radians; p_hat=p*b/(2V),
     # q_hat=q*MAC/(2V), r_hat=r*b/(2V); speed m/s and altitude m.
     variables=[(key=key,unit="rad^-1",step=1e-3,scale=180/pi,lo=-30.,hi=30.) for key in ("alpha","beta")]
@@ -93,7 +93,7 @@ function aerodynamic_derivatives(w,controls,patches,s,base;work=nothing,progress
             transition&&!interference["valid"]&&return nothing
             bump!("derivative_solves")
             return aerodynamic_solve(w,sample_mesh,t;
-                coefficients_only=true,geometry_interference=interference,
+                coefficients_only=true,geometry_interference=interference,on_wake_failure,
                 wake_seed=seed===nothing ? nothing : seed["sheets"],
                 frozen_wake=seed!==nothing&&s["wake_derivatives"]=="frozen",progress)
         end

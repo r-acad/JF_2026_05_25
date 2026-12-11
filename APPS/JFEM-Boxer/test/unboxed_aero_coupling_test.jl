@@ -15,7 +15,7 @@ function coupling_params(;end_eta=.55)
         "box.end_eta"=>end_eta,"box.rib_pitch"=>.25,"box.stringer_pitch"=>.2,
         "mesh.elements_between_ribs"=>1,"mesh.elements_spar_height"=>1,
         "mesh.aero_chord_points"=>9,"airfoil.n_points"=>31,
-        "loads.method"=>"analytic","loads.lift_total"=>100.,
+        "loads.match_aircraft_lift"=>false,"loads.method"=>"analytic","loads.lift_total"=>100.,
         "loads.structure_inertia"=>false,"loads.torque_y"=>0.,"fuel.enabled"=>false,
         "loads.cases"=>Any[],"output.solution"=>"101","output.n_modes"=>6))
 end

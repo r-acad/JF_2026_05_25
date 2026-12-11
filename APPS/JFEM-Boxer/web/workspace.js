@@ -18,12 +18,13 @@
     "show-fuel-inertia","show-fuel-cg","show-fuel-mass-labels","fuel-inertia-scale","show-structural-inertia","structural-inertia-scale","show-material-axes","show-material-axis-labels",
     "node-radius","marker-radius","constraint-marker-size","show-constraint-glow","show-global-axis-labels","celas-radius","show-ground-plane","show-symmetry-plane","ground-plane-z","ground-grid-spacing","show-shell-axes","show-bar-axes","show-node-ids","show-element-ids","show-coordinate-labels","show-rbe3-dofs","show-celas-cylinders","id-label-size",
     "mesh-labels-ribs","mesh-labels-stringers","show-rib-datums","rib-datum-size","vlm-field",
-    "show-aero-wakes","aero-wake-length","vlm-force-scale","show-vlm-panel-forces","show-fuel-tank","show-panels","show-panel-ids","result-palette","show-support-forces","show-support-force-values","show-support-moments","show-support-moment-values","support-force-scale","support-force-diameter","show-support-fx","show-support-fy","show-support-fz","show-support-mx","show-support-my","show-support-mz",
+    "show-aero-wakes","aero-wake-length","vlm-force-scale","show-vlm-panel-forces","show-fuel-tank","show-panels","show-panel-ids","result-palette","result-basis","show-support-forces","show-support-force-values","show-support-moments","show-support-moment-values","support-force-scale","support-force-diameter","show-support-fx","show-support-fy","show-support-fz","show-support-mx","show-support-my","show-support-mz",
     "deform-scale","animate","show-undeformed","undeformed-color","show-celas-labels","show-actuator-stiffness","show-reference-aero","show-deformed-aero","contour-select","compare-results","auto-mesh","auto-save","show-picked-axes","measure-snap-nodes"];
   const CHECK_IDS = new Set(CONTROL_IDS.filter((id) => id.startsWith("show-") || id.startsWith("mesh-labels-") || ["animate","auto-mesh","auto-save","compare-results","measure-snap-nodes"].includes(id)));
   const LEGACY_LABEL_IDS = new Set(["mesh-labels-none","mesh-labels-both"]);
   const SELECTS = {"movable-preview-style":["translucent","solid","wireframe","metallic"],"surface-mode":["solid","translucent"],"shell-geometry":["midsurface","thickness"],"beam-style":["lines","sections"],"aero-deformed-style":["auto","wireframe","solid","steel","metallic","translucent"],
     "inspect-entity":["all","nodes","solid","shells","quad","tria","bar","stringer","cap","rbe3","connection","spring","conm2","coordinate"],"vlm-field":["none","pressure","cp"],
+    "result-basis":["limit","ultimate"],
     "result-palette":["spectrum","viridis","inferno","coolwarm","grayscale","signed"]};
   const object = (value) => value && typeof value === "object" && !Array.isArray(value);
   function normalizeIdentification(value){
@@ -292,9 +293,13 @@
     // animation. Their independent palette is saved in the legends state.
     const preview=state.sensitivityMap?.previous;
     if(preview){controls.animate=preview.animate;}
+    // Entities hidden for a moment with the icon bar are saved as the user chose them.
+    const hold=state.temporaryHide||{},held=new Set([...(hold.geometry?.layers||[]),...(hold.fe?.layers||[])]);
+    for(const id of hold.geometry?.controls||[])if(id in controls)controls[id]=true;
+    if(hold.fe?.panels&&"show-panels"in controls)controls["show-panels"]=true;
     const c=state.camera, camera={target:c.target.asArray(),alpha:c.alpha,beta:c.beta,radius:c.radius,mode:c.mode};
     for (const key of ["fov","minZ","maxZ","orthoLeft","orthoRight","orthoTop","orthoBottom","lowerRadiusLimit","upperRadiusLimit"]) camera[key]=c[key]===undefined?null:c[key];
-    return {controls,layers:Object.fromEntries(Array.from(state.layers,([name,layer])=>[name,preview?.overlays?.get(name)?.visible??state.panelView?.previous.get(name)??layer.visible])),
+    return {controls,layers:Object.fromEntries(Array.from(state.layers,([name,layer])=>[name,held.has(name)||(preview?.overlays?.get(name)?.visible??state.panelView?.previous.get(name)??layer.visible)])),
       loadLayers:Object.fromEntries(state.loadLayerVisibility || []),layerGroups:Object.fromEntries(state.layerGroupCollapsed||[]),camera,
       activeCase:Number(state.activeCase)||1,editingCase:Number(state.editingCase)||1,
       resultVariant:state.resultVariantPreference || state.results?.variantId || "",

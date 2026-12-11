@@ -10,9 +10,8 @@
   },
   "input_and_source_receipt": {
     "file": "run_receipt.json",
-    "sha256": "05c2b25437b5a951c761a03f47ff34a3d76901a87b0897151c91992a8dfb2a3b",
-    "source_unchanged": true,
-    "git_head_at_start": "b74dcdff3fee727f93400f328dc44691bd9ad9e3"
+    "sha256": "426b8be5f3b4f336c953d7c310dc6d0b613a8c47ff4d9983de11fe2d4a716582",
+    "source_unchanged": true
   },
   "run_statuses": [
     {

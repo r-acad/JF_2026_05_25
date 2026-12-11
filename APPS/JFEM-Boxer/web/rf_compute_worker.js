@@ -4,7 +4,7 @@ self.onmessage=async event=>{
  const{id,input,previous,prior,criteria}=event.data;
  try{
   if(previous&&criteria)WingStressReportData.rememberCriteria(previous,criteria);
-  const compatible=()=>{const report=WingRFIncremental.build(input,previous,prior);report.nativeBackend=false;report.browserCompatibility=true;report.note='Browser compatibility assessment: native RF service is unavailable in this static or older viewer. '+report.note;return{report,criteria:WingStressReportData.criteria(report)};};
+  const compatible=()=>{const report=WingRFIncremental.build(input,previous,prior);report.nativeBackend=false;report.browserCompatibility=true;report.note='Browser compatibility assessment: native RF service is unavailable in this static or older viewer. '+report.note;return{report,criteria:WingStressReportData.criteria(report),compatibilityCases:event.data.retainCases?WingRFIncremental.compatibilityCases(input):null};};
   if(typeof self.fetch!=='function'){self.postMessage({id,...compatible()});return;}
   const plan=WingRFNativeReportView.planner(input,previous,prior,criteria);
   self.postMessage({id,progress:WingRFNativeReportView.planProgress(plan)});
@@ -19,6 +19,6 @@ self.onmessage=async event=>{
   const packet=await response.json();
   if(!response.ok||packet.ok===false)throw Error(packet.error||packet.message||'Native RF assessment failed.');
   const result=WingRFNativeReportView.build(input,packet,{previousReports:criteria,replaceScopes:plan.replaceScopes,changedPropertyIds:plan.changedPropertyIds});
-  self.postMessage({id,...result});
+  self.postMessage({id,...result,...(event.data.retainCases?{responses:(packet.assessment||packet).responses,replaceScopes:plan.replaceScopes}:{})});
  }catch(error){self.postMessage({id,error:error?.message||String(error)});}
 };

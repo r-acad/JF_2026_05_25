@@ -5,12 +5,9 @@ $ 4.12, outer radius 4.32, width (radial) 0.20, shell thickness 0.10,
 $ E = 1.0e7, nu = 0.25, cantilevered at theta=0, in-plane unit tip load Fy at
 $ theta=90 -- on a 24 x 4 mesh instead of the published 6 x 1 one.
 $
-$ WHY THIS DECK EXISTS. On the standard 6x1 benchmark mesh no bilinear quad
-$ reaches the curved-beam-theory target: MacNeal & Harder's own published
-$ QUAD4 result is 0.833 of it, and both OpenJFEM and the reference solver sit
-$ there. That is a property of the mesh, not of the element, and the only way
-$ to show the difference is to refine. This deck is the convergence evidence;
-$ curved_beam.bdf remains the benchmark.
+$ MacNeal and Harder report 0.833 of the curved-beam-theory displacement on
+$ the coarse 6-by-1 quadrilateral mesh. This refined case measures convergence
+$ toward the theoretical solution.
 $
 $ MESH RULE (so this deck is reproducible without a generator):
 $   node id  = 25*j + i + 1,  i in 0..24 (arc), j in 0..4 (radial)
@@ -33,10 +30,7 @@ SUBCASE 1
   DISPLACEMENT = ALL
 BEGIN BULK
 $ ---- solver parameters ----
-$ Drilling-DOF stabilisation is not part of the benchmark definition and
-$ solvers default it differently (Reference 70.5 SOL 101: 0.0; Reference
-$ 2004+ and OpenJFEM: 100.0). Pinned so the accuracy and same-deck parity
-$ comparisons are parameter-exact. See validation/README.md, "PARAM,K6ROT".
+$ Explicit drilling stabilization fixes this model parameter for reproducible results.
 PARAM,K6ROT,0.
 $ ---- material and property ----
 MAT1, 1, 1.0+7, , 0.25

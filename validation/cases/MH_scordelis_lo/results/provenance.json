@@ -10,7 +10,7 @@
   "julia_version": "1.13.1",
   "wall_seconds_including_compilation": 0.1786817,
   "source_receipt_sha256": "4302fd415540900500e6d1ec90bda6313c88488d91ff155a6b2a09901372a324",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "published_files": {
     "plot_source.json": "f07a9b1e45344f0d3e39bc70d10063da6b8fc917912b06043fe8cfec3d0b6657",
     "results.json": "13d4fb4e10b310450e0b1ae8605fc912013a7ba32cd657582650384dd3e2080e",
@@ -18,5 +18,7 @@
     "scordelis_lo.JU.JSON": "4775817bde4aa5e841607937911de38aa2bbf45b8338a8fdc0a42b269fc2c4b5",
     "scordelis_lo.TIMINGS.JSON": "0103ad0dd84547d6e4ed3bd09c84f03c539cb0b87e0aab8a6d2202dc2f314741",
     "visual_data.json": "6c029f7124fb0645c0d1fe5ce34afd8312584d23eb60c5687b5eee117ae23096"
-  }
+  },
+  "distributed_input_sha256": "a44c7cb0e00230f4e34123e958568c116c43c287d3c099885054050c9b3c1d03",
+  "distributed_input_note": "Only BDF comments were edited for publication. The historical input_sha256 identifies the exact run input. All solver cards are byte-identical."
 }

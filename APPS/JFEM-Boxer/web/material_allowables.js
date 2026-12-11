@@ -114,18 +114,20 @@
   return{details,reasons,total,assessed:byId.size,worst,contour:{name:'Material allowable utilization',unit:'ratio',location:'element',domain:'all',byId,min:byId.size?min:0,max:byId.size?max:0,note:note+' '+policy.note(input,'strength')}};
  }
  function materialsFromGroups(groups){const materials=new Map();for(const g of groups||[]){const p=g.properties;for(const mat of [p?.material,...(p?.plies||[]).map(ply=>ply.material)])if(Number.isInteger(mat?.id))materials.set(mat.id,mat);}return [...materials.values()].sort((a,b)=>a.id-b.id);}
- function editor({document:doc,host,readMaterials,readRows,onChange,sourceUnits=()=>false,materialLibrary=null,showDefinition=false}){
+ function editor({document:doc,host,readMaterials,readRows,onChange,sourceUnits=()=>false,materialLibrary=null,separateSelector=false,definitionHost=null,showDefinition=false}){
   const el=(tag,text,cls)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
-  const title=el(materialLibrary?'h4':'h2',showDefinition?'Material library':'Material allowables'),note=el('p','Optional limits for the selected material. Saved with the Study; changing a limit updates the comparison without rerunning the solver.','pick-note');
+  const title=el(materialLibrary?'h4':'h2',showDefinition&&!definitionHost?'Material library':'Material allowables'),note=el('p','These limits are saved with the Study and apply to the next reserve-factor computation.','pick-note');
   const label=el('label','Material','display-control'),select=el('select');select.id='allowable-material';label.append(select);
-  label.hidden=!!materialLibrary;
+  label.hidden=!!materialLibrary&&!separateSelector;
   const definition=el('section',undefined,'material-imported-definition');definition.hidden=!showDefinition;
-  const allowableHeading=el('h3','Material allowables');allowableHeading.hidden=!showDefinition;
+  const allowableHeading=el('h3','Material allowables');allowableHeading.hidden=!showDefinition||!!definitionHost;
   const modeLabel=el('label','Compare with','display-control'),mode=el('select');mode.id='allowable-mode';for(const[value,text]of[['none','Not assessed'],['stress','Stress · von Mises (isotropic)'],['strain','Strain · principal (orthotropic laminate)']]){const opt=el('option',text);opt.value=value;mode.append(opt);}modeLabel.append(mode);
   const fields=el('div',undefined,'allowable-fields'),info=el('p',undefined,'pick-note'),status=el('p',undefined,'material-error');status.setAttribute('role','status');
   const help=el('details',undefined,'ui-form-help');help.append(el('summary','How allowable comparisons work'),el('p','MAT1: compare the recovered von Mises stress with one positive stress limit. Principal-strain checks apply only to laminates whose every ply uses the same orthotropic MAT8 material ID; ply angles may differ. Enter two dimensionless limits: tension and a positive compression magnitude (0.005 means 0.5%). At both faces of every ply, εmax/min = (ε1 + ε2) / 2 ± sqrt(((ε1 − ε2) / 2)² + (γ12 / 2)²). γ12 is engineering shear strain, twice tensor shear. Compare positive εmax with the tensile limit and the magnitude of negative εmin with the compressive limit; the largest ratio governs. Heterogeneous laminates, missing limits or missing recovery remain unassessed. Saved directional limits are retained but never converted to principal-strain limits. These are pointwise elastic checks, not damage or progressive-failure models. Reserve factor = 1 / utilization and margin = reserve factor - 1. For nonlinear results these are demand ratios, not predicted load multipliers. Eigenmode amplitudes are arbitrary and cannot be checked. If an imported deck suppresses STRAIN output, select an explicit solution in Analysis of imported model and rerun; preserving the source analysis also preserves its output requests.'));
   const controls={};for(const key of ['stress',...STRAINS]){const row=el('label',LABELS[key],'material-field'),input=el('input');input.type='number';input.step='any';input.min='0';input.id='allowable-'+key;input.setAttribute('aria-label',LABELS[key]);row.append(input);fields.append(row);controls[key]={row,input};input.addEventListener('input',store);}
   host.classList.add('material-allowables');host.replaceChildren(title,label,definition,allowableHeading,note,modeLabel,fields,info,status,help);let catalogue=[];
+  const sourceSelect=definitionHost?el('select'):null;
+  if(sourceSelect){const sourceLabel=el('label','Source material','display-control');sourceLabel.append(sourceSelect);definitionHost.replaceChildren(sourceLabel,definition);sourceSelect.onchange=()=>selectMaterial(sourceSelect.value);}
   const read=()=>JSON.parse(JSON.stringify(readRows()||[]));
   function store(){
    const previous=read().find(row=>row.material_id===Number(select.value));
@@ -159,14 +161,14 @@
    }
    definition.replaceChildren(heading,note,table);if(!table.children.length)definition.append(el('p','No elastic-property detail is available for this material.','material-note'));
   }
-  function show(){const row=read().find(row=>row.material_id===Number(select.value)),mat=catalogue.find(mat=>mat.id===Number(select.value));mode.value=row?.mode||'none';for(const opt of mode.options)opt.disabled=opt.value!=='none'&&!compatible(mat,{mode:opt.value});for(const[key,{input}]of Object.entries(controls))input.value=finite(row?.[key])?String(Number((row[key]*(key==='stress'&&!sourceUnits()?1e-6:1)).toPrecision(15))):'';renderDefinition(mat);describe();}
+  function show(){if(sourceSelect)sourceSelect.value=select.value;const row=read().find(row=>row.material_id===Number(select.value)),mat=catalogue.find(mat=>mat.id===Number(select.value));mode.value=row?.mode||'none';for(const opt of mode.options)opt.disabled=opt.value!=='none'&&!compatible(mat,{mode:opt.value});for(const[key,{input}]of Object.entries(controls))input.value=finite(row?.[key])?String(Number((row[key]*(key==='stress'&&!sourceUnits()?1e-6:1)).toPrecision(15))):'';renderDefinition(mat);describe();}
   function refresh(){
    catalogue=[...(readMaterials()||[])];for(const row of read())if(!catalogue.some(mat=>mat.id===row.material_id))catalogue.push({id:row.material_id,type:'Unavailable',name:'Saved material not in current model'});materialLibrary?.setSupplementalMaterials(catalogue.filter(mat=>mat.type==='Unavailable'));const previous=String(materialLibrary?.selectedMaterialId()??select.value);
-   select.replaceChildren();for(const mat of catalogue){const opt=el('option',mat.id+' · '+(mat.name||mat.type||'Material')+' ('+(mat.type||'unknown')+')');opt.value=mat.id;select.append(opt);}if([...select.options].some(opt=>opt.value===previous))select.value=previous;select.disabled=!catalogue.length;mode.disabled=!catalogue.length;show();
+   select.replaceChildren();for(const mat of catalogue){const opt=el('option',mat.id+' · '+(mat.name||mat.type||'Material')+' ('+(mat.type||'unknown')+')');opt.value=mat.id;select.append(opt);}if([...select.options].some(opt=>opt.value===previous))select.value=previous;select.disabled=!catalogue.length;mode.disabled=!catalogue.length;if(sourceSelect)sourceSelect.replaceChildren(...Array.from(select.options,o=>o.cloneNode(true)));show();
   }
   function selectMaterial(id){if([...select.options].some(option=>Number(option.value)===Number(id))){select.value=String(id);show();}}
-  select.addEventListener('change',show);mode.addEventListener('change',store);const unsubscribe=materialLibrary?.onMaterialSelection(()=>refresh());refresh();
-  return{host,refresh,selectMaterial,assertValid:()=>validate(read()),destroy:()=>{unsubscribe?.();host.replaceChildren();}};
+  select.addEventListener('change',()=>{if(separateSelector)materialLibrary?.selectMaterial(Number(select.value));show();});mode.addEventListener('change',store);const unsubscribe=materialLibrary?.onMaterialSelection(()=>refresh());refresh();
+  return{host,library:materialLibrary,definitionHost,refresh,selectMaterial,assertValid:()=>validate(read()),destroy:()=>{unsubscribe?.();host.replaceChildren();definitionHost?.replaceChildren();}};
  }
  return{KEY,STRAINS,DEFAULT_ORIGIN,DEFAULT_STRESS,isAl2024,withDefaults,validate,missing,compatible,equivalentStressSample,assessElement,build,materialsFromGroups,editor,format};
 });

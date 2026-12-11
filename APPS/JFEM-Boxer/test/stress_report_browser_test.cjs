@@ -39,10 +39,10 @@ function expectedValues(raw,ownership,method,selected='all'){
      state.importedDeck={...state.data.imported_deck,source:{...source,analysis:payload.imported_analysis}};state.autoMeshEnabled=false;document.getElementById('auto-mesh').checked=false;
      buildForm(state.schema,state.values);buildModel(state.data);state.modelSignature=formSignature();state.jobSignature=state.modelSignature;state.activeCase=17;state.jobId=payload.job;setModelDirty(false);setBusy(false);markStudySaved();
      const accepted=await loadJfemResults();document.getElementById('splash').hidden=true;WingActivity.end(WingActivity.startup);WingActivity.startup=null;document.getElementById('animate').checked=false;
-     activateWorkspaceTab('material');return{accepted,error:state.resultReadError,active:workspaceUI.activeTab,cases:[...state.resultCases].map(([id,r])=>({id,analysis:r.analysis,matches:r.matches,issues:r.validationIssues}))};
+     activateWorkspaceTab('computerfs');return{accepted,error:state.resultReadError,active:workspaceUI.activeTab,cases:[...state.resultCases].map(([id,r])=>({id,analysis:r.analysis,matches:r.matches,issues:r.validationIssues}))};
     },{model:[...fs.readFileSync(path.join(base,'model.msgpack'))],payload:raw,schema,source});assert(loaded.accepted,JSON.stringify(loaded));assert.equal(loaded.error,'');assert(loaded.cases.every(c=>c.matches));
     const materialSelect=page.locator('#material-library-select');if(await materialSelect.isVisible())await materialSelect.selectOption('8');else await page.locator('#allowable-material').selectOption('8');
-    await page.locator('#allowable-mode').selectOption('stress');await page.locator('#allowable-stress').fill('400000');
+    await page.locator('#allowable-mode').selectOption('stress');await page.locator('#allowable-stress').fill('400000');await page.evaluate(()=>computeReserveFactors());
     const signature=await page.evaluate(()=>formSignature());
     await page.evaluate(()=>activateWorkspaceTab('stressreport'));assert(await page.locator('#panel-stressreport').isVisible());
     await page.locator('#stress-report-failure-mode').selectOption('von_mises');
@@ -58,7 +58,7 @@ function expectedValues(raw,ownership,method,selected='all'){
     }
     checks.push(scenario+': actual recovered shell stresses independently agree for both properties, all cases and each case, maximum/mean/95th-percentile trimmed mean, governing case and reserve factors.');
     await page.locator('#stress-report-case').selectOption('all');await page.locator('#stress-report-reserve').click();assert.match(await page.locator('#stress-report-table caption').textContent(),/Reserve factors/);
-    await page.evaluate(()=>activateWorkspaceTab('material'));if(await materialSelect.isVisible())await materialSelect.selectOption('8');else await page.locator('#allowable-material').selectOption('8');await page.locator('#allowable-stress').fill('200000');
+    await page.evaluate(()=>activateWorkspaceTab('computerfs'));if(await materialSelect.isVisible())await materialSelect.selectOption('8');else await page.locator('#allowable-material').selectOption('8');await page.locator('#allowable-stress').fill('200000');await page.evaluate(()=>computeReserveFactors());
     assert.equal(await page.evaluate(()=>formSignature()),signature);assert.equal(await page.evaluate(()=>state.modelDirty),false);await page.evaluate(()=>activateWorkspaceTab('stressreport'));
     const revised=await page.evaluate(()=>state.stressReport.report);for(const expected of expectedValues(raw,ownership,'trimmed_mean'))near(revised.rows.find(r=>r.pid===expected.pid).reserveFactor,200000/expected.envelope);
     for(const format of ['csv','markdown','html']){const pending=page.waitForEvent('download');await page.locator('#stress-report-export-'+format).click();const download=await pending,file=path.join(out,scenario+'-'+download.suggestedFilename());await download.saveAs(file);const text=fs.readFileSync(file,'utf8');assert(text.includes('Reserve factor')||text.includes('Reserve Factor'));assert(text.includes('101'));assert(text.includes('202'));assert(text.includes('Average below percentile'));}

@@ -95,7 +95,7 @@ end
     p=guidance_parameters();m=W.build_model(p)
     app=dirname(dirname(pathof(W)))
     mktempdir() do temporary
-        state=W.AppState(app,joinpath(app,"examples","wing_default.toml");deck_store_dir=temporary)
+        state=W.AppState(app,W.ensure_default_input(temporary);deck_store_dir=temporary)
         state.model=m;state.params=copy(p);previous=state.params
         invalid=deepcopy(p)
         invalid["box.rear_spar_points"]=[Dict("eta"=>0.,"dxc"=>0.),Dict("eta"=>.5005,"dxc"=>.02),Dict("eta"=>1.,"dxc"=>0.)]

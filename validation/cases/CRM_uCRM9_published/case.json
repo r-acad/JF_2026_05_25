@@ -452,7 +452,7 @@
     "Modal comparison uses ascending frequency order. The author workbook supplies scalar natural frequencies, not corresponding eigenvectors; modal assurance/correlation is not established by this scalar comparison."
   ],
   "run_date": "2026-10-19",
-  "solver_revision": "b74dcdff + reviewed source changes (exact SHA256 in results/run_receipt.json)",
+  "solver_revision": "Archived solver build used for this recorded run",
   "model_files": [
     "run_uCRM-9_static_cruise_coarse.bdf",
     "run_uCRM-9_modal_coarse.bdf"

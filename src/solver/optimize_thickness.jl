@@ -901,6 +901,9 @@ function _split_per_element_bar_pids!(model)
             rho <= 0.0 && (rho = 1.0)
 
             pid_new = pid_base + eid
+            while haskey(pbarls, string(pid_new))
+                pid_new = Base.checked_add(pid_new, 1)
+            end
             new_prop = copy(prop)
             new_prop["PID"] = pid_new
             pbarls[string(pid_new)] = new_prop
@@ -1505,6 +1508,7 @@ struct SizingGroupData
 end
 
 function optimize_grouped_sizing(model::Dict, solve_fn::Function, groups::Vector{SizingGroupData};
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     objective::Symbol = :min_compliance,
     x_min = 1e-4,
     x_max = 0.0,
@@ -1532,7 +1536,6 @@ function optimize_grouped_sizing(model::Dict, solve_fn::Function, groups::Vector
 
     initial_x_vec = _current_grouped_sizing_vector(model, groups)
     mass_coeffs = [group.mass_coeff for group in groups]
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     mass_initial = variable_mass_initial + fixed_mass
     mass_target = vol_frac * mass_initial
@@ -1558,7 +1561,7 @@ function optimize_grouped_sizing(model::Dict, solve_fn::Function, groups::Vector
     log_msg("[OPT] $n_group grouped sizing variables ($(join(string.(grouped_kinds), ", "))), objective=$objective, vol_frac=$vol_frac")
     log_msg("[OPT] Initial grouped mass: $(round(mass_initial, sigdigits=6)), target: $(round(mass_target, sigdigits=6))")
     fixed_mass > 0.0 &&
-        log_msg("[OPT] Fixed non-structural mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
+        log_msg("[OPT] Fixed mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
     log_msg("[OPT] Group bounds prepared, max_iter=$max_iter")
 
     if max_iter <= 0
@@ -1570,7 +1573,7 @@ function optimize_grouped_sizing(model::Dict, solve_fn::Function, groups::Vector
             results = solve_fn(model)
 
             obj_val, dobj_dx = _grouped_sizing_objective_and_sensitivity(
-                results, model, groups, objective;
+                results, model, groups, objective; solve_fn,
                 thickness_derivative_method=thickness_derivative_method,
                 bar_area_derivative_method=bar_area_derivative_method,
                 buckling_ks_rho=buckling_ks_rho,
@@ -1689,7 +1692,7 @@ function optimize_grouped_sizing(model::Dict, solve_fn::Function, groups::Vector
     return _grouped_sizing_result_payload(
         objective, history, iterations, groups, initial_x_vec, x_vec,
         mass_initial, mass_target, converged, termination_reason,
-        model, thickness_derivative_method, bar_area_derivative_method, grouped_kinds
+        model, thickness_derivative_method, bar_area_derivative_method, grouped_kinds; fixed_mass
     )
 end
 
@@ -1746,7 +1749,7 @@ end
     sum(x_vec[i] * groups[i].mass_coeff for i in eachindex(groups))
 
 @inline _grouped_fixed_mass(groups::AbstractVector{SizingGroupData}) =
-    sum(group.fixed_mass for group in groups)
+    sum((group.fixed_mass for group in groups); init=0.0)
 
 @inline _grouped_total_mass(groups::AbstractVector{SizingGroupData}, x_vec) =
     _grouped_variable_mass(groups, x_vec) + _grouped_fixed_mass(groups)
@@ -1818,7 +1821,50 @@ function _grouped_metadata(groups)
     return metadata
 end
 
+function _warped_group_compliance_fd(results, dv, solve_fn=_adjoint_forward_solve)
+    _guard_pcomp_dv_semantics!(dv, results["model"])
+    assert_no_corner_thickness_analytic(results["model"])
+    method = get_dv_method(dv)
+    method in (:ad_forward, :element_fd, :full_model_fd, :full_response_fd) || error("Unsupported warped-shell thickness derivative method $method")
+    pids = unique(_dkdx_id_key.(dv["pids"]))
+    step = 1e-5 * minimum(results["model"]["PSHELLs"][pid]["T"] for pid in pids)
+    isfinite(step) && step > 0 || error("Warped-shell sizing requires positive finite thickness")
+    subcase = first(results["subcases"])["sid"]
+    function compliance(delta)
+        trial = _adjoint_forward_copy(results)
+        for pid in pids
+            trial["PSHELLs"][pid]["T"] += delta
+        end
+        solved = solve_fn(trial)
+        _adjoint_check_forward_partition(results, solved, (Dict("subcase"=>subcase),))
+        u = first(solved["subcases"])["u_analysis"]
+        return dot(u, solved["K"] * u)
+    end
+    return (compliance(step) - compliance(-step)) / (2step)
+end
+
+function _grouped_compliance_gradient(results, model, groups, thickness_method, area_method, solve_fn)
+    id_map, X = results["id_map"], results["node_coords"]
+    u = first(results["subcases"])["u_analysis"]
+    grad = zeros(length(groups))
+    for (i, group) in enumerate(groups)
+        for dv in _grouped_sizing_dvs(group, thickness_method, area_method)
+            if _sol101_warped_thickness_dv(dv, model, id_map, X)
+                # All members of this DESVAR move together, so two forward solves
+                # cover the whole group with the production shell and MPC operators.
+                _guard_mapped_quad4_local_dkdx!(dv, model, id_map, X; allow_warp=true)
+                grad[i] += _warped_group_compliance_fd(results, dv, solve_fn)
+            else
+                dKdx_u = compute_dKdx_u(dv, model, id_map, X, results["node_R"], u, results["ndof"])
+                grad[i] -= dot(u, dKdx_u)
+            end
+        end
+    end
+    return grad
+end
+
 function _grouped_sizing_objective_and_sensitivity(results, model, groups, objective;
+    solve_fn=_adjoint_forward_solve,
     thickness_derivative_method=nothing,
     bar_area_derivative_method=nothing,
     buckling_ks_rho=nothing,
@@ -1849,18 +1895,7 @@ function _grouped_sizing_objective_and_sensitivity(results, model, groups, objec
             end
         end
 
-        id_map = results["id_map"]
-        X = results["node_coords"]
-        node_R = results["node_R"]
-        ndof = results["ndof"]
-
-        grad = zeros(length(groups))
-        for (i, group) in enumerate(groups)
-            for dv in _grouped_sizing_dvs(group, thickness_derivative_method, bar_area_derivative_method)
-                dKdx_u = compute_dKdx_u(dv, model, id_map, X, node_R, u, ndof)
-                grad[i] += -dot(u, dKdx_u)
-            end
-        end
+        grad = _grouped_compliance_gradient(results, model, groups, thickness_derivative_method, bar_area_derivative_method, solve_fn)
         return obj, grad
     elseif objective == :max_buckling
         eigenvalues = results["eigenvalues"]
@@ -2021,9 +2056,8 @@ end
 function _grouped_sizing_result_payload(
     objective, history, iterations, groups, initial_x_vec, x_vec,
     mass_initial, mass_target, converged, termination_reason,
-    model, thickness_derivative_method, bar_area_derivative_method, kinds
+    model, thickness_derivative_method, bar_area_derivative_method, kinds; fixed_mass=_grouped_fixed_mass(groups)
 )
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     variable_mass_target = max(mass_target - fixed_mass, 0.0)
     variable_mass_final = _grouped_variable_mass(groups, x_vec)
@@ -2080,6 +2114,7 @@ function _evaluate_grouped_static_response(results, model, response_family::Symb
 end
 
 function _grouped_static_response_and_sensitivity(results, model, groups, response_family::Symbol, response_spec::Dict{String,Any};
+    solve_fn=_adjoint_forward_solve,
     thickness_derivative_method=nothing,
     bar_area_derivative_method=nothing)
 
@@ -2094,12 +2129,7 @@ function _grouped_static_response_and_sensitivity(results, model, groups, respon
     grad = zeros(length(groups))
 
     if response_family == :compliance
-        for (i, group) in enumerate(groups)
-            for dv in _grouped_sizing_dvs(group, thickness_derivative_method, bar_area_derivative_method)
-                dKdx_u = compute_dKdx_u(dv, model, id_map, X, node_R, u, ndof)
-                grad[i] += -dot(u, dKdx_u)
-            end
-        end
+        grad = _grouped_compliance_gradient(results, model, groups, thickness_derivative_method, bar_area_derivative_method, solve_fn)
         return response_value, grad
     elseif response_family == :displacement
         if all(all(member.kind == :shell_thickness for member in group.members) for group in groups)
@@ -2232,6 +2262,7 @@ end
 
 function optimize_grouped_static_response(
     model::Dict, solve_fn::Function, groups::Vector{SizingGroupData};
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     response_family::Symbol,
     response_spec::Dict{String,Any},
     x_min = 1e-4,
@@ -2251,7 +2282,6 @@ function optimize_grouped_static_response(
 
     initial_x_vec = _current_grouped_sizing_vector(model, groups)
     mass_coeffs = [group.mass_coeff for group in groups]
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     mass_initial = variable_mass_initial + fixed_mass
     variable_mass_target = max(mass_target - fixed_mass, 0.0)
@@ -2279,7 +2309,7 @@ function optimize_grouped_static_response(
 
     log_msg("[OPT] $n_group grouped sizing variables ($(join(string.(grouped_kinds), ", "))), objective=min_$response_label, mass_target=$(round(mass_target, sigdigits=6))")
     fixed_mass > 0.0 &&
-        log_msg("[OPT] Fixed non-structural mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
+        log_msg("[OPT] Fixed mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
     log_msg("[OPT] Group bounds prepared, max_iter=$max_iter")
 
     if max_iter <= 0
@@ -2291,7 +2321,7 @@ function optimize_grouped_static_response(
             results = solve_fn(model)
 
             response_value, response_grad = _grouped_static_response_and_sensitivity(
-                results, model, groups, response_family, response_spec;
+                results, model, groups, response_family, response_spec; solve_fn,
                 thickness_derivative_method=thickness_derivative_method,
                 bar_area_derivative_method=bar_area_derivative_method,
             )
@@ -2380,12 +2410,13 @@ function optimize_grouped_static_response(
         response_family, response_spec, mass_initial, mass_target,
         converged, termination_reason, model, final_results,
         thickness_derivative_method, bar_area_derivative_method, grouped_kinds
-        ; final_response_value=last_response_value
+        ; fixed_mass, final_response_value=last_response_value
     )
 end
 
 function optimize_grouped_static_constraints(
     model::Dict, solve_fn::Function, groups::Vector{SizingGroupData};
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     response_constraints,
     x_min = 1e-4,
     x_max = 0.0,
@@ -2423,7 +2454,6 @@ function optimize_grouped_static_constraints(
 
     initial_x_vec = _current_grouped_sizing_vector(model, groups)
     mass_coeffs = [group.mass_coeff for group in groups]
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     mass_initial = variable_mass_initial + fixed_mass
     variable_mass_target = max(mass_target - fixed_mass, 0.0)
@@ -2447,7 +2477,7 @@ function optimize_grouped_static_constraints(
     grouped_kinds = sort!(collect(Set(var.kind for group in groups for var in group.members)))
     log_msg("[OPT] $n_group grouped sizing variables ($(join(string.(grouped_kinds), ", "))), objective=min_static_constraints, mass_target=$(round(mass_target, sigdigits=6)), constraints=$(length(normalized_constraints))")
     fixed_mass > 0.0 &&
-        log_msg("[OPT] Fixed non-structural mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
+        log_msg("[OPT] Fixed mass: $(round(fixed_mass, sigdigits=6)); grouped variable target: $(round(variable_mass_target, sigdigits=6))")
     log_msg("[OPT] Group bounds prepared, max_iter=$max_iter")
 
     if max_iter <= 0
@@ -2460,7 +2490,7 @@ function optimize_grouped_static_constraints(
 
             evaluated_constraints, constraint_merit, response_grad, constraint_ratios, constraint_weights =
                 _grouped_static_constraints_and_sensitivity(
-                    results, model, groups, normalized_constraints;
+                    results, model, groups, normalized_constraints; solve_fn,
                     thickness_derivative_method=thickness_derivative_method,
                     bar_area_derivative_method=bar_area_derivative_method,
                 )
@@ -2590,7 +2620,7 @@ function optimize_grouped_static_constraints(
         normalized_constraints, mass_initial, mass_target,
         converged, termination_reason, model, final_results,
         thickness_derivative_method, bar_area_derivative_method, grouped_kinds
-        ; evaluated_constraints=last_evaluated_constraints
+        ; fixed_mass, evaluated_constraints=last_evaluated_constraints
     )
 end
 
@@ -2600,9 +2630,9 @@ function _grouped_static_response_result_payload(
     mass_initial::Float64, mass_target::Float64,
     converged::Bool, termination_reason::String, model, final_results,
     thickness_derivative_method, bar_area_derivative_method, kinds;
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     final_response_value=nothing
 )
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     variable_mass_target = max(mass_target - fixed_mass, 0.0)
     variable_mass_final = _grouped_variable_mass(groups, x_vec)
@@ -2656,9 +2686,9 @@ function _grouped_static_constraints_result_payload(
     mass_initial::Float64, mass_target::Float64,
     converged::Bool, termination_reason::String, model, final_results,
     thickness_derivative_method, bar_area_derivative_method, kinds;
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     evaluated_constraints=nothing
 )
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     variable_mass_target = max(mass_target - fixed_mass, 0.0)
     variable_mass_final = _grouped_variable_mass(groups, x_vec)
@@ -2782,6 +2812,7 @@ end
 
 function _grouped_static_constraints_and_sensitivity(
     results, model, groups, response_constraints::Vector{Dict{String,Any}};
+    solve_fn=_adjoint_forward_solve,
     thickness_derivative_method=nothing,
     bar_area_derivative_method=nothing,
     ks_rho::Float64 = 24.0)
@@ -2796,7 +2827,7 @@ function _grouped_static_constraints_and_sensitivity(
         upper_bound = Float64(constraint["upper_bound"])
         upper_scale = max(abs(upper_bound), 1e-30)
         response_value, response_grad = _grouped_static_response_and_sensitivity(
-            results, model, groups, family, spec;
+            results, model, groups, family, spec; solve_fn,
             thickness_derivative_method=thickness_derivative_method,
             bar_area_derivative_method=bar_area_derivative_method,
         )
@@ -2900,6 +2931,7 @@ end
 function _grouped_static_mass_polish(
     base_model::Dict, solve_fn::Function, groups::Vector{SizingGroupData}, x_start::Vector{Float64},
     response_constraints::Vector{Dict{String,Any}};
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     x_min = 1e-4,
     x_max = 0.0,
     move_limit = 0.2,
@@ -2921,7 +2953,6 @@ function _grouped_static_mass_polish(
     end
     move_limit_vec = _design_limit_vector(move_limit, n_group, "group move limits")
 
-    fixed_mass = _grouped_fixed_mass(groups)
     mass_coeffs = Float64[group.mass_coeff for group in groups]
     kinds = sort!(collect(Set(var.kind for group in groups for var in group.members)))
     x_vec = clamp.(copy(x_start), x_min_vec, x_max_vec)
@@ -2932,7 +2963,7 @@ function _grouped_static_mass_polish(
         results = solve_fn(working_model)
         evaluated_constraints, constraint_merit, response_grad, _, _ =
             _grouped_static_constraints_and_sensitivity(
-                results, working_model, groups, response_constraints;
+                results, working_model, groups, response_constraints; solve_fn,
                 thickness_derivative_method=thickness_derivative_method,
                 bar_area_derivative_method=bar_area_derivative_method,
             )
@@ -3102,6 +3133,7 @@ end
 
 function optimize_grouped_single_variable_mass_minimization(
     model::Dict, solve_fn::Function, group::SizingGroupData;
+    fixed_mass::Float64=group.fixed_mass,
     response_constraints=nothing,
     response_family::Union{Nothing,Symbol}=nothing,
     response_spec::Union{Nothing,Dict{String,Any}}=nothing,
@@ -3144,11 +3176,11 @@ function optimize_grouped_single_variable_mass_minimization(
             _, active_response_gradient = _grouped_static_response_and_sensitivity(
                 results, model, [group],
                 active_response["family"],
-                active_response["spec"],
+                active_response["spec"]; solve_fn,
             )
         end
         variable_mass_value = _grouped_variable_mass(group, x_value)
-        mass_value = variable_mass_value + group.fixed_mass
+        mass_value = variable_mass_value + fixed_mass
         iter_record = Dict{String,Any}(
             "iteration" => iter_number,
             "objective" => mass_value,
@@ -3165,8 +3197,8 @@ function optimize_grouped_single_variable_mass_minimization(
             "max_constraint_violation" => _grouped_static_constraints_max_violation(constraint_values),
             "mass" => mass_value,
             "variable_mass" => variable_mass_value,
-            "fixed_mass" => group.fixed_mass,
-            "mass_ratio" => mass_value / max(_grouped_total_mass(group, group.x0), 1e-30),
+            "fixed_mass" => fixed_mass,
+            "mass_ratio" => mass_value / max(_grouped_variable_mass(group, group.x0) + fixed_mass, 1e-30),
             "min_design_value" => x_value,
             "max_design_value" => x_value,
             "gradient_norm" => isnothing(active_response_gradient) ? nothing : norm(active_response_gradient),
@@ -3203,7 +3235,7 @@ function optimize_grouped_single_variable_mass_minimization(
         termination_reason = "lower_bound_feasible"
         return _grouped_single_variable_result_payload(
             history, iterations, group, group.x0, best_x, normalized_constraints,
-            converged, termination_reason, model, best_results
+            converged, termination_reason, model, best_results; fixed_mass
         )
     end
 
@@ -3252,12 +3284,13 @@ function optimize_grouped_single_variable_mass_minimization(
     _apply_grouped_sizing_values!(model, [group], [best_x])
     return _grouped_single_variable_result_payload(
         history, iterations, group, group.x0, best_x, normalized_constraints,
-        converged, termination_reason, model, best_results
+        converged, termination_reason, model, best_results; fixed_mass
     )
 end
 
 function optimize_grouped_static_response_mass_minimization(
     base_model::Dict, solve_fn::Function, groups::Vector{SizingGroupData};
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     response_constraints=nothing,
     response_family::Union{Nothing,Symbol}=nothing,
     response_spec::Union{Nothing,Dict{String,Any}}=nothing,
@@ -3283,7 +3316,6 @@ function optimize_grouped_static_response_mass_minimization(
     )
     initial_x_vec = _current_grouped_sizing_vector(base_model, groups)
     mass_coeffs = [group.mass_coeff for group in groups]
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     mass_initial = variable_mass_initial + fixed_mass
 
@@ -3321,7 +3353,7 @@ function optimize_grouped_static_response_mass_minimization(
         working_model = deepcopy(base_model)
         inner_result = if length(normalized_constraints) == 1
             optimize_grouped_static_response(
-                working_model, solve_fn, groups;
+                working_model, solve_fn, groups; fixed_mass,
                 response_family=normalized_constraints[1]["family"],
                 response_spec=normalized_constraints[1]["spec"],
                 x_min=x_min_vec,
@@ -3337,7 +3369,7 @@ function optimize_grouped_static_response_mass_minimization(
             )
         else
             optimize_grouped_static_constraints(
-                working_model, solve_fn, groups;
+                working_model, solve_fn, groups; fixed_mass,
                 response_constraints=normalized_constraints,
                 x_min=x_min_vec,
                 x_max=x_max_vec,
@@ -3439,7 +3471,7 @@ function optimize_grouped_static_response_mass_minimization(
             history, iterations, groups, initial_x_vec,
             Float64[Float64(best_result["design_variables"][group.label]) for group in groups],
             normalized_constraints, converged, termination_reason, best_result["model"], best_results;
-            mass_polish=mass_polish
+            fixed_mass, mass_polish=mass_polish
         )
     end
 
@@ -3454,7 +3486,7 @@ function optimize_grouped_static_response_mass_minimization(
         final_x_vec = Float64[Float64(upper_result["design_variables"][group.label]) for group in groups]
         final_x_vec, final_model, final_results, _, polish_iterations, mass_polish =
             _grouped_static_mass_polish(
-                base_model, solve_fn, groups, final_x_vec, normalized_constraints;
+                base_model, solve_fn, groups, final_x_vec, normalized_constraints; fixed_mass,
                 x_min=x_min_vec,
                 x_max=x_max_vec,
                 move_limit=move_limit,
@@ -3476,7 +3508,7 @@ function optimize_grouped_static_response_mass_minimization(
         return _grouped_static_mass_result_payload(
             history, iterations, groups, initial_x_vec, final_x_vec,
             normalized_constraints, converged, termination_reason, final_model, final_results;
-            mass_polish=mass_polish
+            fixed_mass, mass_polish=mass_polish
         )
     end
 
@@ -3517,7 +3549,7 @@ function optimize_grouped_static_response_mass_minimization(
     polish_iter_offset = length(iterations)
     final_x_vec, final_model, final_results, _, polish_iterations, mass_polish =
         _grouped_static_mass_polish(
-            base_model, solve_fn, groups, final_x_vec, normalized_constraints;
+            base_model, solve_fn, groups, final_x_vec, normalized_constraints; fixed_mass,
             x_min=x_min_vec,
             x_max=x_max_vec,
             move_limit=move_limit,
@@ -3536,18 +3568,18 @@ function optimize_grouped_static_response_mass_minimization(
     return _grouped_static_mass_result_payload(
         history, iterations, groups, initial_x_vec, final_x_vec,
         normalized_constraints, converged, termination_reason, final_model, final_results;
-        mass_polish=mass_polish
+        fixed_mass, mass_polish=mass_polish
     )
 end
 
 function _grouped_single_variable_result_payload(
     history, iterations, group::SizingGroupData, initial_x::Float64, final_x::Float64,
     response_constraints::Vector{Dict{String,Any}},
-    converged::Bool, termination_reason::String, model, final_results)
+    converged::Bool, termination_reason::String, model, final_results; fixed_mass=group.fixed_mass)
     variable_mass_initial = _grouped_variable_mass(group, initial_x)
     variable_mass_final = _grouped_variable_mass(group, final_x)
-    initial_mass = variable_mass_initial + group.fixed_mass
-    final_mass = variable_mass_final + group.fixed_mass
+    initial_mass = variable_mass_initial + fixed_mass
+    final_mass = variable_mass_final + fixed_mass
     evaluated_constraints = final_results === nothing ? Dict{String,Any}[] :
         _evaluate_grouped_static_constraints(final_results, model, response_constraints)
     active_constraint = isempty(evaluated_constraints) ? nothing :
@@ -3575,7 +3607,7 @@ function _grouped_single_variable_result_payload(
         "converged" => converged,
         "n_iter" => length(iterations),
         "design_variable_count" => 1,
-        "fixed_mass" => group.fixed_mass,
+        "fixed_mass" => fixed_mass,
         "variable_mass_initial" => variable_mass_initial,
         "variable_mass_target" => nothing,
         "variable_mass_final" => variable_mass_final,
@@ -3596,8 +3628,8 @@ function _grouped_static_mass_result_payload(
     history, iterations, groups::Vector{SizingGroupData}, initial_x_vec, final_x_vec,
     response_constraints::Vector{Dict{String,Any}},
     converged::Bool, termination_reason::String, model, final_results;
+    fixed_mass::Float64=_grouped_fixed_mass(groups),
     mass_polish=nothing)
-    fixed_mass = _grouped_fixed_mass(groups)
     variable_mass_initial = _grouped_variable_mass(groups, initial_x_vec)
     variable_mass_final = _grouped_variable_mass(groups, final_x_vec)
     initial_mass = variable_mass_initial + fixed_mass

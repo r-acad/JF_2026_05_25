@@ -14,6 +14,11 @@
     const fetcher=options.fetch||globalThis.fetch.bind(globalThis),pollMs=options.pollMs??500;
     let busy=false,destroyed=false,attempted=false,job=null,token=null,request=null,timer=null,resume=null,cancelRequested=false,lastMessage="";
 
+    let receipt={state:"idle"},sourceEpoch=null;
+    function snapshot(){
+      if(sourceEpoch!==null&&options.studyEpoch?.()!==sourceEpoch)return {state:"idle"};
+      return {...receipt};
+    }
     function unavailable(){
       if(options.isImported?.())return "Open a generated wing Study to create its solid geometry in SolidCraft.";
       if(options.isAvailable?.()===false)return "Load a wing Study and finish the active file operation to export its geometry.";
@@ -70,6 +75,7 @@
       if(busy||destroyed)return false;
       const reason=unavailable();
       if(reason){status.textContent=reason;return false;}
+      receipt={state:"starting"};sourceEpoch=options.studyEpoch?.()??null;
       busy=true;attempted=true;cancelRequested=false;job=null;lastMessage="";output.hidden=true;path.value="";copy.textContent="Copy path";
       refresh();indicator?.start({restart:true});
       token=activity?.begin?.("Create in SolidCraft",{detail:"Reading current Study geometry…",blocking:false});
@@ -91,6 +97,8 @@
         while(!destroyed){
           // A complete native document can be saved even if opening its window fails.
           const savedPath=String(current.result?.path||"");
+          receipt={state:current.state,job_id:job,completed:current.completed??0,total:current.total??0,
+            message:current.message||"",path:savedPath||null,closed_solids:current.result?.closed_solids??null};
           if(savedPath){path.value=savedPath;output.hidden=false;}
           if(current.state==="done"){
             const result=current.result||{};
@@ -112,6 +120,7 @@
       }catch(error){
         if(destroyed)return false;
         outcome="error";status.textContent="SolidCraft export failed. "+error.message;
+        receipt={...receipt,state:"failed",message:status.textContent};
         options.log?.(status.textContent,"err");
         return false;
       }finally{
@@ -127,7 +136,7 @@
     }
     button.addEventListener("click",start);cancel.addEventListener("click",requestCancel);copy.addEventListener("click",copyPath);
     refresh();
-    return{start,cancel:requestCancel,refresh,get busy(){return busy;},destroy(){
+    return{start,cancel:requestCancel,refresh,snapshot,get busy(){return busy;},destroy(){
       if(destroyed)return;
       if(job&&busy)fetcher("/api/solidcraft/cancel?job="+encodeURIComponent(job),{
         method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({}),keepalive:true}).catch(()=>{});

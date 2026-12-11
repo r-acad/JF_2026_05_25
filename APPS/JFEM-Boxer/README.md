@@ -2,6 +2,8 @@
 
 # JFEM-Boxer
 
+Read the [illustrated Boxer user guide](../../Reference_documentation/00_Getting_Started/jfem_2026_fgen_user_guide.pdf), the [reserve-factor calculation methods](../../Reference_documentation/06_JFEM-Boxer/Structures/JFEM_Boxer_Reserve_Factor_Methods_2026-12-08_v1.1.pdf), or the [RF adjoint sensitivities and minimum-mass sizing guide](../../Reference_documentation/06_JFEM-Boxer/Structures/JFEM_Boxer_RF_Adjoint_Sensitivities_and_Mass_Optimization_2026-12-08_v1.0.pdf).
+
 This folder (`APPS/JFEM-Boxer`) is the authoritative application source.
 Develop and run Boxer here, using the repository root Julia project and optional shared
 sysimage. Launch from `Windows/JFEM-Boxer.cmd`, `Linux/JFEM-Boxer.sh` or
@@ -12,12 +14,7 @@ with OpenJFEM. It generates shell/bar lifting surfaces, aerodynamic lattices and
 load cases, writes REFERENCE decks, launches the solver in this repository and
 displays structural results and property sensitivities.
 
-Open the public [test1 Study](examples/test1/test1.wingfem.json) or
-[calebito1 Study](examples/test1/calebito1.json) through **Project > Open**.
-The [calebito2 Study](examples/test1/calebito2.json) supplies a fixed-wing
-example with saved display settings and a derivative-enabled relaxed-wake sweep.
-These retain the authored geometry, controls and analysis settings; mesh and
-solver results are created locally. Run the repository-root setup first.
+Open the [CASA C-212 course Study](examples/CASA_212/CASA_212.wingfem.json) through **Project > Open**. It contains the wing, structural properties and two maneuver cases used in the workshop. Create the FEM and run the analyses locally.
 The [Python sizing example](../../utils/python_client/README.md) demonstrates
 repeated property updates through a warm JFEM process.
 The solver log names the active numerical stage and reports elapsed time,
@@ -28,7 +25,7 @@ For normal-mode runs with binary and JSON output, keep the `.jfem` file beside
 its `.BUCKLING.JSON` metadata when moving results. Boxer reads the mode vectors
 directly from that binary instead of storing a duplicate in JSON. JSON-only
 exports remain self-contained.
-The [illustrated RF methods report](../../Reference_documentation/06_JFEM-Boxer/Structures/JFEM_Boxer_Reserve_Factor_Methods.pdf)
+The [illustrated RF methods report](../../Reference_documentation/06_JFEM-Boxer/Structures/JFEM_Boxer_Reserve_Factor_Methods_2026-12-08_v1.0.pdf)
 explains internal-load recovery, strength and buckling calculations, load
 policy, mathematical assumptions and worked examples.
 
@@ -98,6 +95,9 @@ between physical ribs and loft stations. A local spar or stringer kink splits
 only the affected shell edges instead of adding a narrow strip across the wing.
 Connected skins, webs and caps share the inserted nodes. The mesh retains
 physical rib and kink positions, including closely spaced ones.
+At a tilted rib, a panel cut on one edge can use a quad and a triangle. Matching
+cuts on opposite edges can use two quads sharing the crease. Smooth vertical-shift
+stations still control the loft and its span rows without adding local triangles.
 
 In **Structure / Ribs**, crosses mark the front and rear spar perturbation
 points. Every displayed rib is labeled R1, R2, etc.; masters also show their M number.
@@ -466,8 +466,6 @@ tolerance 0.002. **Use smoother starting wake** selects 0.5 span, 16 rows,
 300 iterations, relaxation 0.1, core 0.12 MAC and Anderson acceleration at
 tolerance 0.002. These are
 starting settings, not a conservative-load estimate or a convergence guarantee.
-The saved `examples/test1/calebito1.json` uses its original 0.75-span wake,
-16 rows and 0.08-MAC core with Anderson acceleration and a 300-iteration cap.
 Saved settings are starting values; use the current run's convergence report.
 Rerun studies calculated with the former mixed AIC/convection kernels before
 comparing their loads with the consistent finite-core formulation.
@@ -865,7 +863,8 @@ full-wing results, independent of structural maneuver multipliers and inertia.
 The existing **Cases** VLM route continues its conservative half-wing FE load
 transfer and lift matching; this workspace does not silently replace those loads.
 
-With **Match lift to aircraft mass and load factor** enabled, angle of attack
+New Studies enable **Match lift to aircraft mass and load factor**. Older inputs
+without that setting retain their entered lift or incidence. With matching enabled, angle of attack
 is gray and read-only. Create FEM solves it and displays the resulting angle
 for that case; the original entered angle remains the initial guess. The target
 is `mass * 9.80665 * maneuver factor / 2` for the modeled half wing, followed by
@@ -878,9 +877,21 @@ out of date, or lacking a verifiable parameter signature. Open it explicitly
 to inspect the deck; regenerate it after edits to restore its current status.
 
 **Project > Read Nastran** opens BDF/DAT/NAS inputs and resolves their INCLUDE
-files. The Windows Open dialog appears in front of other windows while parser
-preparation continues in the background. Cancel closes only the picker. You can
+files. The desktop file chooser opens while parser preparation continues in
+the background. Cancel closes the picker. You can
 also paste a full path in the importer. Abaqus remains a separate Project action.
+
+The viewport icon bar has two buttons to clear the view for a moment without
+losing what was chosen for display. **Geometry** hides the geometric entities
+that are shown (aerodynamic loft, airfoil sections, undeformed aero reference,
+movable-surface preview, fuel tank, loft intersections and rib datum planes);
+**FE model** hides the FE entities that are shown (shells, beams, nodes,
+connections, constraints, loads, masses, mesh edges, axes and result
+overlays). The button then reads **Geometry off** or **FE model off**; press it
+again to bring back exactly the entities it hid. The two are independent, and
+entities switched on in Display while a family is hidden are kept as well. A
+Study saved meanwhile stores the chosen entities, not the temporary state.
+Reference geometry, ground and symmetry keep their own buttons.
 
 The viewport icon bar includes **Measure**. Pick two points for their straight-line
 distance, or choose **Distance along an axis** and a coordinate system and X/Y/Z
@@ -973,18 +984,23 @@ converted: enter the two principal-strain limits explicitly before assessment.
 
 ### LIMIT loads, ULTIMATE strength and buckling policy
 
-Set the two shared factors in **Analysis > Sizing load policy**. Stress Report
-shows their current values and provides a button to edit them. They are saved
-with the Study and TOML. Changing a policy updates assessments, tables, RF
-fields, inspection and exports without changing the physical loads or requiring
-a new FE solution.
+Open **Solve / Analysis > Compute RFs** to set the strength and buckling factors,
+buckling fixities and material allowables. Press **Compute Reserve Factors** to
+assess the current static results. The tab turns red when recovered results
+need a new assessment, including after an assessment input changes. The same
+FE solution can be reused for these edits. View the factors and tables in
+**Results > Stress Report**.
+
+**Auto Reserve Factors**, beside **Autosave**, starts an assessment after each
+successful SOL101 run when enabled. It defaults to off and is remembered in
+the browser. Assessment inputs are saved with the Study.
 
 The aerodynamic and enabled structural, engine and fuel inertia loads define
-the **LIMIT** case. The case multiplier defaults to **1** and scales the whole
+the **LIMIT** case. **Physical case scale** defaults to **1** and scales the whole
 physical case once, including forces and moments. It is separate from the
 maneuver load factor and both assessment factors.
 
-- **Strength safety factor**, default **1.5**: ULTIMATE demand is this factor
+- **LIMIT to ULTIMATE strength factor**, default **1.5**: ULTIMATE demand is this factor
   times recovered LIMIT stress or strain. Material strength RF is allowable
   divided by ULTIMATE demand. For example, 100 MPa at LIMIT with a 300 MPa
   allowable gives RF = 300 / (1.5 × 100) = 2.
@@ -995,6 +1011,13 @@ maneuver load factor and both assessment factors.
   With policy 1.2, that second example gives RF 1.5 / 1.2 = 1.25. The strength
   safety factor does not enter these checks. The physical stresses and forces
   displayed alongside an RF remain on the LIMIT basis.
+
+In **FE Results**, select **LIMIT** or **ULTIMATE** for static stress contours,
+translations and rotations. The summary, inspected stresses and deformed shape
+use the selected basis. ULTIMATE applies the shared strength factor once.
+SOL106 and follower-load ULTIMATE views show proportional estimates. Equilibrium
+at the ultimate loading requires a separate solution. Partial results retain
+their solved load fraction. The solver report records the original analysis.
 
 SOL105 retains its raw eigenvalue λ, which multiplies the complete analyzed
 LIMIT preload. Results also shows **Buckling-policy RF = λ / policy factor**;
@@ -1042,15 +1065,15 @@ The detached filtered property list initially shows all groups; an explicit grou
 filter explains how many properties it hides. Different assessments can have
 different failing sets: a property may pass von Mises yet fail buckling. Missing
 coverage remains **Unassessed** and is not converted into a passing reserve factor.
-Edit material allowables in **Materials > Material library**.
+Edit material allowables in **Solve / Analysis > Compute RFs**.
 
 Under **3D model fields**, choose **Reserve factor for selected assessment**,
 **Critical load case (minimum RF)**, or **Critical failure mode (minimum RF)**,
 then click **Show field**. The two categorical views select Minimum RF above.
 The field uses the load-case scope and stress
 envelope selected above; the table's text filter does not exclude model regions.
-Changing these settings, allowables or assessment fixities refreshes the active
-field. **Clear field** restores ordinary result viewing. The RF field uses the
+Changing display settings refreshes the active field. After editing allowables
+or fixities, recompute RFs to update the field. **Clear field** restores ordinary result viewing. The RF field uses the
 undeformed model because an envelope can be governed by different cases in
 different regions. It works with shell surfaces, beam lines and 3D sections.
 Movable-surface shells can receive material stress/strain checks when their
@@ -1226,7 +1249,9 @@ shared defaults, run-out connectors and movable-surface definitions retain their
 existing Properties or Structure editors.
 
 **Open reserve factor table ↗** opens a separate, resizable table window with
-two independent selectors. **Layout** chooses a property list or rib/bay matrix.
+two independent selectors. Generated models open on **Skins** in the **Rib / bay
+matrix** when verified skin locations are available. **Layout** chooses a
+property list or rib/bay matrix.
 **Components** filters skins, stringers, spars, ribs or other properties. The
 matrix is available for a selected component with verified physical locations.
 All-component and imported selections use the property list. Shared properties
@@ -1234,7 +1259,7 @@ appear once with their actual scope. The window follows the Stress Report's
 case selection, failure mode, envelope method and material limits. Both the
 main report and the separate table offer the sensitivity color palettes.
 Each Boxer window reuses one table tab across remeshing and Study changes.
-Property edits refresh an existing table in the background. Inspect opens its
+Completed FE recovery, property edits and changes to the sizing policy update the assessment. Inspection, case selection, switching failure modes and filtering reuse the assessed cases. Property edits refresh an existing table in the background. Inspect opens its
 property editor in the Study window. Use **Open reserve factor table ↗** to
 open or return to the detached table.
 The default RF palette maps 0–1 to red and 1–2 to blue, with a visible change
@@ -1367,7 +1392,7 @@ the complete tributary strip must still be covered by the physical mesh. No
 skin, cap stiffness or load is extrapolated beyond the model. Genuine missing
 membership and undefined runout end restraints remain unassessed.
 
-In **Properties → Stringers**, set **Euler fixity coefficient** `c`:
+In **Solve / Analysis > Compute RFs**, set **Euler fixity coefficient** `c`:
 
 - `1`: pinned at both ends (default).
 - `4`: fixed at both ends.
@@ -1511,7 +1536,7 @@ mesh eigenanalysis or a postbuckling/collapse prediction. Thin-plate kinematics
 neglect transverse-shear deformation. Sandwich face wrinkling and core instability
 require separate checks, especially for thick skins with soft cores.
 
-**Properties → Skin → Skin buckling fixity coefficient** sets `c` independently
+**Solve / Analysis > Compute RFs > Skin buckling fixity coefficient** sets `c` independently
 of the Euler stringer coefficient. The default **1** means simply supported
 plate edges. A larger value scales the capacity to represent a justified
 restraint allowance; it does not impose exact clamped edges or change FE
@@ -1598,11 +1623,10 @@ This is a bare-member engineering estimate; it does not assess lateral-torsional
 buckling or crippling. Rib T-stiffeners additionally use the free-web formula
 above, with the signed arithmetic mean of their recovered axial bar stresses.
 
-**Properties → Spars** contains the spar-web and spar-cap fixity coefficients;
-**Properties → Ribs** contains the rib-web and rib-stiffener coefficients.
+**Solve / Analysis > Compute RFs** contains the spar-web, spar-cap, rib-web and
+rib-stiffener fixity coefficients.
 All default to **1**. Web coefficients scale the plate capacity; column
-coefficients follow the Euler convention above. Changing them recalculates the
-report without changing FE constraints or rerunning the solution. The rib-stiffener
+coefficients follow the Euler convention above. Recompute RFs after editing them to update the report using the existing FE solution. The rib-stiffener
 free-web check has no additional fixity multiplier. Complete cases without
 destabilizing web loading or member compression show the **99** marker;
 incomplete or unsupported assessments remain unavailable. For SOL106, all these
@@ -1925,7 +1949,9 @@ During left-button window zoom, the cursor changes to a crosshair; releasing or
 cancelling the drag restores the normal cursor.
 
 **Image zoom (%)** changes only the reference image; 100% fits it to the initial drawing
-area. **Window zoom image** enlarges the selected image region while keeping
+area. The field shows two decimals, and its arrows (or the up and down keys) change it
+by 1 %. With the wheel, **Ctrl** (Cmd on a Mac) scales only the image and
+**Ctrl+Shift** scales it ten times finer, for the last adjustment. **Window zoom image** enlarges the selected image region while keeping
 geometry fixed. An unpinned selection is centered; a pinned image scales about
 its registered point to retain the match. **Width / height** sets the displayed
 image aspect ratio by stretching its horizontal axis about its center or pin.
@@ -1983,6 +2009,17 @@ still be typed. **Add master rib** appends a station halfway between the last
 master and **End ETA**, rounded to four significant figures where there is room.
 It does not insert the new master into an earlier interval. Its outgoing pitch
 starts from the root pitch and remains independently editable.
+
+**Direction** of a master rib is **Flight**, **Front spar** or **Rear spar**.
+With a spar, **Angle** is measured in plan view from the outboard direction of
+that spar toward the nose; 90 degrees is perpendicular to it. **Rear spar**
+uses the rear-spar segment immediately inboard of the master. **Front spar**
+uses the front-spar segment that the rib meets, so the rib arrives at the
+front spar at the stated angle; where the spars are parallel both give the
+same rib. Dragging a rib in the drawing keeps its reference spar. The
+leading-edge ribs offer the same three directions, globally and for each
+override rib; there **Rear spar** uses the rear-spar segment at the rear datum
+of the same physical rib.
 
 Local panel properties are retained whenever their physical skin or stringer
 membership is unchanged, even when an adjacent runout changes. If an edit moves
@@ -2181,6 +2218,10 @@ CG. The component subtotals reconcile with the dry and loaded mass totals.
 **Undeformed aero** and the deformed aerodynamic loft controls are grouped
 together in **Display / Geometry / Aerodynamic geometry**.
 Each geometry entity groups its visibility and appearance controls together.
+A new FEM shows the aerodynamic loft, which is undeformed and translucent while
+no displacement shape is displayed, together with its loft intersections.
+Switch either off here; the choice is kept when the FEM is created again and
+is saved with the Study.
 Choose **Show loft intersections**, select **Color** (cyan by default), and set **Number of cuts** (1–200)
 to slice the displayed aerodynamic loft at equally spaced internal span planes.
 For N cuts their positions are `eta = i/(N+1)`, for `i=1…N`; root and tip are
@@ -2290,11 +2331,9 @@ Run setup once to prepare the shared Julia environment, then open the app launch
 Read the [illustrated JFEM-Boxer user's guide](../../Reference_documentation/00_Getting_Started/jfem_2026_fgen_user_guide.pdf)
 for the complete workflow with screenshots.
 
-Install **Julia 1.13.1**, then clone the repository:
+Install **Julia 1.13.1**, download and extract this repository, then open a terminal in the folder containing `Project.toml`:
 
 ```sh
-git clone https://github.com/r-acad/JF_2026_05_25.git
-cd JF_2026_05_25
 julia --project=. utils/julia_tools/install_julia_packages.jl
 julia --project=. APPS/JFEM-Boxer/JFEM-Boxer.jl
 ```
@@ -2334,9 +2373,8 @@ julia --project=. APPS/JFEM-Boxer/JFEM-Boxer.jl /path/to/my_wing.toml
 ```
 
 Without a specified input, the first start creates a writable
-`input/wing_input.toml` from [examples/wing_default.toml](examples/wing_default.toml).
-Later starts retain that input. The example is a factory definition, not a user
-Study. Generated decks, caches and solver jobs go under `output/` by default.
+`input/wing_input.toml` from the built-in parameter defaults.
+Later starts retain that input. Generated decks, caches and solver jobs go under `output/` by default.
 Relative output paths are resolved from this application directory.
 
 Internet access is needed for initial Julia dependency installation. The normal
@@ -2384,7 +2422,10 @@ explicit property values and local sizing overrides.
    bay. **Aero chord points** samples the displayed wetted loft and optional
    disconnected aero-shell export; it does not refine structural skins or VLM.
    Leading-edge rib angles are measured from the **local front-spar segment at
-   each attachment**, toward the nose; 90 degrees is perpendicular. If an
+   each attachment**, or, with **Rear spar**, from the local rear-spar segment
+   at the rear datum of the same rib, toward the nose; 90 degrees is
+   perpendicular. The **Override rib** table lists the physical rib number of
+   each override. If an
    attachment is exactly at a spar kink, **Spar segment at a kink** chooses the
    inboard or outboard tangent. Individual rib overrides can inherit that choice
    or choose their own side. Root/tip attachments use their only adjacent segment.
@@ -2424,7 +2465,7 @@ explicit property values and local sizing overrides.
    download; canceling that offer leaves the Study unsaved. Browser downloads
    use the browser's download settings, so enable **Ask where to save each file**
    to choose a folder. Windows system dialogs are called directly through Julia
-   and the Windows file-dialog API: no unsigned PowerShell script is executed,
+   and the Windows Common Item Dialog: no unsigned PowerShell script is executed,
    and no execution-policy changes are needed.
 
 **Autosave**, to the left of **Live mesh**, saves significant definition edits
@@ -2593,10 +2634,18 @@ detail is filled with a sensible approximate value ("add two engines like those 
 an A380", "make this wing look like a 787 wing", "make the skins a bit thicker");
 the report names the assumption so that it can be corrected. When Boxer refuses a
 table, the refusal carries what the Study holds for it, and Gemini corrects the
-request without asking. A reply that only asks a question where an action was
-requested is sent back once (a **Boxer check** entry says so). Gemini still asks
-before it replaces, opens or deletes a Study or starts an analysis that was not
-requested. To be asked first instead, untick "Gemini decides by itself" in the Key
+request without asking. Gemini still asks before it replaces, opens or deletes a
+Study or starts an analysis that was not requested.
+
+**When Gemini asks a question,** it waits for you. Buttons under the question give
+the short answers: **Yes** and **No**, or the alternatives the question names, and
+**Decide for me**, which tells Gemini to choose sensible approximate values itself
+and carry on. The message box stays free for a written answer.
+
+**The status line** under the conversation says what is happening at each moment:
+the step Boxer is carrying out (for example *Setting "Sweep" in Boxer*), *Step done ·
+waiting for Gemini to continue*, or *Gemini is writing its reply*, with the time
+passed and **Stop**. To be asked first instead, untick "Gemini decides by itself" in the Key
 view under "Advanced options".
 
 **The record of the conversation.** Boxer keeps what was asked, what Gemini was
@@ -2651,25 +2700,9 @@ compares what Gemini says with what was actually carried out: if a reply announc
 a change but no action ran, a **Boxer check** entry says that nothing changed and
 Gemini is asked once to make the change.
 
-**Facts from outside the Study.** A question about the real world, for example
-"look up the wing planform of a Boeing 777" or "what is the yield strength of
-7075-T6?", is answered in a few seconds from what Gemini remembers. Gemini says that
-such values are from memory and approximate; for well-known aircraft and common
-materials they are usually close, for recent or obscure things they can be wrong.
+**Looking up public data.** Ask Gemini to “look up the span”, “use internet data”, or “check that online”. Boxer sends the search phrase to Google and displays the returned sources. If Google’s text and voice search services cannot supply a grounded answer, Boxer can retrieve public Wikipedia excerpts and link to the articles. A request specifying Google uses Google alone. An explicit request to work offline skips the lookup. Gemini labels values supplied from memory as estimates. Review the cited material for the quantities and units you intend to use.
 
-**Searching the internet.** Gemini searches the web only when you ask for it in so
-many words: "search the web for the wing planform of a Boeing 777", "check that
-online", "google the yield strength of 7075-T6". The search is made from your
-browser with the same key. The conversation
-shows a **Web search** entry with what was found, the Google searches that were made
-(as links) and the sources Google named, and Gemini then tells you the values.
-Neither kind of answer changes the Study; ask for that separately ("set the aspect ratio and
-the sweep to those values"). Check values that matter against the linked searches:
-the answer is a short summary of search results. With a free key a search takes 15
-to 60 seconds, because Google allows searches only on its older voice model: Boxer
-opens a short separate session on that model for each search and asks twice if it
-answers with nothing. A key with a paid allowance is answered in text in a few
-seconds. If the search fails, Gemini answers from its own knowledge and says so.
+**Creating a native CAD model.** Ask Gemini to “create the model in SolidCraft”. It starts the same export as **Create in SolidCraft**, using the current Study and export settings. Chat can read the job’s progress, verified solid count, saved file path and any error. If opening the SolidCraft window fails after the file was saved, the export status retains the path.
 
 **When Google drops a session.** Google ends a session by itself after some
 minutes, and its voice service sometimes closes an accepted session in the middle
@@ -2910,13 +2943,12 @@ external references and analysis results from the previous model are cleared
 only after the new deck loads successfully. A failed import leaves the previous
 model available. Opening a saved Study restores its saved display settings.
 
-Read Reference opens the normal Windows **Open** dialog immediately. **Browse**
-reopens it; the selected full path remains editable in the import form.
-Cancel returns to the form, and **Read deck** starts the import. The dialog
-runs in a small Julia child process and calls the Windows API directly, so
-Windows restrictions on unsigned PowerShell scripts do not affect this picker. The Windows picker supplies the
-actual folder so INCLUDE files can be resolved without selecting them again.
-On other platforms, paste the main deck's full local path. Parser preparation
+Use **Browse** to choose a deck or folder with the Windows, macOS or Linux
+desktop chooser. On Linux, Boxer uses KDialog or Zenity when available.
+The import form also accepts a local path. **Read deck** resolves INCLUDE
+files relative to the selected model. Under **Solve → Analysis**, the
+**Results folder** field lets you browse or enter an output directory.
+Parser preparation
 starts while you choose the file, with a stage and timer. The first import can
 include Julia package loading and compilation; later imports reuse the parser.
 The import-only worker loads the parsers, model definitions and viewer support
@@ -3285,8 +3317,12 @@ angle of attack for this wind-axis lift using the entered speed, atmosphere and
 loft, retaining the resulting pressures, forces and moments. Its entered angle
 is the initial guess; the solved angle and residual appear in the log. Matching
 off retains the original prescribed lift or VLM angle of attack.
-The existing **Load multiplier** is a separate final factor (for example, 1.5
-for ultimate loading); the form shows both the matched target and final load.
+The **Physical case scale** defaults to 1. The **LIMIT to ULTIMATE strength
+factor** in Analysis supplies the strength conversion. After FEM generation,
+the load-case panel shows full-aircraft aerodynamic lift, the half-wing
+aerodynamic BASIC Fz, signed dry-wing, fuel and engine forces, and their net.
+For a root-only support the balancing reaction has the opposite sign.
+VLM wind-axis lift and BASIC Fz can differ at nonzero incidence.
 This assumes symmetric flight with the main wing carrying all aircraft lift.
 Matched cases automatically enable dry structural and engine inertia and set
 the shared BASIC-Z structural/engine/fuel inertia acceleration to **-n g**.
@@ -3633,7 +3669,7 @@ and property precision is needed with traditional Reference line-length limits:
 ```julia
 include("APPS/JFEM-Boxer/src/WingFEGen.jl")
 using .WingFEGen
-model = build_model(read_input("APPS/JFEM-Boxer/examples/wing_default.toml"))
+model = build_model(default_params())
 write_reference(model, "wing_large.bdf"; large_field=true)
 ```
 
@@ -3981,7 +4017,7 @@ node APPS/JFEM-Boxer/test/aerodynamic_study_browser_test.cjs http://127.0.0.1:PO
 | `src/` | Geometry, mesh, properties, loads, solver integration, sensitivities and HTTP server |
 | `web/` | Browser UI, rendering and detached editors |
 | `web/vendor/` | Bundled browser dependencies and their license notices |
-| `examples/wing_default.toml` | Portable factory model definition |
+| `examples/CASA_212/CASA_212.wingfem.json` | CASA C-212 workshop Study |
 | `test/` | Selected self-contained checks |
 | Root `setup.cmd` / `setup.sh` / `setup.command`; app OS launchers | Shared dependency/image setup, then local startup |
 | Root `Project.toml`, `Manifest.toml` | Shared solver/app dependency environment |
@@ -4000,3 +4036,7 @@ vectors use SOL101's first-order or SOL106's finite-rotation follower law.
 Display magnification affects geometry but never the physical force direction.
 Inertial loads and MOMENT directions remain fixed in global axes. Prescribed
 VLM pressure is not recomputed as an aeroelastic solution.
+
+### Desktop file selection
+
+For a model with INCLUDE files, choose its root deck in the system file chooser. In Folder fragments mode, Browse selects a directory. Windows uses Explorer, macOS uses the system chooser, and Linux opens KDialog or Zenity when installed. Without a desktop chooser, use the built-in folder browser or enter the full deck path. Cancel leaves the open project unchanged.

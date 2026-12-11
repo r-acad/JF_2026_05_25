@@ -12,7 +12,7 @@ function engine_mass_params()
         "box.rib_pitch"=>1.,"box.stringer_pitch"=>.3,"mesh.elements_between_ribs"=>1,
         "mesh.elements_between_stringers"=>1,"mesh.elements_spar_height"=>1,
         "airfoil.n_points"=>21,"mesh.aero_chord_points"=>11,
-        "loads.method"=>"analytic","loads.lift_total"=>100.,"loads.torque_y"=>0.,
+        "loads.match_aircraft_lift"=>false,"loads.method"=>"analytic","loads.lift_total"=>100.,"loads.torque_y"=>0.,
         "loads.load_factor"=>1.5,"loads.structure_inertia"=>true,
         "loads.fuel_accel_x"=>.2,"loads.fuel_accel_y"=>-.3,"loads.fuel_accel_z"=>-2.,
         "fuel.enabled"=>false,"leading_edge.enabled"=>false,"output.solution"=>"101",

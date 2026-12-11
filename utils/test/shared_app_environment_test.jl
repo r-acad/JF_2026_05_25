@@ -41,7 +41,7 @@ end
     @test OpenJFEM.JSON === JSON
     @test OpenJFEM.ForwardDiff === ForwardDiff
     @test W.VortexLattice.CCBlade.ImplicitAD.ForwardDiff === ForwardDiff
-    @test W.read_input(joinpath(dirname(dirname(pathof(W))), "examples", "wing_default.toml")) == W.default_params()
+    @test mktempdir(dir -> W.read_input(W.ensure_default_input(dir))) == W.default_params()
 
     p = merge(W.default_params(), Dict{String,Any}(
         "planform.area"=>2., "planform.aspect_ratio"=>2., "planform.taper_ratio"=>.8,

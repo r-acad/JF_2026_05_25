@@ -1,0 +1,718 @@
+{
+  "format": "wingfegen-workspace",
+  "version": 1,
+  "parameters": {
+    "mass.structural_representation": "distributed",
+    "nonstructural.upper_skin": 0.5,
+    "nonstructural.lower_skin": 0.5,
+    "nonstructural.spar_web": 0.5,
+    "nonstructural.rib_web": 0.5,
+    "nonstructural.leading_edge_skin": 0.5,
+    "nonstructural.leading_edge_rib": 0.5,
+    "nonstructural.movable": 0.5,
+    "nonstructural.stringer": 0,
+    "nonstructural.spar_cap": 0,
+    "nonstructural.rib_stiffener": 0,
+    "nonstructural.runout": 0,
+    "airfoil.root_source": "file",
+    "airfoil.root": "NACA 63-218",
+    "airfoil.root_profile": "{\"source\":\"Imported single-element airfoil coordinate file\",\"normalization\":\"Unit chord from the sampled leading edge to the trailing-edge midpoint; TE x/c aligned to 1, original gap retained.\",\"name\":\"NACA 63-218 (PDAS NACA456; family 63; cl=0.2; a=1; t/c=0.18)\",\"xl\":[0.0,5e-05,0.0001,0.0002,0.0003,0.0004,0.0005,0.0006,0.0008,0.001,0.0012,0.0014,0.0016,0.0018,0.002,0.0025,0.003,0.0035,0.004,0.0045,0.005,0.006,0.007,0.008,0.009,0.01,0.011,0.012,0.013,0.014,0.015,0.016,0.018,0.02,0.025,0.03,0.035,0.04,0.045,0.05,0.055,0.06,0.07,0.08,0.09,0.1,0.12,0.14,0.16,0.18,0.2,0.22,0.24,0.26,0.28,0.3,0.32,0.34,0.36,0.38,0.4,0.42,0.44,0.46,0.48,0.5,0.52,0.54,0.56,0.58,0.6,0.62,0.64,0.66,0.68,0.7,0.72,0.74,0.76,0.78,0.8,0.82,0.84,0.86,0.88,0.9,0.92,0.94,0.95,0.96,0.97,0.975,0.98,0.985,0.99,0.995,0.999,1.0],\"source_kind\":\"file\",\"zu\":[0.0,0.005058,0.005351,0.00587,0.00633,0.006748,0.007133,0.007492,0.008151,0.008747,0.009297,0.009811,0.010294,0.010752,0.011189,0.012203,0.013126,0.013981,0.014784,0.015541,0.01626,0.017601,0.018839,0.019994,0.021081,0.022109,0.023085,0.02402,0.024919,0.025784,0.02662,0.027429,0.028982,0.030458,0.033888,0.037038,0.039967,0.042708,0.045281,0.047705,0.049993,0.052162,0.05619,0.059876,0.063282,0.066445,0.072141,0.077136,0.081525,0.085363,0.088699,0.091569,0.094012,0.096054,0.097701,0.098939,0.099774,0.100199,0.10022,0.099852,0.099103,0.098,0.096552,0.094794,0.092739,0.090414,0.087834,0.085019,0.081993,0.078767,0.07535,0.071764,0.068018,0.064144,0.060155,0.056073,0.051912,0.047703,0.043466,0.039219,0.034991,0.030817,0.026717,0.022713,0.018829,0.015097,0.011547,0.008233,0.006673,0.005186,0.003776,0.003101,0.002447,0.001813,0.001204,0.000611,0.000136,0.0],\"imported_at\":\"2026-10-31T08:46:44.595Z\",\"version\":1,\"raw_sha256\":\"c35ae6544521f92763f96dd2cbdf00de1b2dcdfdf059d2b70587bf5a2a1b7f1f\",\"zl\":[0.0,-0.000281,-0.000545,-0.001044,-0.00153,-0.002001,-0.002437,-0.002841,-0.00358,-0.004242,-0.004844,-0.005398,-0.005915,-0.0064,-0.006859,-0.007913,-0.008859,-0.009725,-0.010527,-0.011277,-0.01198,-0.013279,-0.014465,-0.01556,-0.016579,-0.017536,-0.018442,-0.0193,-0.020116,-0.020896,-0.021646,-0.022368,-0.023739,-0.025028,-0.027982,-0.030657,-0.033129,-0.035434,-0.037594,-0.039621,-0.041527,-0.043325,-0.046638,-0.04964,-0.052391,-0.054932,-0.059467,-0.063399,-0.066817,-0.069767,-0.07229,-0.074414,-0.076172,-0.07759,-0.078671,-0.079399,-0.079775,-0.079791,-0.079449,-0.078764,-0.07774,-0.076407,-0.074774,-0.072874,-0.070724,-0.06835,-0.065769,-0.063003,-0.060076,-0.057,-0.053786,-0.050458,-0.047027,-0.043527,-0.039973,-0.036388,-0.03279,-0.029212,-0.025678,-0.022209,-0.01884,-0.015608,-0.01254,-0.009666,-0.00702,-0.004648,-0.002601,-0.000962,-0.000319,0.000184,0.000528,0.000631,0.000681,0.00067,0.000581,0.000392,0.000116,0.0],\"id\":\"naca63_218_pdas.dat\",\"filename\":\"naca63_218_pdas.dat\",\"thickness_ratio\":0.17998999999999998,\"xu\":[0.0,5e-05,0.0001,0.0002,0.0003,0.0004,0.0005,0.0006,0.0008,0.001,0.0012,0.0014,0.0016,0.0018,0.002,0.0025,0.003,0.0035,0.004,0.0045,0.005,0.006,0.007,0.008,0.009,0.01,0.011,0.012,0.013,0.014,0.015,0.016,0.018,0.02,0.025,0.03,0.035,0.04,0.045,0.05,0.055,0.06,0.07,0.08,0.09,0.1,0.12,0.14,0.16,0.18,0.2,0.22,0.24,0.26,0.28,0.3,0.32,0.34,0.36,0.38,0.4,0.42,0.44,0.46,0.48,0.5,0.52,0.54,0.56,0.58,0.6,0.62,0.64,0.66,0.68,0.7,0.72,0.74,0.76,0.78,0.8,0.82,0.84,0.86,0.88,0.9,0.92,0.94,0.95,0.96,0.97,0.975,0.98,0.985,0.99,0.995,0.999,1.0]}",
+    "airfoil.tip_source": "file",
+    "airfoil.tip": "NACA 63-218",
+    "airfoil.tip_profile": "{\"source\":\"Imported single-element airfoil coordinate file\",\"normalization\":\"Unit chord from the sampled leading edge to the trailing-edge midpoint; TE x/c aligned to 1, original gap retained.\",\"name\":\"NACA 63-218 (PDAS NACA456; family 63; cl=0.2; a=1; t/c=0.18)\",\"xl\":[0.0,5e-05,0.0001,0.0002,0.0003,0.0004,0.0005,0.0006,0.0008,0.001,0.0012,0.0014,0.0016,0.0018,0.002,0.0025,0.003,0.0035,0.004,0.0045,0.005,0.006,0.007,0.008,0.009,0.01,0.011,0.012,0.013,0.014,0.015,0.016,0.018,0.02,0.025,0.03,0.035,0.04,0.045,0.05,0.055,0.06,0.07,0.08,0.09,0.1,0.12,0.14,0.16,0.18,0.2,0.22,0.24,0.26,0.28,0.3,0.32,0.34,0.36,0.38,0.4,0.42,0.44,0.46,0.48,0.5,0.52,0.54,0.56,0.58,0.6,0.62,0.64,0.66,0.68,0.7,0.72,0.74,0.76,0.78,0.8,0.82,0.84,0.86,0.88,0.9,0.92,0.94,0.95,0.96,0.97,0.975,0.98,0.985,0.99,0.995,0.999,1.0],\"source_kind\":\"file\",\"zu\":[0.0,0.005058,0.005351,0.00587,0.00633,0.006748,0.007133,0.007492,0.008151,0.008747,0.009297,0.009811,0.010294,0.010752,0.011189,0.012203,0.013126,0.013981,0.014784,0.015541,0.01626,0.017601,0.018839,0.019994,0.021081,0.022109,0.023085,0.02402,0.024919,0.025784,0.02662,0.027429,0.028982,0.030458,0.033888,0.037038,0.039967,0.042708,0.045281,0.047705,0.049993,0.052162,0.05619,0.059876,0.063282,0.066445,0.072141,0.077136,0.081525,0.085363,0.088699,0.091569,0.094012,0.096054,0.097701,0.098939,0.099774,0.100199,0.10022,0.099852,0.099103,0.098,0.096552,0.094794,0.092739,0.090414,0.087834,0.085019,0.081993,0.078767,0.07535,0.071764,0.068018,0.064144,0.060155,0.056073,0.051912,0.047703,0.043466,0.039219,0.034991,0.030817,0.026717,0.022713,0.018829,0.015097,0.011547,0.008233,0.006673,0.005186,0.003776,0.003101,0.002447,0.001813,0.001204,0.000611,0.000136,0.0],\"imported_at\":\"2026-10-31T08:46:44.595Z\",\"version\":1,\"raw_sha256\":\"c35ae6544521f92763f96dd2cbdf00de1b2dcdfdf059d2b70587bf5a2a1b7f1f\",\"zl\":[0.0,-0.000281,-0.000545,-0.001044,-0.00153,-0.002001,-0.002437,-0.002841,-0.00358,-0.004242,-0.004844,-0.005398,-0.005915,-0.0064,-0.006859,-0.007913,-0.008859,-0.009725,-0.010527,-0.011277,-0.01198,-0.013279,-0.014465,-0.01556,-0.016579,-0.017536,-0.018442,-0.0193,-0.020116,-0.020896,-0.021646,-0.022368,-0.023739,-0.025028,-0.027982,-0.030657,-0.033129,-0.035434,-0.037594,-0.039621,-0.041527,-0.043325,-0.046638,-0.04964,-0.052391,-0.054932,-0.059467,-0.063399,-0.066817,-0.069767,-0.07229,-0.074414,-0.076172,-0.07759,-0.078671,-0.079399,-0.079775,-0.079791,-0.079449,-0.078764,-0.07774,-0.076407,-0.074774,-0.072874,-0.070724,-0.06835,-0.065769,-0.063003,-0.060076,-0.057,-0.053786,-0.050458,-0.047027,-0.043527,-0.039973,-0.036388,-0.03279,-0.029212,-0.025678,-0.022209,-0.01884,-0.015608,-0.01254,-0.009666,-0.00702,-0.004648,-0.002601,-0.000962,-0.000319,0.000184,0.000528,0.000631,0.000681,0.00067,0.000581,0.000392,0.000116,0.0],\"id\":\"naca63_218_pdas.dat\",\"filename\":\"naca63_218_pdas.dat\",\"thickness_ratio\":0.17998999999999998,\"xu\":[0.0,5e-05,0.0001,0.0002,0.0003,0.0004,0.0005,0.0006,0.0008,0.001,0.0012,0.0014,0.0016,0.0018,0.002,0.0025,0.003,0.0035,0.004,0.0045,0.005,0.006,0.007,0.008,0.009,0.01,0.011,0.012,0.013,0.014,0.015,0.016,0.018,0.02,0.025,0.03,0.035,0.04,0.045,0.05,0.055,0.06,0.07,0.08,0.09,0.1,0.12,0.14,0.16,0.18,0.2,0.22,0.24,0.26,0.28,0.3,0.32,0.34,0.36,0.38,0.4,0.42,0.44,0.46,0.48,0.5,0.52,0.54,0.56,0.58,0.6,0.62,0.64,0.66,0.68,0.7,0.72,0.74,0.76,0.78,0.8,0.82,0.84,0.86,0.88,0.9,0.92,0.94,0.95,0.96,0.97,0.975,0.98,0.985,0.99,0.995,0.999,1.0]}",
+    "airfoil.stations": [],
+    "airfoil.interpolation": "linear",
+    "airfoil.n_points": 121,
+    "airfoil.closed_trailing_edge": true,
+    "loft.thickness_stations": [],
+    "loft.thickness_interpolation": "linear",
+    "loft.twist_stations": [
+      {
+        "eta": 0,
+        "twist": 3
+      },
+      {
+        "eta": 0.2,
+        "twist": 2.707
+      },
+      {
+        "eta": 0.4,
+        "twist": 2.6
+      },
+      {
+        "eta": 0.6,
+        "twist": 2.897
+      },
+      {
+        "eta": 0.8,
+        "twist": 2.324
+      },
+      {
+        "eta": 1,
+        "twist": 0.666
+      }
+    ],
+    "loft.twist_interpolation": "cosine",
+    "loft.vertical_shift_stations": [],
+    "loft.vertical_shift_interpolation": "linear",
+    "movable_surfaces.items": [
+      {
+        "eta_end": 0.38,
+        "front_spar_end": 0.77,
+        "name": "Surface 1",
+        "hinge_end": 0.83,
+        "clearance_outboard_m": 0,
+        "front_spar_start": 0.77,
+        "clearance_inboard_m": 0,
+        "hinge_z_end": -2.7,
+        "hinge_z_start": -2.7,
+        "eta_start": 0.1,
+        "hinge_start": 0.83,
+        "deflection": 0,
+        "kind": "flap",
+        "edge": "trailing",
+        "color": "#29b6d1"
+      },
+      {
+        "eta_end": 0.694,
+        "front_spar_end": 0.75,
+        "name": "Surface 2",
+        "hinge_end": 0.83,
+        "clearance_outboard_m": 0,
+        "front_spar_start": 0.75,
+        "clearance_inboard_m": 0,
+        "hinge_z_end": -3.5,
+        "hinge_z_start": -3,
+        "eta_start": 0.4,
+        "hinge_start": 0.83,
+        "deflection": 0,
+        "kind": "flap",
+        "edge": "trailing",
+        "color": "#f5a742"
+      },
+      {
+        "eta_end": 1,
+        "front_spar_end": 0.73,
+        "name": "Surface 3",
+        "hinge_end": 0.7,
+        "clearance_outboard_m": 0,
+        "front_spar_start": 0.73,
+        "clearance_inboard_m": 0,
+        "hinge_z_end": 0,
+        "hinge_z_start": 0,
+        "eta_start": 0.72,
+        "hinge_start": 0.7,
+        "deflection": 0,
+        "kind": "aileron",
+        "edge": "trailing",
+        "color": "#b388ff"
+      }
+    ],
+    "movable_structure.surfaces": [
+      {
+        "skin_material": 1,
+        "rib_material": 1,
+        "web_thickness": 0.0015,
+        "enabled": true,
+        "secondary_spar": 0.5,
+        "max_rib_pitch_ratio": 1.5,
+        "end_eta": 0,
+        "web_material": 1,
+        "upper_thickness": 0.0015,
+        "chord_elements": 2,
+        "surface": "Surface 1",
+        "span_elements": 2,
+        "height_elements": 1,
+        "span_bays": 4,
+        "lower_thickness": 0.0015,
+        "mesh_deflected": false,
+        "rib_thickness": 0.0015
+      },
+      {
+        "skin_material": 1,
+        "rib_material": 1,
+        "web_thickness": 0.0015,
+        "enabled": true,
+        "secondary_spar": 0.5,
+        "max_rib_pitch_ratio": 1.5,
+        "end_eta": 0,
+        "web_material": 1,
+        "upper_thickness": 0.0015,
+        "chord_elements": 2,
+        "surface": "Surface 2",
+        "span_elements": 2,
+        "height_elements": 1,
+        "span_bays": 4,
+        "lower_thickness": 0.0015,
+        "mesh_deflected": false,
+        "rib_thickness": 0.0015
+      },
+      {
+        "skin_material": 1,
+        "rib_material": 1,
+        "web_thickness": 0.0015,
+        "enabled": true,
+        "secondary_spar": 0.5,
+        "max_rib_pitch_ratio": 1.5,
+        "end_eta": 0,
+        "web_material": 1,
+        "upper_thickness": 0.0015,
+        "chord_elements": 2,
+        "surface": "Surface 3",
+        "span_elements": 2,
+        "height_elements": 1,
+        "span_bays": 4,
+        "lower_thickness": 0.0015,
+        "mesh_deflected": false,
+        "rib_thickness": 0.0015
+      }
+    ],
+    "movable_structure.attachments": [
+      {
+        "lug_material": 1,
+        "eta": 0.14729,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": true,
+        "rib": 4,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 1",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      },
+      {
+        "lug_material": 1,
+        "eta": 0.35105,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": false,
+        "rib": 9,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 1",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      },
+      {
+        "lug_material": 1,
+        "eta": 0.41858,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": true,
+        "rib": 11,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 2",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      },
+      {
+        "lug_material": 1,
+        "eta": 0.6205,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": false,
+        "rib": 16,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 2",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      },
+      {
+        "lug_material": 1,
+        "eta": 0.7886,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": true,
+        "rib": 20,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 3",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      },
+      {
+        "lug_material": 1,
+        "eta": 0.9491,
+        "lug_thickness": 0.0015,
+        "actuator_stiffness": 10000000,
+        "fitting": "shell_lugs",
+        "movable_lateral_stay": false,
+        "actuator": false,
+        "rib": 24,
+        "hinge_stiffness": 10000,
+        "translation_stiffness": 1000000000,
+        "surface": "Surface 3",
+        "kind": "hinge",
+        "spar": "rear",
+        "tilt_stiffness": 1000000,
+        "box_lateral_stay": true
+      }
+    ],
+    "engines.items": [
+      {
+        "aft_rib": 7,
+        "name": "Engine 1",
+        "enabled": true,
+        "G": 26000000000,
+        "I1": 0.0001,
+        "J": 0.0002,
+        "length": 1,
+        "I2": 0.0001,
+        "y": 2.64,
+        "aft_xc": 0.4,
+        "E": 70000000000,
+        "mass": 500,
+        "A": 0.01,
+        "front_rib": 7,
+        "x": -0.6,
+        "z": -0.25
+      }
+    ],
+    "planform.area": 35.625,
+    "planform.aspect_ratio": 10.133333333333333,
+    "planform.taper_ratio": 0.5,
+    "planform.twist_tip": 0,
+    "planform.sweep": 0,
+    "planform.sweep_ref_xc": 0,
+    "planform.dihedral": 0,
+    "planform.twist_axis_xc": 0.25,
+    "planform.root_ref_x": 0,
+    "planform.root_ref_y": 0,
+    "planform.root_ref_z": 0,
+    "planform.leading_edge_points": [
+      {
+        "eta": 0,
+        "dxc": 0
+      },
+      {
+        "eta": 0.4,
+        "dxc": 0
+      },
+      {
+        "eta": 1,
+        "dxc": 0.23
+      }
+    ],
+    "planform.trailing_edge_points": [
+      {
+        "eta": 0,
+        "dxc": 0
+      },
+      {
+        "eta": 0.4,
+        "dxc": 0.226
+      },
+      {
+        "eta": 1,
+        "dxc": 0.2
+      }
+    ],
+    "box.front_spar_xc": 0.2,
+    "box.rear_spar_xc": 0.6,
+    "box.front_spar_points": [
+      {
+        "eta": 0,
+        "dxc": 0
+      },
+      {
+        "eta": 0.42,
+        "dxc": 0.082,
+        "incoming_angle_deg": 0.817737615834824
+      },
+      {
+        "eta": 1,
+        "dxc": 0.214
+      }
+    ],
+    "box.rear_spar_points": [
+      {
+        "eta": 0,
+        "dxc": 0,
+        "stringer_angle": 0
+      },
+      {
+        "eta": 0.42,
+        "dxc": 0.082,
+        "incoming_angle_deg": -2.1966972392438255,
+        "stringer_angle": 0
+      },
+      {
+        "eta": 1,
+        "dxc": 0.151,
+        "stringer_angle": 0
+      }
+    ],
+    "box.end_eta": 1,
+    "box.rib_pitch": 0.465,
+    "stringers.model": "beam",
+    "stringers.euler_fixity_coefficient": 1,
+    "stringers.skin_fixity_coefficient": 1,
+    "properties.spar_web_buckling_fixity": 1,
+    "properties.rib_web_buckling_fixity": 1,
+    "properties.spar_cap_euler_fixity": 1,
+    "properties.rib_stiffener_euler_fixity": 1,
+    "stringers.orientation": "coordinate_axis",
+    "stringers.shell_offsets": false,
+    "stringers.axis_cid": 0,
+    "stringers.axis": "z",
+    "box.stringer_pitch": 0.12,
+    "box.stringer_angle_reference": "front_spar",
+    "box.stringer_angle": 0,
+    "box.stringer_segment_angles": [],
+    "ribs.masters": [
+      {
+        "eta": 0.245,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.45
+      },
+      {
+        "eta": 0.319,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.351,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.379,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.42,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.451,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.575,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.704,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.831,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.917,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.949,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.968,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      },
+      {
+        "eta": 0.985,
+        "mode": "flight_direction",
+        "angle": 90,
+        "pitch": 0.465
+      }
+    ],
+    "leading_edge.enabled": true,
+    "leading_edge.rib_orientation": "flight_direction",
+    "leading_edge.rib_angle": 90,
+    "leading_edge.rib_kink_side": "inboard",
+    "leading_edge.rib_orientations": [],
+    "leading_edge.start_rib": 3,
+    "leading_edge.end_rib": 0,
+    "leading_edge.disabled_bays": "6,7",
+    "leading_edge.chord_elements": 8,
+    "leading_edge.t_skin": 0.0015,
+    "leading_edge.t_rib": 0.0015,
+    "fuel.enabled": true,
+    "fuel.start_rib": 1,
+    "fuel.end_rib": 24,
+    "fuel.disabled_bays": "",
+    "fuel.fill_efficiency": 0.9,
+    "fuel.density": 800,
+    "fuel.fill_fraction": 0.5,
+    "mesh.elements_between_ribs": 2,
+    "mesh.elements_stringer_height": 3,
+    "mesh.elements_between_stringers": 2,
+    "mesh.stringer_runout_ratio": 0.75,
+    "mesh.elements_spar_height": 4,
+    "mesh.aero_chord_points": 41,
+    "rbe3.enabled": true,
+    "rbe3.ref_xc": 0.25,
+    "supports.mode": "custom",
+    "supports.items": [
+      {
+        "dofs": "123",
+        "rib": 3,
+        "target": "front_lower"
+      },
+      {
+        "dofs": "246",
+        "rib": 1,
+        "target": "front_spar"
+      },
+      {
+        "dofs": "246",
+        "rib": 1,
+        "target": "rear_spar"
+      },
+      {
+        "dofs": "246",
+        "rib": 1,
+        "target": "upper_skin"
+      },
+      {
+        "dofs": "246",
+        "rib": 1,
+        "target": "lower_skin"
+      },
+      {
+        "dofs": "23",
+        "rib": 3,
+        "target": "rear_lower"
+      }
+    ],
+    "loads.label": "Positive maneuver +2.5g - 7300kg complete aircraft",
+    "loads.method": "vortex_lattice",
+    "loads.lift_total": 89485.68125,
+    "loads.match_aircraft_lift": true,
+    "loads.aircraft_mass": 7300,
+    "loads.maneuver_factor": 2.5,
+    "loads.load_factor": 1,
+    "loads.distribution": "schrenk",
+    "loads.torque_y": 0,
+    "loads.follower_forces": false,
+    "loads.cases": [
+      {
+        "load_factor": 1,
+        "speed_unit": "knots",
+        "enabled": true,
+        "speed": 102.88888888888889,
+        "torque_y": 0,
+        "structure_inertia": true,
+        "method": "vortex_lattice",
+        "fuel_accel_z": 1,
+        "aircraft_mass": 7300,
+        "atmosphere": "isa1976",
+        "density": 0.967,
+        "label": "Negative maneuver -1g - 7300kg complete aircraft",
+        "alpha": -8.205,
+        "altitude": 2500,
+        "maneuver_factor": -1,
+        "speed_of_sound": 340,
+        "id": 2,
+        "match_aircraft_lift": true,
+        "fuel_accel_x": 0,
+        "fuel_accel_y": 0,
+        "altitude_unit": "m",
+        "follower_forces": false,
+        "fuel_percent": 50
+      }
+    ],
+    "loads.fuel_percent": 50,
+    "loads.structure_inertia": true,
+    "loads.engine_thrust": [],
+    "loads.fuel_accel_x": 0,
+    "loads.fuel_accel_y": 0,
+    "loads.fuel_accel_z": -2.5,
+    "aero.atmosphere": "isa1976",
+    "aero.altitude": 2500,
+    "aero.altitude_unit": "m",
+    "aero.speed_unit": "knots",
+    "aero.speed": 102.88888888888889,
+    "aero.density": 0.967,
+    "aero.alpha": 5.8,
+    "aero.speed_of_sound": 340,
+    "aero.span_panels": 96,
+    "aero.chord_panels": 16,
+    "material.name": "Al 2024 - instructional elastic material",
+    "material.E": 73100000000,
+    "material.nu": 0.33,
+    "material.rho": 2780,
+    "materials.library": [],
+    "materials.allowables": [
+      {
+        "material_id": 1,
+        "mode": "stress",
+        "stress": 300000000
+      }
+    ],
+    "materials.shells": [
+      {
+        "component": "upper_skin",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      },
+      {
+        "component": "lower_skin",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      },
+      {
+        "component": "spar_web",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      },
+      {
+        "component": "rib_web",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      },
+      {
+        "component": "leading_edge_skin",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      },
+      {
+        "component": "leading_edge_rib",
+        "material": 1,
+        "kind": "monolithic",
+        "face_material": 1,
+        "core_material": 1,
+        "face_thickness": 0.0005,
+        "core_thickness": 0.01
+      }
+    ],
+    "materials.bars": [
+      {
+        "component": "stringer",
+        "material": 1
+      },
+      {
+        "component": "spar_cap",
+        "material": 1
+      },
+      {
+        "component": "rib_stiffener",
+        "material": 1
+      },
+      {
+        "component": "runout",
+        "material": 1
+      }
+    ],
+    "properties.t_skin_upper": 0.0015,
+    "properties.t_skin_lower": 0.0015,
+    "properties.panels": [
+      {
+        "key": "upper:bay3:stringer5:segment1",
+        "layout_token": "4e9f4a97b2eee3227eab822d1426bfd9012b62d3402966b2eee4e526bb0c8fe6",
+        "skin": {
+          "thickness": 0.004
+        }
+      }
+    ],
+    "properties.components": [],
+    "properties.t_spar_web": 0.0015,
+    "properties.t_rib_web": 0.0015,
+    "properties.rib_stiffeners_enabled": false,
+    "properties.rib_stiffener_flange_width": 0.03,
+    "properties.rib_stiffener_height": 0.032,
+    "properties.rib_stiffener_flange_thickness": 0.002,
+    "properties.rib_stiffener_web_thickness": 0.002,
+    "properties.ribs": [],
+    "properties.spar_bays": [],
+    "properties.stringer_flange_width": 0,
+    "properties.stringer_height": 0.07085,
+    "properties.stringer_flange_thickness": 0,
+    "properties.stringer_web_thickness": 0.0061,
+    "properties.spar_cap_side": 0.02,
+    "output.title": "CASA C-212 instructional half-wing",
+    "output.reference_file": "output/CASA_212/wing.bdf",
+    "output.solution": "101",
+    "output.n_modes": 10,
+    "output.buckling_max_factor": 50,
+    "output.buckling_deformation_energy": false,
+    "output.buckling_energy_density": false,
+    "output.buckling_compact": false,
+    "output.include_aero_shells": false,
+    "output.t_aero_shell": 0.0015,
+    "nonlinear.load_steps": 8,
+    "nonlinear.max_iterations": 25,
+    "nonlinear.displacement_tolerance": 1e-06,
+    "nonlinear.residual_tolerance": 1e-06,
+    "nonlinear.max_cutbacks": 8,
+    "sensitivity.settings": "{\"solution\":\"101\",\"case_id\":1,\"objective\":{\"type\":\"displacement\",\"component\":\"magnitude\",\"node_id\":null},\"variables\":[],\"derivative_method\":\"analytic\",\"relative_step\":0.01,\"check_step\":true}",
+    "jfem.repo": "",
+    "jfem.output_dir": "output/CASA_212",
+    "jfem.output_formats": "jrs",
+    "jfem.timeout_minutes": 0,
+    "references.items": [],
+    "assessment.strength_safety_factor": 1.5,
+    "assessment.buckling_policy_factor": 1.0
+  },
+  "references": [],
+  "notes": {
+    "text": "Instructional CASA C-212 half-wing. The two maneuver cases use a 7,300 kg aircraft and a 500 kg engine assembly on the modeled half. Generate the FEM and solve locally. Values illustrate the workshop and are not certified aircraft data.",
+    "visible": false
+  }
+}

@@ -145,26 +145,7 @@ end
 """
 SOL105 `EIGRL V1=0., V2 blank, ND`: positive factors plus the load-reversal window.
 
-The reference solver does not treat a lone zero lower bound as a hard positive
-filter. Its buckling Lanczos cannot shift at zero, so its first shift is
-`sigma_1 = -0.9*lambda_tilde` for an eigenvalue estimate `lambda_tilde`, and
-every root it converges between `sigma_1` and zero is reported together with
-the ND lowest positive factors. Across the 1,187 native shift tables studied
-(2026-11-19) the reported negative factors are exactly the pencil's negative
-roots inside `(sigma_1, 0)`.
-
-`lambda_tilde` depends on the native starting vector and is not reproducible.
-JFEM therefore uses the smallest deterministic window that contains every
-native one observed:
-
-  * the positive branch returned ND factors: `B = 0.9 * lowest positive factor`
-    (the native estimate is then the first factor);
-  * the positive branch is exhausted before ND: `B = 0.9 * largest positive
-    factor` (the native search keeps shifting across the whole finite spectrum).
-
-Negative factors in `(-B, 0)` are counted by inertia first, so an empty window
-costs one factorization and no eigen-solve. Output is ordered by magnitude,
-as in the native listing; the negative factors are additional to ND.
+JFEM keeps the requested positive factors and searches a negative load-reversal window. The window width is 0.9 times the lowest positive factor when the requested count is available, or 0.9 times the largest positive factor when the positive spectrum is exhausted. An inertia count determines whether a negative eigen-solve is required.
 """
 function _solve_buckling_zero_lower_window(K, Kg, ndof, model, id_map, X, spc_id, node_R, num_modes;
                                            rbe3_map, max_elem_stiff, orig_diag, eigen_cache,
@@ -1154,10 +1135,6 @@ end
 end
 
 @inline function q4_sol105_nonflat_pcomp_normal_only_kg_enabled()
-    # Default off: MATPRN/KDJJ CQUAD4 probes show that non-flat anisotropic
-    # PCOMP differential stiffness carries in-plane translational coupling.
-    # The old normal-only path remains available as an explicit research
-    # override through JFEM_SOL105_KG_NONFLAT_PCOMP_NORMAL_ONLY=true.
     return solver_env_bool("JFEM_SOL105_KG_NONFLAT_PCOMP_NORMAL_ONLY", false)
 end
 

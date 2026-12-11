@@ -3,7 +3,7 @@ include(joinpath(@__DIR__,"..","src","WingFEGen.jl"))
 const W=WingFEGen
 const evidence=Dict{String,Any}()
 function params(mach;extra=Dict())
-    merge(W.default_params(),Dict{String,Any}("loads.method"=>"vortex_lattice",
+    merge(W.default_params(),Dict{String,Any}("loads.match_aircraft_lift"=>false,"loads.method"=>"vortex_lattice",
         "loads.load_factor"=>1.0,"loads.torque_y"=>0.0,"aero.atmosphere"=>"manual","aero.speed"=>120.0,
         "aero.speed_of_sound"=>(mach==0 ? 1e12 : 120.0/mach),
         "aero.span_panels"=>16,"aero.chord_panels"=>4,

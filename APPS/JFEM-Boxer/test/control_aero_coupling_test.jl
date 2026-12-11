@@ -8,7 +8,7 @@ function control_parameters()
         "planform.sweep"=>15.,"planform.dihedral"=>4.,"planform.twist_tip"=>-3.,
         "box.rib_pitch"=>.25,"box.stringer_pitch"=>.2,"mesh.elements_between_ribs"=>1,
         "mesh.elements_spar_height"=>1,"mesh.aero_chord_points"=>17,"airfoil.n_points"=>31,
-        "loads.method"=>"analytic","loads.lift_total"=>100.,"loads.structure_inertia"=>false,
+        "loads.match_aircraft_lift"=>false,"loads.method"=>"analytic","loads.lift_total"=>100.,"loads.structure_inertia"=>false,
         "fuel.enabled"=>false,"loads.cases"=>Any[],"output.solution"=>"101"))
     p["movable_surfaces.items"]=[Dict("name"=>"Flap","kind"=>"flap","edge"=>"trailing","eta_start"=>.1,
         "eta_end"=>.9,"hinge_start"=>.65,"hinge_end"=>.65,"front_spar_start"=>.7,"front_spar_end"=>.7,

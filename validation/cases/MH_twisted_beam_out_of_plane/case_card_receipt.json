@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "MH_twisted_beam_out_of_plane",
-  "built_utc": "2026-10-19T10:12:28.164305+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "83a9ce37268c2592699738d339f3f70451af2b7872867b8a33221417f45e1c6a",
+  "case_metadata_sha256": "f6b505a00bea5ffd5effc32604ef403bf0a6bcd412836092ede473443ee46933",
   "visual_data_sha256": "41c803fe74fd1e5ce2faed019f62034dd3093e4eef5d0b9e85f93118032a2fcb",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "e6f26375173347e98158f206a9d71f1b5c30fa0074cd7fbf3705c190d088580a",
+    "case_card.pdf": "c1c58f469632c3554d192553a5e0c7040bb548e57a50b354c2c1e774ea0e04b4",
     "metrics.csv": "1e33def761b4e97f713130e47b4ffae0a83139751e9851bd71cec6aa01dd25c8",
     "figures/deformation.png": "d733f02035a3967bd47d10321abaf34d0205a5a3acacd0cf88da8af85e1bcdca",
     "figures/deformation.svg": "816d8f73786cfd36ee49e0d924d3e08a1af72e7421ba6996f10341f4d66fb7ac",

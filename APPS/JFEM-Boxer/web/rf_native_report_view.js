@@ -73,11 +73,27 @@
   return result;
  }
  function planProgress(plan){return plan?.incremental?{phase:'assessment',...plan.counts,message:'Updating '+plan.counts.affectedCriteria+' affected physical criteria across '+plan.counts.caseResponses+' load-case responses; reusing '+plan.counts.cachedCriteria+' unchanged criteria…'}:{phase:'assessment',message:'Evaluating reserve factors for this assessment…'};}
+ // Summarize the retained element peaks for an explicitly selected statistic.
+ // Plate and column responses are already physical case results.
+ function envelopeResponse(row,input){
+  const stats=row.stress_statistics;
+  if(row.failure_mode!=='von_mises'||!stats||input.method==='maximum')return row;
+  if(!stats.element_peaks)throw Error('Rerun analysis with the current RF service to change the stress envelope.');
+  const {envelope,cutoff,retained,discarded}=data.aggregate(stats.element_peaks.map(value=>({value})),input.method,input.percentile);
+  const result={...row,stress_statistics:{...stats,envelope,cutoff,retained,discarded}};
+  if(row.status==='ok'&&stats.allowable>0){
+   result.utilization=envelope*policy.read(input).strengthSafetyFactor/stats.allowable;
+   result.no_demand=result.utilization===0;result.raw_RF=result.no_demand?null:1/result.utilization;
+  }
+  return result;
+ }
  function build(input,packet,{previousReports=null,replaceScopes=null,changedPropertyIds=[]}={}){
   const native=packet.assessment||packet,cases=data.caseList(input),index=minimum.modelIndex(input),groups=new Map();
-  for(const row of native.responses||[]){const key=row.physical_criterion_id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
-  const selected=replaceScopes?new Set(replaceScopes):null,needed=input.failureMode==='minimum_rf'?modes:[input.failureMode||'von_mises'];
   const caseInfo=new Map(cases.included.map(c=>[c.caseKey,c]));
+  for(const row of native.responses||[]){
+   if(!caseInfo.has(String(row.case_key??(String(row.case_id)+':default'))))continue;
+   const key=row.physical_criterion_id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(packet.projectEnvelope?envelopeResponse(row,input):row);}
+  const selected=replaceScopes?new Set(replaceScopes):null,needed=input.failureMode==='minimum_rf'?modes:[input.failureMode||'von_mises'];
   const nativeCase=(rows,item)=>rows.find(r=>String(r.case_key??(String(r.case_id)+':default'))===item.caseKey);
   const good=r=>r?.status==='ok';
   function common(mode,key,raw,total,pids,eids,label,physicalOverride=null){

@@ -19,10 +19,7 @@ SUBCASE 1
   DISPLACEMENT = ALL
 BEGIN BULK
 $ ---- solver parameters ----
-$ Drilling-DOF stabilisation is not part of the benchmark definition and
-$ solvers default it differently (Reference 70.5 SOL 101: 0.0; Reference
-$ 2004+ and OpenJFEM: 100.0). Pinned so the accuracy and same-deck parity
-$ comparisons are parameter-exact. See validation/README.md, "PARAM,K6ROT".
+$ Explicit drilling stabilization fixes this model parameter for reproducible results.
 PARAM,K6ROT,0.
 $ ---- material and property ----
 MAT1, 1, 4.32+8, , 0.0, 1.0

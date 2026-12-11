@@ -952,6 +952,7 @@ function make_router(st::AppState)
     HTTP.register!(router,"POST","/api/aerodynamics/mesh",req->handle_aerodynamic_study(st,req;action="mesh"))
     HTTP.register!(router,"POST","/api/aerodynamics/run",req->handle_aerodynamic_study(st,req;action="run"))
     HTTP.register!(router,"GET","/api/aerodynamics/status",req->handle_aerodynamic_study(st,req;action="status"))
+    HTTP.register!(router,"GET","/api/aerodynamics/wake_diagnostic",req->handle_aerodynamic_study(st,req;action="wake_diagnostic"))
     HTTP.register!(router,"GET","/api/aerodynamics/results",req->handle_aerodynamic_study(st,req;action="results"))
     HTTP.register!(router,"POST","/api/aerodynamics/stop",req->handle_aerodynamic_study(st,req;action="stop"))
     # One binary decoder shared by Boxer and the stand-alone result viewers.

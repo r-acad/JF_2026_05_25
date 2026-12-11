@@ -35,6 +35,35 @@ function sample_memory(probe)
 end
 
 gibibytes(bytes) = string(round(bytes / GIB; digits=1), " GiB")
+# MEMORYSTATUSEX reports the calling process's remaining commit capacity.
+struct WindowsMemoryStatus
+    length::UInt32
+    load::UInt32
+    physical_total::UInt64
+    physical_available::UInt64
+    commit_limit::UInt64
+    commit_available::UInt64
+    virtual_total::UInt64
+    virtual_available::UInt64
+    extended_virtual_available::UInt64
+end
+
+function print_build_resources(io, directory)
+    snapshot = memory_snapshot()
+    isnothing(snapshot) || println(io, "Available physical memory: ", gibibytes(snapshot.available))
+    if Sys.iswindows()
+        info = Ref(WindowsMemoryStatus(sizeof(WindowsMemoryStatus),0,0,0,0,0,0,0,0))
+        ok = ccall((:GlobalMemoryStatusEx,"kernel32"), Cint, (Ref{WindowsMemoryStatus},), info)
+        ok != 0 && println(io, "Available Windows commit headroom: ", gibibytes(info[].commit_available))
+    end
+    free_disk = try
+        Base.Filesystem.diskstat(directory).available
+    catch
+        nothing
+    end
+    isnothing(free_disk) || println(io, "Available disk space on the image volume: ", gibibytes(free_disk))
+end
+
 memory_reserve(snapshot) = max(MINIMUM_RESERVE, snapshot.total ÷ 10)
 
 # These layouts follow JOBOBJECT_EXTENDED_LIMIT_INFORMATION. UInt gives the

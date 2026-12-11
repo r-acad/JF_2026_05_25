@@ -350,20 +350,59 @@ function kink_polygon_triangles(reg,nodes)
     return triangles
 end
 
+"""Smallest projected corner area relative to the longest edge squared."""
+function kink_face_score(reg, ids, normal)
+    points = [Tuple(reg.xyz[3id-2:3id]) for id in ids]
+    edges = [points[mod1(i+1,length(ids))] .- points[i] for i in eachindex(ids)]
+    turns = [cross3(edges[mod1(i-1,length(ids))], edges[i]) for i in eachindex(ids)]
+    # Reject concave or folded faces in 3D as well as reversed projections.
+    all(t -> sum(t .* first(turns)) > 0, turns) || return -Inf
+    return minimum(t -> sum(t .* normal), turns) / maximum(norm3, edges)^2
+end
+
+"""Keep quads beside a tilted rib when one or two opposite edges are cut."""
+function tilted_kink_faces(reg, g, corners, boundary)
+    length(corners) == 4 && length(boundary) in (5,6) || return nothing
+    cut = findfirst(id -> !(id in corners), boundary)
+    ids = circshift(boundary, 1-cut)
+    if length(ids) == 5
+        # Join the inserted vertex to either far corner. Both choices retain
+        # the same split edge in the skin, neighboring web and cap.
+        candidates = ((ids[[1,2,3]], ids[[1,3,4,5]]),
+                      (ids[[1,2,3,4]], ids[[1,4,5]]))
+    else
+        ids[4] in corners && return nothing
+        base_y(id) = g.shell_columns !== nothing && haskey(g.shell_columns.blade_bases,id) ?
+            g.shell_columns.blade_bases[id][2] : reg.xyz[3id-1]
+        abs(base_y(ids[1])-base_y(ids[4])) <= 1e-10*g.wing.semispan || return nothing
+        # Join the two vertices at the same physical station along the crease.
+        candidates = ((ids[[1,2,3,4]], ids[[1,4,5,6]]),)
+    end
+    a,b,c,d = [Tuple(reg.xyz[3id-2:3id]) for id in corners]
+    normal = unit3(cross3(c.-a, d.-b))
+    scores = map(pair -> minimum(face -> kink_face_score(reg,face,normal), pair), candidates)
+    best = argmax(scores)
+    return scores[best] > 1e-12 ? candidates[best] : nothing
+end
+
 """Resolve physical kinks locally, sharing every inserted GRID with all neighbors.
 
 Angled ribs intersect a constant-ETA kink at a different rear-row coordinate
 for every stringer. A separate global row for each crossing multiplies mesh
 density across the whole box. Instead enrich only affected longitudinal edges,
-then triangulate their adjoining shells and split caps/stringers on those exact
+then partition their adjoining shells and split caps/stringers on those exact
 same vertices. Rib planes and the regular row grid stay unchanged. Leading-edge
 shells touching a split front cap use the same boundary vertices automatically.
 """
 function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
     context=g.rib_layout;w=g.wing
-    breaks=sort!(unique(vcat(context.arc.spar.breakpoints,context.path.kink_etas,planform_breakpoints(w),w.vertical_shift_etas)))
+    loft_breaks=loft_kink_etas(w)
+    breaks=sort!(unique(vcat(context.arc.spar.breakpoints,context.path.kink_etas,loft_breaks)))
     filter!(eta->1e-10<eta<last(g.etas)-1e-10,breaks)
     isempty(breaks)&&return eid
+    inclined = any(!iszero,context.plane_tilts) || any(!iszero,context.plane_angles)
+    tilted_rows = [inclined && abs(main_rib_plane(w,context,eta).normal[3]) > 1e-10
+                   for eta in g.etas]
     splits=Dict{Tuple{Int,Int},Vector{Int}}()
     for i in 0:ni(g),j in 0:nj(g)-1,k in (i in (0,ni(g)) ? (0:g.nh) : (0:g.nh:g.nh))
         g.collapsed[i+1,j+1]!=0&&g.collapsed[i+1,j+2]!=0&&continue
@@ -373,9 +412,9 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
         # likewise a rear/stringer corner must not propagate into the nose.
         # Whole-loft corners still affect every curve in an oblique rib grid.
         local_breaks=if i==0
-            vcat(context.arc.spar.front_etas,planform_breakpoints(w),w.vertical_shift_etas)
+            vcat(context.arc.spar.front_etas,loft_breaks)
         elseif i==ni(g)
-            vcat(context.arc.spar.rear_etas,planform_breakpoints(w),w.vertical_shift_etas)
+            vcat(context.arc.spar.rear_etas,loft_breaks)
         else
             related=copy(context.path.kink_etas)
             if kink_column_runs_out(g,i,j)
@@ -390,18 +429,34 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
             last_stringer=isempty(g.stringer_indices) ? 0 : last(g.stringer_indices)
             i<first_stringer&&append!(related,context.arc.spar.front_etas)
             i>last_stringer&&append!(related,context.arc.spar.rear_etas)
-            vcat(related,planform_breakpoints(w),w.vertical_shift_etas)
+            vcat(related,loft_breaks)
         end
         cuts=filter(eta->ea+1e-10<eta<eb-1e-10,sort!(unique(local_breaks)))
         isempty(cuts)&&continue
         chain=Int[a]
+        spar_section(e) = begin
+            xc = spar_surface_xc(w,context.arc.spar,e,i==0 ? :front : :rear)
+            lower = lower_point(w,e,xc)
+            lower, upper_point(w,e,xc) .- lower
+        end
+        # A tilted row interpolates between skins at different ETAs. Its
+        # interior GRID can have a different depth fraction in the constant-ETA
+        # section. Carry those endpoint fractions through the cut so a new web
+        # vertex cannot fold back along the rib edge at a dihedral break.
+        depth(id,e) = begin
+            lower, axis = spar_section(e)
+            sum((Tuple(reg.xyz[3id-2:3id]) .- lower) .* axis) / sum(axis .* axis)
+        end
+        interior = 0 < k < g.nh
+        depths = interior && (tilted_rows[j+1] || tilted_rows[j+2]) ?
+            (depth(a,ea), depth(b,eb)) : (k/g.nh, k/g.nh)
         for eta in cuts
-            position=if k==0 || k==g.nh
-                kink_column_point(g,i,j,eta,k==g.nh)
+            position=if interior
+                lower, axis = spar_section(eta)
+                t = (eta-ea)/(eb-ea)
+                lower .+ ((1-t)*depths[1] + t*depths[2]) .* axis
             else
-                xc=spar_surface_xc(w,context.arc.spar,eta,i==0 ? :front : :rear)
-                pl,pu=lower_point(w,eta,xc),upper_point(w,eta,xc)
-                pl.+(k/g.nh).*(pu.-pl)
+                kink_column_point(g,i,j,eta,k==g.nh)
             end
             # Preserve the nearby real row index for metadata/frame consumers;
             # a negative height distinguishes local knots from structured GRIDs.
@@ -412,7 +467,7 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
         push!(chain,b);splits[(a,b)]=chain;splits[(b,a)]=reverse(chain)
     end
     g.shell_columns!==nothing&&add_shell_stringer_kink_splits!(reg,g,p,groups,splits,
-        sort!(unique(vcat(context.path.kink_etas,planform_breakpoints(w),w.vertical_shift_etas))))
+        sort!(unique(vcat(context.path.kink_etas,loft_breaks))))
     isempty(splits)&&return eid
     appended=ElemGroup[]
     for group in groups
@@ -437,9 +492,13 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
                 if length(boundary)==nn
                     push!(group.eids,oldids[e]);append!(group.conn,corners)
                 else
-                    for (q,triangle) in enumerate(kink_polygon_triangles(reg,boundary))
-                        push!(trias.eids,q==1 ? oldids[e] : eid);q>1&&(eid+=1)
-                        append!(trias.conn,triangle)
+                    faces = any(id -> tilted_rows[reg.keys[id][2]+1], corners) ?
+                        tilted_kink_faces(reg,g,corners,boundary) : nothing
+                    faces === nothing && (faces = kink_polygon_triangles(reg,boundary))
+                    for (q,face) in enumerate(faces)
+                        dest = length(face)==4 ? group : trias
+                        push!(dest.eids,q==1 ? oldids[e] : eid);q>1&&(eid+=1)
+                        append!(dest.conn,face)
                     end
                 end
             end

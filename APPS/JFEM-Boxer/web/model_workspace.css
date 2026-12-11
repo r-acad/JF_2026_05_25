@@ -23,6 +23,11 @@
 .workspace-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .workspace-actions > button { flex:1; font-size:12px; }
 .workspace-action-panel .pick-note { margin:8px 0 0; }
+#tab-computerfs[data-rf-state="stale"] { color:#ff858d; box-shadow:inset 3px 0 #ff858d; }
+#tab-analysismenu[data-rf-state="stale"] { border-bottom-color:#ff858d; }
+#tab-computerfs[data-rf-state="current"] { color:#71e4ad; }
+#auto-reserve-factors { appearance:none; width:13px; height:13px; border:1px solid currentColor; border-radius:50%; color:var(--accent); background:transparent; }
+#auto-reserve-factors:checked { background:radial-gradient(circle,var(--accent) 42%,transparent 48%); }
 #model-error { flex-basis:100%; min-width:0; max-height:24vh; overflow:auto; padding:8px 12px; border:1px solid #bd5866; border-radius:4px; background:#482027; color:#ffdde1; font-size:12px; }
 #model-error[hidden] { display:none; }
 #model-error p { margin:4px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; user-select:text; }

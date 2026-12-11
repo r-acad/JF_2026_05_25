@@ -456,7 +456,7 @@ function aerodynamic_wake_collision_message(report)
 end
 
 function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
-    seed=nothing,frozen=false,body_grids=nothing,threaded=false,velocity_only=false,progress=(stage,done,total)->nothing)
+    seed=nothing,frozen=false,body_grids=nothing,threaded=false,velocity_only=false,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     core=s["wake_core"]*w.mac
     grids=aerodynamic_wake_geometry(system,s,w,forward,origin,seed)
     frozen||aerodynamic_shared_wake!(grids,w.mac)
@@ -485,6 +485,21 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
     history=Any[];previous=copy(system.Γ);converged=false;strengths=Vector{Float64}[]
     states=Vector{Float64}[];residuals=Vector{Float64}[];damping=s["wake_relaxation"]
     rejected=0;wake_length=s["wake_length"]*w.span;trial_failures=String[]
+    physical(v)=collect(inverse(Tuple(v)).+origin)
+    wake_lines(g)=[[physical(g[:,i,j]) for i in axes(g,2)] for j in axes(g,3)]
+    function convergence_failure(message)
+        if on_wake_failure !== nothing
+            try
+                on_wake_failure(Dict("converged"=>false, "reason"=>message, "settings"=>s,
+                    "history"=>history, "coordinate_units"=>"m",
+                    "sheets"=>[Dict("patch"=>k,"lines"=>wake_lines(g)) for (k,g) in enumerate(grids)]))
+            catch err
+                err isa InterruptException && rethrow()
+                @warn "Could not save free-wake diagnostic" exception=err
+            end
+        end
+        throw(ArgumentError(message))
+    end
     function evaluate(grids)
         check_clearance(grids)
         _,strengths=aerodynamic_coupled_wake!(system,grids,closed,rhs,core;bound_data,threaded)
@@ -518,10 +533,10 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
                 previous=current.gamma
                 continue
             end
-            iteration==s["wake_iterations"]&&throw(ArgumentError(
+            iteration==s["wake_iterations"]&&convergence_failure(
                 "Free wake did not converge after $iteration iterations (residual $(round(residual;sigdigits=4)), tolerance $(s["wake_tolerance"]))."*
                 aerodynamic_wake_defect_location(current.diagnostics)*
-                " Increase wake iterations or refine the wake resolution/core; previous results are retained."))
+                " Increase wake iterations or refine the wake resolution/core.")
             x=vcat(vec.(grids)...);f=vcat([vec(target-g) for (g,target) in zip(grids,current.targets)]...)
             accelerated=get(s,"wake_acceleration","none")=="anderson"
             step=accelerated ? aerodynamic_anderson_step!(states,residuals,x,f,damping) : damping.*f
@@ -585,16 +600,15 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
             end
             if !accepted
                 aerodynamic_coupled_wake!(system,grids,closed,rhs,core;bound_data,threaded)
-                throw(ArgumentError("Free-wake update could not find a valid step at iteration $iteration (retained residual $(round(residual;sigdigits=4)), tolerance $(s["wake_tolerance"])). Last rejected trial: $last_rejection."*
+                convergence_failure("Free-wake update could not find a valid step at iteration $iteration (retained residual $(round(residual;sigdigits=4)), tolerance $(s["wake_tolerance"])). Last rejected trial: $last_rejection."*
                     aerodynamic_wake_defect_location(current.diagnostics)*
-                    " The last valid wake and previous results were retained; refine the indicated wake region before rerunning."))
+                    " Refine the indicated wake region before rerunning.")
             end
         end
     end
     system.wake_finite_core.=true
     aerodynamic_wake_properties!(system,ref,known,grids,strengths,s["speed"],core;bound_data,velocity_only)
-    physical(v)=collect(inverse(Tuple(v)).+origin)
-    sheets=[Dict("patch"=>k,"lines"=>[[physical(g[:,i,j]) for i in axes(g,2)] for j in axes(g,3)],
+    sheets=[Dict("patch"=>k,"lines"=>wake_lines(g),
         "circulation_m2_s"=>strengths[k]) for (k,g) in enumerate(grids)]
     return Dict("model"=>"relaxed","converged"=>converged,"frozen"=>frozen,
         "iterations"=>length(history),"residual"=>isempty(history) ? nothing : history[end]["residual"],

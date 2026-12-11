@@ -9,9 +9,6 @@ using Test,OpenJFEM
         @test J≈p.rectangular_section_torsion(h,w)
         @test abs(J/exact(max(w,h),min(w,h))-1)<.005
         @test p.rectangular_section_torsion(3w,3h)≈81J
-        # A library BAR is converted by finite elements on the section, as the reference solver does. The
-        # converted torsion constant carries the discretisation of that mesh and stays within one
-        # percent of the exact series (the reference's own values are 0.05 to 0.3 % above it).
         _,bulk=p.read_bulk_and_case(["BEGIN BULK","PBARL,20,1,,BAR", "+,$w,$h", "ENDDATA"])
         cards=p.process_cards(bulk)
         converted=p.extract_pbarl(cards["PBARL"])["20"]

@@ -1,8 +1,8 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "CRM_uCRM9_published",
-  "solver_revision": "b74dcdff + reviewed source changes (exact SHA256 in results/run_receipt.json)",
-  "built_utc": "2026-10-19T11:48:54.991586+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Published computational structural reference",
   "artifact_provenance": "Explicitly curated public source inputs, actual JFEM numerical outputs, independent references and reviewed figures/PDF. See attribution, source and image receipts.",
   "files": {
@@ -11,20 +11,20 @@
       "bytes": 1031
     },
     "build_case_card.py": {
-      "sha256": "c073917c5018eb49a86ca84cea9846d0ba28c5783a1f0b29482967e943de2832",
-      "bytes": 13097
+      "sha256": "bb1dd71e976334c7b15dcc8d03c768c74c40d28833e451641675e3ad7b57849d",
+      "bytes": 13045
     },
     "case.json": {
-      "sha256": "cff9a1c976db33720e79e8f8da179cd7ef8c79dd58fdd4f28359993a21f35353",
-      "bytes": 16978
+      "sha256": "853930fdf93f409f8ff1f98475c3068d898e02f75ef4bf94f31da8490233528e",
+      "bytes": 16949
     },
     "case_card.pdf": {
-      "sha256": "864a5e0333e5749cdd7d927a627df4b0f4b815189939de71b2a71fa53803fd73",
-      "bytes": 616391
+      "sha256": "7bbfeab0da04d22a9b8f5e7ffe3a76ed86d8ec41b2d8fca967362e2d279cf769",
+      "bytes": 616337
     },
     "case_card_receipt.json": {
-      "sha256": "0ac3117e7cc7730052fd4a62f8f571b211da2ccd34cd262bcebb0dc0d037ff60",
-      "bytes": 1009
+      "sha256": "2d30fffe72b149fe3b173492374a7679d390a2af4c0bc81bc1228ff8a0a44dfe",
+      "bytes": 992
     },
     "curation_receipt.json": {
       "sha256": "67ed515135db99ad5465bc329ef56ee9dab7dcf2cf659526f185ecde492a356c",
@@ -207,16 +207,16 @@
       "bytes": 1333
     },
     "results/published_comparison.json": {
-      "sha256": "cd7bc935f3bbc7cf109900baca8762cd0d1d0aa4dbdd38ca92d23b875841a36b",
-      "bytes": 90614
+      "sha256": "e8cb9eb1410be0bcd7196f6d7e6422017e553c2ddf35c3cb62074e6167262111",
+      "bytes": 87941
     },
     "results/results.json": {
       "sha256": "e28e263fab1afe6567f43d6d249f4a4b7429b2b4b49a1b6dc1345268308a10b7",
       "bytes": 22425
     },
     "results/run_receipt.json": {
-      "sha256": "91f2c5ae7f9f138dc44113699ccfe8ea4c05d29e95c62c3acec04e2ddd2db22e",
-      "bytes": 15860
+      "sha256": "426b8be5f3b4f336c953d7c310dc6d0b613a8c47ff4d9983de11fe2d4a716582",
+      "bytes": 15792
     },
     "results/SOL101/receipt.json": {
       "sha256": "24bcf214dc939663a78bea1f94138db51a13271e2dbab18eae30b6dcde483aaa",
@@ -243,8 +243,8 @@
       "bytes": 13469
     },
     "results/source_git_binding.json": {
-      "sha256": "0c692f0729c22415a853f01efb3ba80fca8354d781794f6aa2f3a77e6246645f",
-      "bytes": 19371
+      "sha256": "4f95b5a068ac4bdc19536ca224bf5c124690ad281b2799e1b22c0d240d34f937",
+      "bytes": 19307
     },
     "results/tip_comparison.csv": {
       "sha256": "29dac55e33dae7f6f47ccd2f3f2b57623c58bf5beff9c418f7ac29b730dcfb94",

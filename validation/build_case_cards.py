@@ -428,7 +428,7 @@ def card(meta, output):
     for source in meta.get("references", [])[:3]:
         flow.append(p(source.get("citation", source.get("title", "")) + " " + source.get("url", ""), "Small"))
     flow.append(p("Open the recorded .jfem file with Boxer: Project > Open JFEM results. For older eigenvalue files choose modal or buckling results when requested. The input deck and the recorded run receipt accompany the figures.", "Small"))
-    flow.append(p(f"Run: {meta.get('run_date', '2026-10-19')} | Solver revision: {meta.get('solver_revision', 'see run receipt')} | Full precision values: results.json / metrics.csv", "Small"))
+    flow.append(p(f"Run: {meta.get('run_date', '2026-10-19')} | Full precision values: results.json / metrics.csv", "Small"))
     def footer(canvas, doc):
         canvas.saveState()
         canvas.setStrokeColor(rc.HexColor("#c7d6e0"))

@@ -17,14 +17,14 @@ function wait_job(job;deadline=time()+900)
 end
 tests=@testset "Portable WingFEGen" begin
     p=W.default_params();W.validate_params(p)
-    @test W.read_input(joinpath(APP,"examples","wing_default.toml"))==p
+    @test W.read_input(W.ensure_default_input(out))==p
     # A small but complete aerodynamic/structural model for a quick clean-clone check.
     merge!(p,Dict("planform.area"=>2.,"planform.aspect_ratio"=>2.,"planform.taper_ratio"=>1.,
         "planform.sweep"=>0.,"planform.dihedral"=>0.,"planform.twist_tip"=>0.,
         "box.end_eta"=>1.,"box.rib_pitch"=>.6,"box.stringer_pitch"=>.18,
         "mesh.elements_between_ribs"=>1,"mesh.elements_spar_height"=>1,"fuel.enabled"=>false,
         "loads.method"=>"vortex_lattice","aero.span_panels"=>4,"aero.chord_panels"=>2,
-        "loads.cases"=>Any[],"loads.structure_inertia"=>false,"output.solution"=>"101",
+        "loads.cases"=>Any[],"loads.aircraft_mass"=>100.,"loads.structure_inertia"=>false,"output.solution"=>"101",
         "jfem.output_dir"=>out,"jfem.timeout_minutes"=>15))
     W.validate_params(p)
     model=W.build_model(p)

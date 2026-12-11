@@ -42,23 +42,45 @@
     function excluded(node){return !node||!!node.closest(PRIVATE)||node.matches('input[type="password"],input[type="hidden"],script,style');}
     function visible(node){return !!node?.isConnected&&!node.closest('[hidden],[inert],[aria-hidden="true"]')&&!!node.getClientRects().length;}
     function disabled(node){return !node?.isConnected||node.matches(':disabled,[aria-disabled="true"]')||!!node.closest('[inert]');}
+    // One scan names several hundred controls. The names of a node, its heading chain and the
+    // labels of a control are computed once for each scan; `memo` is null outside a scan.
+    let memo=null;
+    const remember=(kind,node,compute)=>{
+      const store=memo?.[kind];if(!store)return compute();
+      let value=store.get(node);if(value===undefined){value=compute();store.set(node,value);}
+      return value;
+    };
+    function labelIndex(){
+      const index=new Map();
+      for(const item of doc.querySelectorAll('label')){const control=item.control;if(!control)continue;const list=index.get(control);if(list)list.push(item);else index.set(control,[item]);}
+      return index;
+    }
+    const labelsOf=node=>memo?.labels?memo.labels.get(node)||[]:Array.from(node.labels||[]);
     function text(node){
       if(!node)return '';
+      return remember('text',node,()=>plainText(node));
+    }
+    function plainText(node){
+      // A node without child elements needs no copy to drop its nested controls.
+      if(!node.firstElementChild)return clean(node.textContent,180);
       const copy=node.cloneNode(true);
       // A unit badge inside a label is reported separately as the input's unit. The
       // help text that form_help.js places beside a control is its description, not its name.
       for(const item of copy.querySelectorAll('input,select,textarea,button,script,style,.help-icon,.help-button,.field-tooltip,[role="tooltip"],.unit,.boxer-form-help-description'))item.remove();
       return clean(copy.textContent,180);
     }
-    function label(node){
+    function label(node){return remember('label',node,()=>plainLabel(node));}
+    function plainLabel(node){
       const aria=node.getAttribute('aria-label');if(aria)return clean(aria,180);
       if(node.matches('input[type="button"],input[type="submit"],input[type="reset"]'))return clean(node.value||node.title||node.id,180);
-      if(node.labels?.length){const value=Array.from(node.labels).map(text).filter(Boolean).join(' / ');if(value)return clean(value,180);}
+      const labels=labelsOf(node);
+      if(labels.length){const value=labels.map(text).filter(Boolean).join(' / ');if(value)return clean(value,180);}
       const row=node.closest('.row,.case-field,.display-control,tr');
       const field=row?.querySelector('.field-label,label,th');if(field&&field!==node){const value=text(field);if(value)return value;}
       return clean(node.matches(INPUTS)?node.title||node.placeholder||node.name||node.id:node.textContent||node.title||node.id,180);
     }
-    function context(node){
+    function context(node){return remember('context',node,()=>plainContext(node));}
+    function plainContext(node){
       const parts=[];let parent=node.parentElement;
       while(parent&&parent!==doc.body&&parts.length<5){
         const heading=parent.matches('fieldset')?parent.querySelector(':scope > legend'):parent.matches('section,.parameter-group,.ui-form-section,[role="tabpanel"]')?parent.querySelector(':scope > h2,:scope > h3,:scope > .parameter-heading h2,:scope > legend'):null;
@@ -105,10 +127,13 @@
       }
       return result;
     }
-    function scan(){
-      if(destroyed)return;
-      if(scanTimer!==null){clearTimeout(scanTimer);scanTimer=null;}
+    // The catalog is rebuilt in steps. A command that needs it at once runs the steps to the end
+    // (scan); otherwise they run a few milliseconds at a time, and not while the user is dragging,
+    // wheeling or typing, so that building the catalog never interrupts the 3D view or a drawing.
+    function* scanSteps(){
       const nextNodes=new Map(),nextActions=[],nextInputs=[],counts=new Map();
+      const store={text:new Map(),label:new Map(),context:new Map(),labels:null};
+      memo=store;store.labels=labelIndex();
       for(const [id,item]of custom){
         const enabled=typeof item.enabled==='function'?!!item.enabled():item.enabled!==false;
         nextActions.push({id,label:clean(item.label||id,180),description:clean(item.description||'',220),context:clean(item.context||'Boxer',220),enabled,visible:true,curated:true,kind:item.kind||'action',
@@ -116,35 +141,72 @@
           ...(Array.isArray(item.aliases)?{aliases:item.aliases.map(alias=>clean(alias,100))}:{}),
           ...(item.inputSchema?{inputSchema:safe(item.inputSchema)}:{}),...(item.parameters?{parameters:safe(item.parameters)}:{})});
       }
+      // The node lists are taken once; a step names one control. `memo` is set again after each
+      // pause because another caller may have used the naming functions in between.
       for(const node of doc.querySelectorAll(ACTIONS)){
         if(excluded(node))continue;
         const id=elementKey(node,'action',counts);
-        if(custom.has(id)||nextNodes.has('action:'+id))continue;
-        nextNodes.set('action:'+id,node);nextActions.push(descriptor(node,id,'action'));
+        if(!custom.has(id)&&!nextNodes.has('action:'+id)){nextNodes.set('action:'+id,node);nextActions.push(descriptor(node,id,'action'));}
+        memo=null;yield;memo=store;
       }
       for(const node of doc.querySelectorAll(INPUTS)){
         if(excluded(node)||SECRET.test(node.name||'')||SECRET.test(node.id||'')||node.matches('input[type="button"],input[type="submit"],input[type="reset"],input[type="image"]'))continue;
-        const id=elementKey(node,'input',counts);if(nextNodes.has('input:'+id))continue;
-        nextNodes.set('input:'+id,node);nextInputs.push(descriptor(node,id,'input'));
+        const id=elementKey(node,'input',counts);
+        if(!nextNodes.has('input:'+id)){nextNodes.set('input:'+id,node);nextInputs.push(descriptor(node,id,'input'));}
+        memo=null;yield;memo=store;
       }
+      memo=null;
       const schema=typeof options.getSchema==='function'?options.getSchema():options.schema;
-      if(Array.isArray(schema))for(const spec of schema){
-        if(!spec?.key||SECRET.test(spec.key)||nextInputs.some(input=>input.parameter_key===spec.key))continue;
-        nextInputs.push({id:'parameter:'+spec.key,label:clean(spec.label||spec.key,180),context:clean(spec.group||'Study parameters',220),
-          parameter_key:spec.key,type:spec.kind||'structured',enabled:!!options.updateParameters,editable:false,visible:false,
-          via_update_parameters:true,unit:clean(spec.unit||'',40),description:clean(spec.description||spec.help||'Use update_parameters with canonical Study units for this structured value.',220)});
+      if(Array.isArray(schema)){
+        const present=new Set(nextInputs.map(input=>input.parameter_key).filter(Boolean));
+        for(const spec of schema){
+          if(!spec?.key||SECRET.test(spec.key)||present.has(spec.key))continue;
+          nextInputs.push({id:'parameter:'+spec.key,label:clean(spec.label||spec.key,180),context:clean(spec.group||'Study parameters',220),
+            parameter_key:spec.key,type:spec.kind||'structured',enabled:!!options.updateParameters,editable:false,visible:false,
+            via_update_parameters:true,unit:clean(spec.unit||'',40),description:clean(spec.description||spec.help||'Use update_parameters with canonical Study units for this structured value.',220)});
+        }
       }
-      const signature=hash(JSON.stringify([nextActions,nextInputs]));
-      nodes=nextNodes;actions=nextActions;inputs=nextInputs;
-      if(signature!==catalogSignature){catalogSignature=signature;catalogRevision++;}
-      dirty=false;
+      return{nextNodes,nextActions,nextInputs,signature:hash(JSON.stringify([nextActions,nextInputs]))};
+    }
+    function commit(result){
+      nodes=result.nextNodes;actions=result.nextActions;inputs=result.nextInputs;
+      if(result.signature!==catalogSignature){catalogSignature=result.signature;catalogRevision++;}
+    }
+    let background=null,staleBackground=false,pointersDown=0,lastInteraction=-Infinity;
+    const clock=()=>win.performance?.now?.()??Date.now();
+    const interacting=()=>pointersDown>0||clock()-lastInteraction<(options.interactionQuiet??500);
+    function scan(){
+      if(destroyed)return;
+      if(scanTimer!==null){clearTimeout(scanTimer);scanTimer=null;}
+      background=null;staleBackground=false;
+      const steps=scanSteps();let step;
+      try{do step=steps.next();while(!step.done);}finally{memo=null;}
+      commit(step.value);dirty=false;
+    }
+    function backgroundScan(){
+      scanTimer=null;
+      if(destroyed||!dirty&&!background)return;
+      const delay=options.scanDelay??350;
+      if(interacting()){scanTimer=setTimeout(backgroundScan,delay);return;}
+      const steps=background||(background=scanSteps()),started=clock(),budget=options.scanSliceMs??6;
+      let step;
+      try{do step=steps.next();while(!step.done&&clock()-started<budget);}
+      catch(error){memo=null;background=null;options.log?.('Boxer command catalog: '+clean(error.message,300),'warn');return;}
+      if(background!==steps)return;                    // a complete scan ran meanwhile
+      if(!step.done){scanTimer=setTimeout(backgroundScan,0);return;}
+      background=null;commit(step.value);
+      // Changes that arrived while the steps ran leave the catalog marked for another pass, and a
+      // command that needs it before then rebuilds it at once.
+      if(staleBackground){staleBackground=false;dirty=true;scanTimer=setTimeout(backgroundScan,delay);}
+      else dirty=false;
     }
     function scheduleScan(){
       if(destroyed)return;dirty=true;
+      if(background){staleBackground=true;return;}
       if(scanTimer!==null)clearTimeout(scanTimer);
-      scanTimer=setTimeout(scan,options.scanDelay??350);
+      scanTimer=setTimeout(backgroundScan,options.scanDelay??350);
     }
-    function current(){if(dirty)scan();}
+    function current(){if(dirty||background)scan();}
     function search(items,query='',limit=40,offset=0){
       const needle=clean(query,300).toLocaleLowerCase(),terms=needle.split(/\s+/).filter(Boolean);
       let filtered=terms.length?items.filter(item=>{const value=[item.id,item.label,item.context,item.description,item.parameter_key,...item.aliases||[]].join(' ').toLocaleLowerCase();return terms.every(term=>value.includes(term));}):items;
@@ -166,8 +228,8 @@
     }
     function listActions(query='',limit=40,offset=0){current();return search(actions,query,limit,offset).items;}
     function listInputs(query='',limit=40,offset=0){current();return search(inputs,query,limit,offset).items;}
-    function catalog(){
-      current();
+    function catalog(refresh=true){
+      if(refresh)current();
       let result={revision:catalogRevision,actions,inputs,action_count:actions.length,input_count:inputs.length,truncated:false};
       if(jsonSize(result)>3*1024*1024){
         // Full local search remains available through queued list_* commands.
@@ -359,8 +421,9 @@
           if(!clientId||!token)throw Error('The control bridge did not return a browser identity.');
           connected=true;publishedRevision=catalogRevision;connectionChanged();
         }
-        current();const payload={client_id:clientId,token,state:observeState()};
-        if(publishedRevision!==catalogRevision){payload.catalog=catalog();publishedRevision=catalogRevision;}
+        // Polling never rebuilds the catalog itself: it sends the one the last scan produced.
+        const payload={client_id:clientId,token,state:observeState()};
+        if(publishedRevision!==catalogRevision){payload.catalog=catalog(false);publishedRevision=catalogRevision;}
         const response=await api('poll',payload);
         for(const command of response.commands||[]){
           if(destroyed)break;
@@ -395,10 +458,15 @@
       if(scanTimer!==null)clearTimeout(scanTimer);if(pollTimer!==null)clearTimeout(pollTimer);
       requestController?.abort();observer?.disconnect();
       doc.removeEventListener('input',onInput,true);doc.removeEventListener('change',onInput,true);
+      for(const [name,handler]of interactionEvents)doc.removeEventListener(name,handler,true);
       win.removeEventListener('pagehide',pagehide);win.removeEventListener('pageshow',pageshow);
       nodes.clear();remembered.clear();connectionChanged();
     }
     const onInput=event=>{if(!excluded(event.target))scheduleScan();};
+    // Dragging, wheeling and typing postpone the background scan.
+    const touched=()=>{lastInteraction=clock();};
+    const interactionEvents=[['pointerdown',()=>{pointersDown++;touched();}],['pointerup',()=>{pointersDown=Math.max(0,pointersDown-1);touched();}],
+      ['pointercancel',()=>{pointersDown=Math.max(0,pointersDown-1);touched();}],['pointermove',event=>{if(event.buttons)touched();else pointersDown=0;}],['wheel',touched],['keydown',touched]];
     const observer=win.MutationObserver?new win.MutationObserver(records=>{
       if(records.some(record=>{
         if(record.target.nodeType!==1||record.target.closest(PRIVATE))return false;
@@ -409,6 +477,7 @@
     const controller={execute,listActions,listInputs,catalog,getState,refresh:scheduleScan,destroy:stop,
       get connection(){return publicConnection();},get clientId(){return clientId||null;},get revision(){current();return catalogRevision;}};
     doc.addEventListener('input',onInput,true);doc.addEventListener('change',onInput,true);
+    for(const [name,handler]of interactionEvents)doc.addEventListener(name,handler,{capture:true,passive:true});
     win.addEventListener('pagehide',pagehide);win.addEventListener('pageshow',pageshow);
     observer?.observe(doc.body||doc.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','readonly','hidden','aria-label','title','aria-selected','aria-pressed']});
     scan();if(options.connect!==false&&fetcher)pollTimer=setTimeout(poll,options.connectDelay??50);

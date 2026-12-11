@@ -1,8 +1,8 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "ACA01",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Independent analytical equation verification",
   "artifact_provenance": "Author-generated decks; actual JFEM numerical fields; independently computed analytical reference equations. No third-party deck or figure redistribution.",
   "files": {
@@ -39,16 +39,16 @@
       "bytes": 2363
     },
     "case.json": {
-      "sha256": "e6b84c51586c574ce34295396c7f507d9084bae2ba6b90384dbc393ddbfc37ef",
-      "bytes": 8989
+      "sha256": "de302e75a068a432f302a0167c6f5a3937d991b882e12faf8f59dcd6d9ac1d76",
+      "bytes": 9025
     },
     "case_card.pdf": {
-      "sha256": "1a7c838d072fd620473bc0bb2654c8c00aeb2b5fa39c16d35240ba9cf7f65f0f",
-      "bytes": 450035
+      "sha256": "7ed3c987d7f170e3eefb41a10569ae66176ddddac585015521da4e3439d35381",
+      "bytes": 450010
     },
     "case_card_receipt.json": {
-      "sha256": "d99e2a818baa127ca26432683e38c710aca731285104723b5f38c1a91bfcd776",
-      "bytes": 1284
+      "sha256": "3c2743a9b4e799e6afd24d49ea92a943a5ff5df9621e5a14d195a239888303cb",
+      "bytes": 1264
     },
     "case_definition.json": {
       "sha256": "4bfa3e5bc183b96675aa44fcada14fc621fcaf5069479c60816c3d3ad5c0f60c",
@@ -107,8 +107,8 @@
       "bytes": 8068
     },
     "results/results.json": {
-      "sha256": "3d98f7b9026d9f2966d35be365b03fbdbbc8247a52a480285bda4cfe3b5deb37",
-      "bytes": 10217
+      "sha256": "904eff47c44158cb1daf326c397f7db5fb74ec48b8a770d7ebc9af1e35994e60",
+      "bytes": 10225
     },
     "results/run_receipts.json": {
       "sha256": "a153288082455427315b61fcb5418583451bbcdfe11b634c6d8e9d3b14cb6c61",
@@ -179,8 +179,8 @@
       "bytes": 4795
     },
     "results/solver_source_sha256.json": {
-      "sha256": "2cc88c460d5e7e531b2e6abcaf992bcb799c8f0af9f9fdfd5af0ec823c21b888",
-      "bytes": 5884
+      "sha256": "8e92d68658b9742b1d920b6c4c96a1b1ffd0e7c1f18498dad980f5bace60b9c2",
+      "bytes": 5892
     },
     "results/static.jfem": {
       "sha256": "85271b911ea5a98a23d8fd83fd28f1dabb48903d0e532354de825ac33cbbb326",

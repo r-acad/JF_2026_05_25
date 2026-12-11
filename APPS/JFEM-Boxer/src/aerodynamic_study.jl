@@ -327,7 +327,7 @@ function aerodynamic_wake_error_context(message,patches)
 end
 
 function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coefficients_only=false,
-        geometry_interference=nothing,progress=(stage,done,total)->nothing)
+        geometry_interference=nothing,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     geometry_interference===nothing&&(geometry_interference=aerodynamic_body_interference(patches))
     geometry_interference["valid"]||throw(ArgumentError(geometry_interference["message"]))
     p=Dict{String,Any}("aero.atmosphere"=>s["atmosphere"],"aero.altitude"=>s["altitude"],"aero.speed"=>s["speed"],
@@ -362,7 +362,7 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
     wake=if relaxed
         try
             aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;seed=wake_seed,frozen=frozen_wake,
-                body_grids=grids,progress,threaded=true,velocity_only=true)
+                body_grids=grids,on_wake_failure,progress,threaded=true,velocity_only=true)
         catch error
             error isa ArgumentError||rethrow()
             message=aerodynamic_wake_error_context(error.msg,patches)
@@ -449,7 +449,7 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
     return payload
 end
 
-function run_aerodynamic_study(flat,raw;mesh_only=false,progress=(stage,done,total)->nothing)
+function run_aerodynamic_study(flat,raw;mesh_only=false,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     started=time()
     progress("Reading aerodynamic geometry",0,1);p,w,controls=aerodynamic_geometry(flat);s=aerodynamic_settings(raw,controls)
     cases=mesh_only ? [s] : aerodynamic_conditions(s,controls);results=Any[];mesh_cache=Dict{String,Any}();meshes=Any[]
@@ -469,7 +469,7 @@ function run_aerodynamic_study(flat,raw;mesh_only=false,progress=(stage,done,tot
         patches=meshes[i]
         progress(mesh_only ? "Preparing mesh preview" : "Solving VLM: condition $i / $(length(cases))",i-1,length(cases))
         solve_started=time()
-        push!(results,mesh_only ? aerodynamic_mesh_payload(patches,w,condition) : aerodynamic_solve(w,patches,condition;progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total)))
+        push!(results,mesh_only ? aerodynamic_mesh_payload(patches,w,condition) : aerodynamic_solve(w,patches,condition;on_wake_failure,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total)))
         if !mesh_only;work["base_solves"]+=1;work["base_solve_seconds"]+=time()-solve_started;end
         if mesh_only
             interference=aerodynamic_body_interference(patches)
@@ -480,7 +480,7 @@ function run_aerodynamic_study(flat,raw;mesh_only=false,progress=(stage,done,tot
         if !mesh_only&&s["derivatives"]
             derivatives_started=time()
             results[end]["derivatives"]=aerodynamic_derivatives(w,controls,patches,condition,results[end];
-                work,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total))
+                work,on_wake_failure,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total))
             work["derivative_seconds"]+=time()-derivatives_started
         end
     end

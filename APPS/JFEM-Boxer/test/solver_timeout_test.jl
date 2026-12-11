@@ -12,7 +12,7 @@ with_timeout(minutes)=W.Model((field===:params ? merge(MODEL.params,Dict("jfem.t
 
 @testset "Optional FE and sensitivity timeouts" begin
     @test W.default_params()["jfem.timeout_minutes"]==0
-    @test W.read_input(joinpath(APP,"examples","wing_default.toml"))["jfem.timeout_minutes"]==0
+    @test W.default_params()["jfem.timeout_minutes"]==0
     for minutes in (0,30,240)
         params,_=W.normalize_params(Dict("jfem.timeout_minutes"=>minutes))
         @test W.solver_timeout_seconds(params)==60minutes

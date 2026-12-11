@@ -119,7 +119,7 @@
     }
   ],
   "visual_file": "results/visual_data.json",
-  "solver_revision": "a70f997cce40",
+  "solver_revision": "Archived solver build used for this recorded run",
   "run_date": "2026-10-19",
   "equations": [
     "G=E/(2*(1+nu))",

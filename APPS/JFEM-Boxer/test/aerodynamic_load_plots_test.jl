@@ -12,7 +12,7 @@ function aero_plot_params()
         "mesh.elements_between_stringers"=>1,"mesh.elements_spar_height"=>1,
         "airfoil.n_points"=>21,"mesh.aero_chord_points"=>11,
         "aero.span_panels"=>16,"aero.chord_panels"=>4,"aero.alpha"=>2.,
-        "aero.atmosphere"=>"manual","aero.speed"=>120.,"aero.speed_of_sound"=>1e12,"loads.method"=>"vortex_lattice",
+        "aero.atmosphere"=>"manual","aero.speed"=>120.,"aero.speed_of_sound"=>1e12,"loads.match_aircraft_lift"=>false,"loads.method"=>"vortex_lattice",
         "loads.load_factor"=>1.,"loads.torque_y"=>0.,"loads.structure_inertia"=>false,
         "fuel.enabled"=>false,"leading_edge.enabled"=>false,"output.solution"=>"101"))
 end

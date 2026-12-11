@@ -243,9 +243,7 @@ function extract_quantity(data::AbstractDict, q::AbstractDict)
         # `displacement`               -> the SOL 101 displacement vector.
         # `static_preload_displacement`-> the SOL 105 STATSUB preload field,
         #    which the buckling export emits under `static_displacements`. It
-        #    is a well-posed same-deck quantity on a case whose buckling
-        #    eigenvalue the reference solver cannot extract reliably; see
-        #    README.md, reference classification.
+        #    measures the static response at the selected grid and degree of freedom.
         key = kind == "displacement" ? "displacements" : "static_displacements"
         disps = get(data, key, nothing)
         disps === nothing && return (nothing, "no $key in JFEM output")
@@ -461,7 +459,7 @@ function emit_md(rows::Vector{ResultRow}, path=OUTPUT_MD)
         for fam in families
             println(io, "## Family: $fam")
             println(io)
-            println(io, "| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |")
+            println(io, "| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |")
             println(io, "| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |")
             for r in rows
                 r.family == fam || continue

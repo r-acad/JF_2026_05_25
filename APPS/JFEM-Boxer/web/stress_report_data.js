@@ -126,6 +126,20 @@
  function rememberCriteria(report,reports){criterionReports.set(report,reports);return report;}
  function build(input={}){return bindContext(buildReport(input),input);}
  function bindContext(report,input={}){const cases=caseList(input);report.assessmentContext=contextStamp(input);reportContexts.set(report,{stamp:report.assessmentContext,geometry:geometryRefs(input),records:cases.included.concat(cases.excluded).map(item=>({caseKey:item.caseKey,snapshot:resultSnapshot(item.result)}))});return report;}
+ function recoverPropertySamples(region,result){
+  const samples=[],missing=[],recoveryMethods=[],records=result.elementResults??result.element_results;
+  for(const {eid,property} of region.elements){
+   const record=records instanceof Map?records.get(eid)??records.get(String(eid)):records?.[String(eid)];
+   const sample=stressSample(property,record);
+   if(sample.reason){countReason(missing,sample.reason);continue;}
+   samples.push({eid,value:sample.demand,face:sample.face});
+   if(sample.recovery){
+    const old=recoveryMethods.find(m=>m.method===sample.recovery.method&&m.description===sample.recovery.description);
+    if(old)old.count++;else recoveryMethods.push({...sample.recovery,count:1});
+   }
+  }
+  return {samples,missing,recoveryMethods};
+ }
  function buildReport(input={}){
   const loadPolicy=policy.read(input);
   if(input.failureMode==='principal_strain')return minimum.decorate(principalStrainReport(input,caseList(input)),input);
@@ -145,9 +159,13 @@
   for(const region of [...regions.values()].sort((a,b)=>a.pid-b.pid)){
    const limit=propertyAllowable(region.properties,input.allowables),caseResults=[];let maximum=null,envelope=null;const reasons=[];
    for(const item of cases.included){
-    const samples=[],missing=[],recoveryMethods=[],records=item.result.elementResults??item.result.element_results;
-    for(const {eid,property}of region.elements){const record=records instanceof Map?records.get(eid)??records.get(String(eid)):records?.[String(eid)],sample=stressSample(property,record);if(sample.reason){countReason(missing,sample.reason);continue;}samples.push({eid,value:sample.demand,face:sample.face});if(sample.recovery){const old=recoveryMethods.find(m=>m.method===sample.recovery.method&&m.description===sample.recovery.description);if(old)old.count++;else recoveryMethods.push({...sample.recovery,count:1});}}
-    const stats=aggregate(samples,method,percentile),result={caseKey:item.caseKey,caseId:item.caseId,label:item.label,solution:item.solution,total:region.elements.length,recovered:samples.length,...stats,reasons:missing,recoveryMethods};caseResults.push(result);recovered+=samples.length;
+    const saved=input.retainedStressRows?.get(region.pid)?.caseResults.find(c=>c.caseKey===item.caseKey);
+    const {samples,missing,recoveryMethods}=saved?.samples
+     ? {samples:saved.samples,missing:saved.reasons,recoveryMethods:saved.recoveryMethods}
+     : recoverPropertySamples(region,item.result);
+    const stats=aggregate(samples,method,percentile),result={caseKey:item.caseKey,caseId:item.caseId,label:item.label,solution:item.solution,total:region.elements.length,recovered:samples.length,...stats,reasons:missing,recoveryMethods};
+    if(input.retain_stress_samples)result.samples=samples;
+    caseResults.push(result);recovered+=samples.length;
     for(const missingReason of missing)reasons.push({...missingReason,caseLabel:item.label});
     if(finite(stats.maximum)&&(!maximum||stats.maximum>maximum.maximum))maximum=result;if(finite(stats.envelope)&&(!envelope||stats.envelope>envelope.envelope))envelope=result;
    }
@@ -171,7 +189,7 @@
   const factor=report.stressFactor,stress=value=>finite(value)?format(value*factor):'Unavailable';
   if(report.failureMode==='skin_buckling')return{title:'Skin-panel buckling reserve factors',headers:['Skin panel','Property IDs','Material IDs','Mean spanwise stress ('+report.stressUnit+')','Mean transverse stress ('+report.stressUnit+')','Reserve factor','Mean in-plane shear ('+report.stressUnit+')','Governing case','Average length (m)','Average width (m)','Skin fixity coefficient','Basis order','Last refinement change (%)','Membrane recovery','Status / note'],rows:report.rows.map(row=>{const r=row.skinBuckling||{};return[row.label,(row.propertyIds||[row.pid]).map(p=>'P'+p).join('; '),row.materialIds.join('; '),stress(r.averageStressX),stress(r.averageStressY),formatRF(row.reserveFactor),stress(r.averageShear),row.envelopeCaseLabel||'—',format(r.length),format(r.width),format(r.fixityCoefficient),r.basisOrder===0?'Exact / no destabilizing load':format(r.basisOrder),finite(r.convergenceError)?format(100*r.convergenceError):'Unavailable',row.coverage.recovered+' / '+row.coverage.total,row.reserveFactorReason||r.note||row.status];})};
   if(report.failureMode==='stringer_blade')return{title:'Stringer blade instability reserve factors',headers:['Stringer blade','Stringer property','Material IDs','Critical stress ('+report.stressUnit+')','LIMIT mean compression ('+report.stressUnit+')','Reserve factor','Governing case','Mean signed axial stress ('+report.stressUnit+')','Critical EID','Clear web height (m)','Web thickness (m)','Plate coefficient k','Young modulus ('+report.stressUnit+')','Poisson ratio','Bar recovery','Status / note'],rows:report.rows.map(row=>{const r=row.blade||{};return[row.label,'P'+row.pid,row.materialIds.join('; '),stress(r.criticalStress),stress(r.compressionDemand),formatRF(row.reserveFactor),row.envelopeCaseLabel||'—',stress(r.averageStress),r.criticalEid??'—',format(r.clearHeight),format(r.thickness),format(r.coefficient),stress(r.young),format(r.poisson),row.coverage.recovered+' / '+row.coverage.total,row.reserveFactorReason||r.note||row.status];})};
-  const headers=kind==='reserve'?['Property','Material IDs','Allowable ('+report.stressUnit+')','LIMIT envelope ('+report.stressUnit+')','Reserve factor','Governing case','Coverage','Status / note']:['Property','Type','Maximum ('+report.stressUnit+')','Maximum case','Peak EID','LIMIT envelope ('+report.stressUnit+')','Envelope case','Coverage','Status'];
+  const headers=kind==='reserve'?['Property','Material IDs','Allowable ('+report.stressUnit+')','LIMIT envelope ('+report.stressUnit+')','Reserve factor','Governing case','Coverage','Status / note']:['Property','Type',(report.stressBasis||'LIMIT')+' maximum ('+report.stressUnit+')','Maximum case','Peak EID',(report.stressBasis||'LIMIT')+' envelope ('+report.stressUnit+')','Envelope case','Coverage','Status'];
   const rows=report.rows.map(row=>kind==='reserve'?[row.label,row.materialIds.join('; '),stress(row.allowableStress),stress(row.envelopeStress),formatRF(row.reserveFactor),row.envelopeCaseLabel,row.coverage.recovered+' / '+row.coverage.total,row.reserveFactorReason||row.status]:[row.label,row.propertyType,stress(row.maxStress),row.maxCaseLabel,row.maxEid??'',stress(row.envelopeStress),row.envelopeCaseLabel,row.coverage.recovered+' / '+row.coverage.total,row.status]);
   return{title:kind==='reserve'?'Reserve factors':'Property stress report',headers,rows};
  }

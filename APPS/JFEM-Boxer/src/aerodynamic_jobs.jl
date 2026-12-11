@@ -16,7 +16,8 @@ include("aerodynamic_worker_client.jl")
 function aerodynamic_job_status(job)
     progress=try JSON.parsefile(joinpath(job.folder,"progress.json")) catch;Dict("stage"=>job.message,"done"=>0,"total"=>1) end
     Dict{String,Any}("id"=>job.id,"state"=>job.state,"message"=>job.message,"progress"=>progress,
-        "seconds"=>round(time()-job.started;digits=2),"signature"=>job.signature)
+        "seconds"=>round(time()-job.started;digits=2),"signature"=>job.signature,
+        "wake_diagnostic"=>job.state=="failed" && isfile(joinpath(job.folder,"wake_diagnostic.json")))
 end
 function stop_aerodynamic_jobs!(st)
     lock(AERODYNAMIC_JOB_LOCK) do
@@ -58,6 +59,10 @@ function handle_aerodynamic_study(st,req;action="run")
                     job.state="cancelled";job.message="Aerodynamic analysis cancelled"
                     stop_aerodynamic_worker!(st;job)
                 end
+            elseif action=="wake_diagnostic"
+                path=joinpath(job.folder,"wake_diagnostic.json")
+                job.state=="failed" && isfile(path) || return error_response("No wake diagnostic is available";status=404)
+                return path
             elseif action=="results"
                 job.state=="done"||return error_response("Aerodynamic results are not ready";status=409)
                 return joinpath(job.folder,"result.json")

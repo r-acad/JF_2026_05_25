@@ -48,3 +48,4 @@
 @media(prefers-reduced-motion:reduce){.boxer-chat-spinner{animation:none;border-style:dotted}.boxer-chat *{scroll-behavior:auto!important}}
 
 .boxer-chat-web p{margin:4px 0;overflow-wrap:anywhere}.boxer-chat-web a{color:#8fd0ff}
+.boxer-chat-answers{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}.boxer-chat-answers button{font-size:12px;padding:5px 10px}.boxer-chat-answers .boxer-chat-hint{flex:1 1 100%;margin:0}

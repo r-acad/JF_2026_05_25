@@ -12,6 +12,14 @@ const near=(actual,expected)=>assert(Math.abs(actual-expected)<=1e-12*Math.max(1
 let passed=0,failed=0;
 function check(name,fn){try{fn();passed++;console.log('PASS '+name);}catch(error){failed++;console.error('FAIL '+name+'\n'+error.stack);}}
 
+check('Changing a compatibility-view statistic aggregates retained peaks without reading FE stress records again',()=>{
+ const records={1:stress(10),2:stress(20),3:stress(90)},input=context(new Map([[1,result(records)]]));
+ const original=S.build({...input,retain_stress_samples:true}),retainedStressRows=new Map(original.rows.map(row=>[row.pid,row]));
+ for(const id of Object.keys(records))Object.defineProperty(records,id,{get(){throw Error('Unexpected FE stress recovery');}});
+ const mean=S.build({...input,method:'mean',retainedStressRows});near(mean.rows[0].envelopeStress,40);
+ assert.equal(mean.rows[0].maxEid,3);
+});
+
 check('Maximum reports the face peak and never substitutes a signed normal stress',()=>{
  const a=S.stressSample(shell,{stress:{z1:{normal_x:-1e10,von_mises:10},z2:{normal_x:1e12,von_mises:20}}});assert.equal(a.demand,20);assert.equal(a.face,'z2');
  const b=S.stressSample(solid,{stress:{centroid:{von_mises:11},integration_points:[{von_mises:8},{von_mises:25}]}});assert.equal(b.demand,25);

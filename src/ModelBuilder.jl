@@ -83,12 +83,6 @@ the laminate compliance before inversion, preserving reciprocal energy.
 Three Gauss points integrate the quartic energy exactly. A homogeneous
 layer reduces to (5/6)*h*Qshear.
 
-This convention matches Reference 70.5, independently checked on symmetric
-and unsymmetric laminates at two cell sizes. The later 2021.4 Reference Guide
-(Transverse Shear Theory, equations 4-8--4-13) describes a different convention:
-zero-Poisson bending moduli and symmetrization after the stiffness inversion.
-Neither a fitted factor nor a uniform 5/6 replacement is used for a laminate.
-
 The neutral surface makes both free-face shear tractions zero even for an
 unsymmetric stack; using z=0 instead violates equilibrium when B is nonzero.
 """

@@ -7,6 +7,7 @@ const W=WingFEGen
     p=W.default_params(); p["loads.distribution"]="schrenk"
     p["planform.trailing_edge_points"]=[Dict("eta"=>.4,"dxc"=>.2)]
     p["box.end_eta"]=.8 # exercise the moment of lift outside the structural end
+    p["loads.match_aircraft_lift"]=false
     p["loads.load_factor"]=3.;p["loads.lift_total"]=7000.
     m=W.build_model(p)
     @test W.lift_fraction("schrenk",m.wing,0.)==0.

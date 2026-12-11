@@ -50,7 +50,7 @@ function shell_material_frame(m, gr::ElemGroup, e::Int;
     _, _, z = shell_geometric_frame(element_points(m, gr, e))
     n=gr.kind === :quad ? 4 : 3
     nodes=gr.conn[n*(e-1)+1:n*e]
-    if oriented_ribs(m.grid) || any(id->m.node_keys[id][3]<0,nodes) || pid==PID_LE_SKIN && (get(m.params,"leading_edge.rib_orientation","flight_direction")=="front_spar_angle" || !isempty(get(m.params,"leading_edge.rib_orientations",Any[])))
+    if oriented_ribs(m.grid) || any(id->m.node_keys[id][3]<0,nodes) || pid==PID_LE_SKIN && (get(m.params,"leading_edge.rib_orientation","flight_direction")!="flight_direction" || !isempty(get(m.params,"leading_edge.rib_orientations",Any[])))
         # Oblique rows and locally inserted kink vertices lie at their actual
         # loft stations, not the coarse row recorded in the registry key.
         # Using that row can select the stringer slope on the wrong kink side.
@@ -88,9 +88,9 @@ function stringer_axis_direction(p,g,reg,groups)
     context=g.rib_layout
     if g.shell_columns!==nothing && context!==nothing && any(eta->1e-10<eta<last(g.etas)-1e-10,
             Iterators.flatten((context.arc.spar.breakpoints,context.path.kink_etas,
-                planform_breakpoints(g.wing),g.wing.vertical_shift_etas)))
-        # The displayed/exported frame belongs to the final split triangle,
-        # not its original quad. Reserve the same stringer EIDs on a private
+                loft_kink_etas(g.wing))))
+        # The displayed/exported frame belongs to the final shell face.
+        # Reserve the same stringer EIDs on a private
         # geometry copy, then split only the preceding structural groups.
         # Their final EIDs/axes are independent of the chosen blade direction.
         probe_p=copy(p);probe_p["stringers.orientation"]="surface_normal"

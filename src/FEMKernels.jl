@@ -3021,10 +3021,6 @@ function _stiffness_quad4_core!(
         @views copyto!(ws.Bs_tp[tp_idx, :], ws.Bs_row)
     end
 
-    # phi2 shear anti-locking: phi2 = min(1, alpha*(h/L_char)^2)
-    # MITC4 at 2×2 Gauss points still locks for thin plates on coarse meshes (h/L<0.05).
-    # phi2 matches Reference CQUAD4's Selective Reduced Integration behavior.
-    # PHI2_ALPHA=10.0 is the globally optimal coefficient across all test cases.
     _alpha = PHI2_ALPHA[]
     # (phi2_shear is assigned ONCE, below, after the center Jacobian is
     # available: it is captured by the selective-shear closure further down,
@@ -3046,13 +3042,6 @@ function _stiffness_quad4_core!(
         lowercase(strip(fem_env_str("JFEM_Q4_MACNEAL_TWIST_MODE", "center"))) in
         ("center", "reduced", "1pt")
     # Full MacNeal 1978 CQUAD4 kernel: replaces MITC4+phi2 shear block with
-    # MacNeal's [D]ᵀ·([Z_s]+[Z_b])⁻¹·[D] formulation + twist correction.
-    # Reference's CQUAD4 lineage uses this operator for the released QUAD4.
-    # This implementation is a flat/projected CQUAD4 kernel, so the default
-    # uses the same interpolation for every material, including finite-warp
-    # facets. The warp congruence below supplies their geometric coupling;
-    # a material-dependent planar flag must not select another elastic law.
-    # Explicit research modes retain their older dispatch semantics.
     q4_kernel_mode = lowercase(strip(kernel_mode === nothing ? fem_env_str("JFEM_Q4_KERNEL", "macneal") : string(kernel_mode)))
     macneal_default_kernel = q4_kernel_mode in (
         "macneal", "mitc4_3d_aspect", "mitc4-3d-aspect", "mitc3d_aspect", "mitc3d-aspect",
@@ -3108,27 +3097,6 @@ function _stiffness_quad4_core!(
         # historical center/extrapolated policy unless the user overrides it.
         macneal_twist = !section_kinematic
     end
-    # Patch-test correction for the BENDING incompatible modes on a NON-PARALLELOGRAM cell.
-    #
-    # The incompatible bending modes phi = 1-r^2, 1-s^2 only preserve the constant-curvature
-    # (patch) states if their gradient operator integrates to zero over the element:
-    #     int Bi_bend |J| dr ds == 0.
-    # Built from the GAUSS-POINT inverse Jacobian, as below, that integral is zero only when |J|
-    # and J^-1 are constant — i.e. only on a parallelogram. Taylor, Beresford & Wilson (1976)
-    # restore it by evaluating the operator at the element CENTRE and rescaling by the Jacobian
-    # ratio, so the integrand becomes detJc * Jc^-1 * dphi/dr, whose integral vanishes because
-    # int -2r dr ds = 0 identically:
-    #     "center" -> Jc^-1                      (centre operator only)
-    #     "qm6"    -> Jc^-1 * (detJc / detJ)     (full patch-test correction)
-    # On a parallelogram J == Jc and detJ == detJc, so BOTH modes are bit-identical to "gp" —
-    # which is why every parallelogram axis (control, aspect, skew and their crosses) cannot see
-    # this, and why taper is the one planar axis left open.
-    # PROMOTED 2026-08-02, default "qm6". Measured absolutely against the reference, not fitted:
-    # imposing the exact constant-curvature state w = y^2/2 on a tapered cell, the reference
-    # reproduces it EXACTLY (U/U_exact - 1 = 2e-8, i.e. punch precision) at every taper, while
-    # "gp" leaves JFEM 1.4-35 % too SOFT and "center" only halves that. "qm6" makes it exact to
-    # MACHINE precision (4e-16) at taper 0.70 / 0.50 / 0.25 / 0.15 / 0.10. Bit-identical on every
-    # parallelogram cell, so all eleven closed axes are untouched.
     bending_incomp_jac_mode = let raw = lowercase(strip(fem_env_str("JFEM_Q4_BENDING_INCOMP_JAC")))
         raw == "center" ? :center : raw == "gp" ? :gp : :qm6
     end
@@ -3166,14 +3134,6 @@ function _stiffness_quad4_core!(
     # the GP loop's inferred types. Single-assignment form — branch conditions
     # and every numeric expression are unchanged.
     phi2_shear = if !shear_center_only && !no_phi2 && _alpha > 0.0
-        # phi2 transverse-shear characteristic length. Default = 4*detJc (≈ element
-        # area), but on a SKEWED cell the area shrinks by sin(skew) while the spans
-        # (edge lengths) do not, so phi2=α h²/L² grows and the shear over-stiffens
-        # (verified vs Reference KGG: distorted PCOMP cells 2-10× too stiff in
-        # out-of-plane translation / soft bending rotation). JFEM_Q4_PHI2_LCHAR_SKEWCORR
-        # replaces the area by the UNSHEARED area |r1||r2| (product of the two
-        # center-Jacobian edge-vector lengths) — identical to 4*detJc on rectangles
-        # (preserves all aspect calibration), larger on skewed cells (softer shear).
         L_char_sq = if fem_env_bool("JFEM_Q4_PHI2_LCHAR_SKEWCORR", false)
             r1r2 = sqrt((J11c*J11c + J12c*J12c) * (J21c*J21c + J22c*J22c))
             max(4.0 * r1r2, 1e-30)
@@ -3197,9 +3157,6 @@ function _stiffness_quad4_core!(
     # code reads phi2_xi/phi2_eta and applies them to ξ/η rows of Bs.
     phi2_xi = phi2_shear
     phi2_eta = phi2_shear
-    # For membrane-only elements (Cb≈0, bend_ratio=0) assembled with shear_center_only=true:
-    # skip all shear so DOF3/4/5 are truly zero → AUTOSPC in eigenvalue solve constrains them,
-    # matching Reference's behavior where AUTOSPC eliminates membrane-only plate out-of-plane DOFs.
     pt = 1.0/sqrt(3.0)
     gauss_pts = (SVector(-pt,-pt), SVector(pt,-pt), SVector(pt,pt), SVector(-pt,pt))
 
@@ -3207,21 +3164,6 @@ function _stiffness_quad4_core!(
     G_drill = Cm[3,3] / h
     if G_drill < 1e-6; G_drill = E_ref / (2*3.0); end
     alpha_drill = drill_scale * (k6rot / 1e5) * G_drill * h
-    # JFEM_Q4_DRILL_LUMPED_REFERENCE (default OFF): reference-measured drilling.
-    # Single-element K extraction (k_extract_boxes_laminates_20260704, four
-    # laminates, aspects 1..3) shows the reference CQUAD4 drilling block is a
-    # PURE LUMPED nodal spring, k = K6ROT * 1e-6 * A66 * Area on each
-    # theta-z, with NO inter-node coupling (exact to 5 digits: the laminate
-    # ratios 1.0000 / 5.1463 / 9.2927 / 4.3925 equal A66/G12 per layup) and
-    # only a small residual theta-z/translation coupling (half of the
-    # consistent form).  When enabled, the consistent Bd'Bd accumulation is
-    # skipped and the lumped springs are added after the GP loop.
-    # ★ 2026-07-31 PROMOTED TO DEFAULT. The reference's drilling operator, verified
-    # zero-parameter to 3.3e-8 by isolating each code's operator as K(K6ROT=k) - K(K6ROT=0),
-    # and confirmed in ABSOLUTE terms on the single-element scoreboard (drilling ratio vs
-    # reference KGG exactly 1.0000, where the default form gives 10/9). 42-deck corpus screen
-    # NEUTRAL: spec mean 0.95 -> 0.94, MAX 2.81 unchanged, |lambda1| max 14.38 -> 14.37,
-    # 5 better / 3 worse / 33 unchanged, missing 0.
     drill_lumped_reference = fem_env_bool("JFEM_Q4_DRILL_LUMPED_REFERENCE", true)
     if drill_lumped_reference
         alpha_drill = 0.0
@@ -3260,14 +3202,6 @@ function _stiffness_quad4_core!(
             bending_connection_gp = quad4_gp_bending_connection_from_coords3d(coords_3d, r, s)
         end
 
-        # Marguerre direct-slope-to-uz coupling (2026-05-12). For a non-planar
-        # element, the linear-warp slope z₀,α at the GP couples the membrane
-        # strain to the transverse displacement uz_k via
-        #   ε_xx ⊃ z₀,x · ∂w/∂x = z₀,x · Σ_k dN_k/dx · uz_k
-        # The bilinear-Q4 curvature term (curvature_gp) only captures the
-        # twist component (∂²z/∂ξ∂η); the linear-slope term fills in the
-        # cylindrical-warp coupling that Reference's CQUAD4 generates and the
-        # standard MacNeal kernel misses (see SOL105 parity TODO, 2026-05-12).
         marguerre_z_x_gp = 0.0
         marguerre_z_y_gp = 0.0
         if marguerre_warp_to_uz && coords_3d !== nothing
@@ -3578,15 +3512,6 @@ function _stiffness_quad4_core!(
         ts_mul_At_add!(ws.K_bb_bend_shape,ws.Bi_bend,ws.tmp3x4,abs_detJ)
         # K_ab_bend += abs_detJ * Bb' * Cb * Bi_bend
         ts_mul!(ws.tmp3x4, Cb_use, ws.Bi_bend)
-        # JFEM_Q4_BENDING_INCOMP_DECOUPLE_D16 (default OFF): zero the
-        # bend-twist coupling (D16/D26) channel in the bending incompatible
-        # mode products. Reference-solver single-element extraction
-        # (k_extract_boxes_laminates_20260704) shows the enrichment
-        # condensation removes D16-coupled twist stiffness that the reference
-        # CQUAD4 retains: twist-family Rayleigh ratios vs the reference are
-        # 1.00 for D16=0 cross-ply laminates but fall to 0.71/0.60/0.31 as
-        # |D16|/D66 grows (0.20/0.25/0.47). Zeroing D16/D26 here affects only
-        # the enrichment condensation, not the compatible bending energy.
         if bending_incomp_decouple_d16
             @inbounds for j in 1:4
                 ws.tmp3x4[1, j] -= Cb_use[1, 3] * ws.Bi_bend[3, j]
@@ -3746,29 +3671,6 @@ function _stiffness_quad4_core!(
         )
     end
 
-    # Reference-matched lumped drilling (see the flag hoist above the GP loop).
-    #
-    #     K_drill = sum over the 4 CORNER NODES of  alpha_L * (theta_z,i - omega_i)^2
-    #     alpha_L = K6ROT * 1e-6 * A66 * Area      (per element per NODE)
-    #     omega_i = 0.5*(dv/dx - du/dy) evaluated AT node i
-    #
-    # i.e. exactly the Hughes-Brezzi row `Bd` this kernel already builds, but sampled at
-    # the four CORNERS instead of the four Gauss points (at a corner N_k is the indicator
-    # delta_ki, so the same assembly yields theta_z,i - omega_i) and weighted by alpha_L
-    # instead of abs_detJ*alpha_drill.
-    #
-    # Verified against the reference with ZERO free parameters on a flat 2-element patch,
-    # by isolating each code's operator as K(K6ROT=k) - K(K6ROT=0):
-    # ||pred-actual||/||actual|| = 3.3e-8 at K6ROT=1 and 5.2e-9 at K6ROT=10 (the OP4 print
-    # floor), rot-rot 4.7e-9, trans-rot 4.8e-9.  See
-    # PROJECT_STATE/TOOLS_MATPRN/drillpred.jl and SESSIONS/2026-07-30_...md SS4d.
-    #
-    # NOTE this CORRECTS the earlier version of this branch, which added only the theta-z
-    # diagonal. The reference's operator also carries the membrane-drilling coupling
-    # -alpha_L*d(omega_i)/dq (measured 2.17895 = alpha_L/(2L) on the patch, 10 of 24
-    # entries nonzero where the consistent form has 24 of 24) and the second-order
-    # membrane-membrane term. Dropping them left the operator incomplete.
-    # For a PLANAR quad detJ is linear in (xi,eta), so 4*abs_detJc is the exact area.
     if drill_lumped_reference
         A_drill = 4.0 * abs_detJc
         alpha_L = drill_scale * (k6rot * 1e-6) * Cm[3, 3] * A_drill
@@ -3990,11 +3892,6 @@ function _stiffness_quad4_core!(
 
     end # Legacy internal modes are outside the projected coupled energy.
     # MacNeal 1978 warp correction (opt-in, partial). Activated only when:
-    #   - JFEM_MACNEAL_WARP_ALPHA env var is set to a non-zero float
-    #   - coords_3d is supplied (caller knows the 3D corner positions)
-    # Reverse-engineered from `Reference/probes/jfem_warp_lc_sweep.jl`: closes
-    # ~70% of K[θ_x, T_x] warp gap on the iso warped probe at α=-1/3.
-    # Default 0.0 = no correction = original JFEM behavior.
     if coords_3d !== nothing
         warp_alpha_raw = strip(fem_env_str("JFEM_MACNEAL_WARP_ALPHA"))
         warp_alpha = isempty(warp_alpha_raw) ? 0.0 :
@@ -4009,54 +3906,6 @@ function _stiffness_quad4_core!(
         end
     end
 
-    # -------------------------------------------------------------------------
-    # Warp rotation-drilling coupling — JFEM_Q4_WARP_ROTDRILL (default 0 = OFF).
-    #
-    # MEASURED TARGET (2026-07-31, warpstruct.jl). Decomposing dK = K_ref - K_JFEM on a warped
-    # CQUAD4 by component pair and fitting each class against the warp amplitude gives, at
-    # warp/L = 0.0242:
-    #     Rx-Rz, Ry-Rz   4.43e3   order 0.99  <- DOMINANT
-    #     Tx-Tz, Ty-Tz   1.84e3   order 0.99
-    #     Tx-Ry, Ty-Rx     44.2   order 0.99  <- what the rigid-offset correction above targets
-    #     Rz-Rz, Tz-Tz    ~100    order ~2.0
-    # So the dominant missing warp physics is a bending<->drilling coupling FIRST ORDER in warp.
-    # This refutes the docstring premise of apply_macneal_warp_correction! ("the second-order
-    # localised K[Tz,Tx]"): that coupling is first order AND 2.4x smaller than Rx-Rz/Ry-Rz.
-    #
-    # DERIVATION. On a warped quad the true surface normal varies across the element. At node i
-    # the local normal deviates from the mean-plane normal by the surface slope there, so a
-    # bending rotation at that node carries a component along the LOCAL normal — i.e. it leaks
-    # into drilling — at first order in the slope. That is a nodal rotational transform
-    #     T_i = I + skew(dn_i),     dn_i = (-dz/dx, -dz/dy, 0) at node i,
-    # applied as Ke <- T' Ke T on each node's rotational 3x3. Structurally the same object as
-    # the SNORM director transform S = I + skew((n x v3)/(n.v3)), but sourced from ELEMENT WARP
-    # rather than nodal director smoothing, and it generates exactly Rx-Rz / Ry-Rz at first
-    # order — the dominant measured class.
-    #
-    # z_i is the signed height of node i above the mean plane, and dz/dx, dz/dy are the bilinear
-    # slopes of that height field, both in the element local frame.
-    #
-    # ⚠ This deliberately does NOT enable the curved-shell GP-local frame path. That path is
-    # reached via `curved_frame_supported`, which needs coords_3d AND several other conditions,
-    # and it VIOLATES RIGID-BODY TRANSLATION on warped cells (2e-17 -> 3.7e-2) while improving
-    # the error norm. The two are separable and must stay separate.
-    #
-    # ⛔ REFUTED BY MEASUREMENT 2026-07-31 — LEAVE AT 0 (OFF). Kept as the record.
-    # Whole-matrix error vs reference (warp 0.0242): 1.73e-2 OFF -> 1.91e-2 (c=0.5) -> 2.37e-2
-    # (c=1) -> 3.67e-2 (c=2). Worse at every amplitude, and inert on the flat control.
-    #
-    # HOW it fails is the useful part: c = +1 and c = -1 give IDENTICAL errors, and the growth
-    # is quadratic in c. A first-order term that changed the residual would be linear in c and
-    # asymmetric in its sign. Quadratic-and-sign-symmetric means the term this transform adds is
-    # ORTHOGONAL to the actual residual, so it can only add in quadrature and increase the error.
-    # The missing warp physics lies in a different subspace than any nodal rotational transform
-    # of this form — which also retrospectively explains the sign-symmetric failure of
-    # apply_macneal_warp_correction!'s alpha sweep (same class of object, same orthogonality).
-    # It additionally violates rigid-body translation at large warp (RB 1.9e-2 at warp 0.1),
-    # because a per-node rotational transform is not a rigid-body-preserving congruence here.
-    #
-    # ⇒ Do not retry nodal rotational transforms for warp. The dominant Rx-Rz/Ry-Rz term must
-    # come from inside the strain-displacement operator, not from a post-hoc DOF transform.
     let wrd = fem_env_float("JFEM_Q4_WARP_ROTDRILL", 0.0)
         if wrd != 0.0 && coords_3d !== nothing
             # PERF de-box (2026-08-05): fresh names — these were re-assignments
@@ -4097,12 +3946,6 @@ function _stiffness_quad4_core!(
         end
     end
 
-    # Skew-metric anisotropic hourglass restabilization of the membrane.
-    # Requires the membrane to be pure full-bilinear here (caller passes
-    # membrane_incomp=false so no Wilson membrane condensation ran); this adds the
-    # rank-2 hourglass correction that matches Reference's split hourglass stiffness
-    # on skewed composite CQUAD4.  Uses the 2D in-plane coords (columns 1,2 of the
-    # local coords passed in).
     if membrane_hourglass_skew
         ws.Ke .+= quad4_membrane_hourglass_skew_correction(coords, Cm)
     end
@@ -4507,44 +4350,8 @@ function add_quad4_macneal_shear_rbf!(
         ("edge", "midpoint", "midside")
     pt = shear_sample_edge ? 1.0 : 1.0 / sqrt(3.0)
     shear_pts = ((0.0, -pt, 1), (0.0,  pt, 1), (-pt, 0.0, 2), ( pt, 0.0, 2))
-    # Tying ROWS at the edge midsides, flexibility geometry left where it is.
-    #
-    # Recovered, not guessed: with Kb shared (it cancels), KP_ref = K_ref,plate - Kb is a rank-4
-    # PSD matrix whose column space IS the row space of the reference's tying operator. Measured
-    # on tapered cells it shares three of four directions with JFEM's to <= 1.9 deg and differs in
-    # exactly one -- the UNIFORM y channel (0,0,1,1) -- by 3.8 deg at taper 0.80, 13.4 deg at
-    # 0.25, 22.8 deg at aspect 2. Printing that row nodally, the w and theta_x coefficients agree
-    # EXACTLY and the theta_y (fan) coefficients differ by EXACTLY 3.0000 on every node of every
-    # cell.
-    #
-    # That factor is pt^2. In the covariant tying row gamma_eta = w,eta + x,s theta_y - y,s
-    # theta_x, summing the two eta-family samples gives a w coefficient of -1/L and a theta_x
-    # coefficient of -1/2, both INDEPENDENT of the tying abscissa, while the theta_y term picks up
-    # N_k(r) * x,s(r) whose surviving part is quadratic in r -- so it carries pt^2, which is 1/3 at
-    # the Gauss abscissa and 1 at the edge. On a parallelogram x,s is constant and the row is
-    # pt-independent, which is exactly why every parallelogram axis is blind to this.
-    #
-    # These are the standard MITC4 tying points (edge midsides). Moving the whole sampling there
-    # via JFEM_Q4_MACNEAL_SHEAR_SAMPLE=edge also drags J_pts and the residual-flexibility geometry
-    # and triples the twist channel on a SQUARE, so it is the tying ROWS alone that belong at the
-    # edge.
-# ⚠ DEFAULT OFF, and NOT because it is wrong -- it is verified right, but it is HALF of a coupled
-    # pair. Switching it on drives the recovered row-space mismatch from 13.43 deg to 1.11 deg at
-    # taper 0.25 and 3.80 -> 0.014 deg at 0.80, leaves every parallelogram cell BIT-EXACT, and
-    # takes the kappa_xx patch channel from 0.311 to 0.700 against the reference's 0.659 (it was
-    # 45 % of the reference, it is now 106 %). But `Z` was calibrated against the OLD `D`: with the
-    # row space corrected, `reach` -- the share of the taper residual that `Z` can even express --
-    # jumps from 0.023 to 0.998 at taper 0.80 and 0.503 to 0.905 at 0.25, and the recovered
-    # Z_ref/Z_jfem is then 0.78-1.47 in the x-family, i.e. `Zb` must be re-derived to consume this.
-    # Until it is, the two errors partly cancel and turning this on alone costs +66 % on the taper
-    # axis. Ship the pair together; do not enable this alone to chase the norm.
     shear_row_edge = fem_env_bool("JFEM_Q4_MACNEAL_SHEAR_ROW_EDGE", true)
     pt_row = shear_row_edge ? 1.0 : pt
-    # FULL edge tying rows (all three DOF families, not just the cross component) together with
-    # the matching congruence on Z -- see the Z_total assembly. On a parallelogram the pair is
-    # EXACTLY equivalent to the shipped Gauss form (verified: |D_edge - T*D_gauss| = 2e-16), and
-    # on a tapered cell D_edge reproduces the reference's own tying row space with reach
-    # 1.000000 where the Gauss rows give 0.9974.
     row_full = shear_row_edge && fem_env_bool("JFEM_Q4_MACNEAL_SHEAR_ROW_FULL", true)
     taper_diff_fit = row_full && fem_env_bool("JFEM_Q4_TAPER_DIFF", true)
     # Revised assumed-linear shear interaction.  "interaction"
@@ -4878,62 +4685,6 @@ function add_quad4_macneal_shear_rbf!(
             Dx2 = Dx*Dx; Dy2 = Dy*Dy
         end
     end
-    # -------------------------------------------------------------------------
-    # JFEM_Q4_MACNEAL_RBF_DELTA_MIDSIDE (default OFF).
-    #
-    # `Dx`/`Dy` above take only the x- and y-COMPONENTS of the mid-side vectors in the element
-    # local frame. Under skew that discards the cross-component, and the loss is not benign:
-    # for the skew-45 parallelogram (0,0),(100,0),(200,100),(100,100) the component form gives
-    # 85.065 / 137.638 while the mid-side vectors are actually 100 and 141.42 long.
-    #
-    # Why LARGER Δ is the required direction: the residual E = K_ref − K_JFEM is anti-parallel
-    # to JFEM's own bending block (cos −0.998, ν-independent), i.e. JFEM is a pure scalar too
-    # STIFF — 1.0305/1.1372/1.3259 at 15/30/45°. Since Zb ∝ Δ²/(12A) and stiffness ∝ inv(Zb),
-    # softening requires Δ to grow. That is also why the area-normalisation variant above FAILED:
-    # it scales Δ by sqrt(A/(ΔxΔy)) = 0.924 here, i.e. SHRINKS them and stiffens further.
-    #
-    # This uses the frame-independent mid-side vector LENGTHS — MacNeal's Δ denotes the
-    # element's side lengths, and a length is not a frame component.
-    #
-    # ⚠ PARTIAL — RIGHT FOR PURE SKEW, WRONG IN COMBINATION. NOT PROMOTABLE. Default OFF.
-    # Measured whole-matrix error vs reference:
-    #   pure skew 15/30/45°   3.31e-2/1.41e-1/3.20e-1 -> 1.73e-2/6.85e-2/1.15e-1  (-48…-64 %)
-    #   flat, aspect, taper, warp, thickness          -> BIT-INERT, as intended
-    #   aspect5 × skew45      7.29e-2 -> 3.81e-1   (5× WORSE)
-    #   skew×taper×warp       3.13e-1 -> 3.49e-1   (worse)
-    #   CTRIA3 aspect1/apex4  1.84e-1/8.98e-1 -> 2.12e-1/9.33e-1  (worse)
-    # All 35 single-axis cells still pass the rigid-body gate (~1e-17), so it is a valid
-    # stiffness — just not the right law.
-    #
-    # ⇒ The correct Δ must REDUCE to the mid-side length on a parallelogram but differ once
-    # skew combines with aspect. That is a real constraint on the law and narrows it a lot.
-    # ⇒ Also note this did NOT improve CTRIA3, whose sub-quads are skewed AND aspect-distorted
-    # — consistent with the combined-distortion failure above, so the "CTRIA3 inherits the quad
-    # skew defect" diagnosis is neither confirmed nor refuted by this test.
-    # ⇒ METHOD NOTE: the single-axis cells alone would have promoted this. The combined
-    # distortion cells (gen_more.jl) are what caught it. Never promote an element change on
-    # single-axis evidence.
-    #
-    # MODES (JFEM_Q4_MACNEAL_RBF_DELTA_MIDSIDE):
-    #   "true"/"len"  — raw mid-side vector LENGTHS  (|g1|, |g2|)
-    #   "perp"        — base and PERPENDICULAR HEIGHT (|g1|, |g2|·sinθ)
-    #
-    # "perp" was tried because "len" regressed 5× on aspect5×skew45: there the η mid-side vector
-    # is 141.42 long while the element's actual height across it is only 100.
-    # ⛔ "perp" REFUTED: skew45 whole-matrix 3.203e-1 (off) -> 6.030e-1, far worse than either
-    # other mode. It SHRINKS Δy (100 vs 141.42) and so stiffens further — the opposite of the
-    # required direction, which the cos = -0.998 anti-parallel residual already said must be
-    # softening. Δx·Δy = A is therefore NOT the right constraint (consistent with the separate
-    # area-normalisation refutation above).
-    #
-    # SUMMARY of the Δ search: off 3.203e-1 | len 1.154e-1 | perp 6.030e-1 at skew45.
-    # "len" is the best of the three on pure skew and the only one that improves anything, but
-    # it breaks combined aspect×skew where JFEM's existing Δ is already good (7.29e-2). So the
-    # correct Δ is close to the current one at high aspect and must grow toward the mid-side
-    # length as aspect -> 1. Six candidates have now been measured (twist correction, frame
-    # mode, flex_mode=full, Δ area-norm, Δ len, Δ perp); the space of simple Δ redefinitions is
-    # explored and none is the law. Further progress needs MacNeal's published skew treatment
-    # rather than more geometry guesses from this side.
     let dmode = lowercase(strip(fem_env_str("JFEM_Q4_MACNEAL_RBF_DELTA_MIDSIDE", "false")))
         if dmode in ("1", "true", "yes", "on", "len", "perp")
             g1x = 0.5*(coords[2,1]+coords[3,1]) - 0.5*(coords[1,1]+coords[4,1])
@@ -5029,84 +4780,12 @@ function add_quad4_macneal_shear_rbf!(
     # i.e. it's not a clean win. Leaving the implementation in place behind
     # an env switch so further exploration can compare against the legacy form.
     per_gp_delta = lowercase(strip(fem_env_str("JFEM_Q4_MACNEAL_RBF_PER_GP_DELTA", "false"))) in ("1","true","yes","on")
-    # JFEM_Q4_MACNEAL_ZB_DIRECTIONAL (default false; "proj"/"true" or "cov"):
-    # closed-form per-direction differential residual-bending flexibility
-    # d_i = C∞·ρ_i²/(ρ_i²+β), ρ_i = l_j/l_i — the MacNeal eq (27) FORM with one
-    # effective saturation parameter. Replaces, atomically, the entire fitted
-    # stack {zb_scale 1.28 × RS/RF aspect table × a/b ε-blend × skew tables}:
-    # partial swaps recreate the documented 8%→37% cancellation trap. "cov"
-    # additionally uses center covariant tangent lengths (targets the skew
-    # tables); "proj" uses the projected side lengths.
-    # DEFAULT ON since 2026-07-29: rung-(ii) single-element scoring vs reference KGG
-    # (38 cases x 4 configs, tierb2/scores.csv) shows the closed-form law is UNIFORMLY
-    # more accurate than the fitted stack it replaces — aspect family mean -0.156 pt,
-    # taper -0.068, patch -0.144, and it WINS at aspect 20/30 where the 21-knot table
-    # was flat-extrapolated from unmeasured data. Variants rejected there: "cov"
-    # (covariant lengths, +9.5 pt at skew) and flex_mode=full (+36 pt).
     Zb = fill!(mw.Zb, zero(T))
     length_mode = lowercase(strip(fem_env_str("JFEM_Q4_MACNEAL_RBF_LENGTH_MODE", "paper")))
     swap_xy = length_mode in ("swap", "swapped", "cross")
     Lx2_rbf = swap_xy ? Dy2 : Dx2
     Ly2_rbf = swap_xy ? Dx2 : Dy2
-    # ---------------------------------------------------------------------
-    # Per-direction RBF decomposition (added 2026-05-22).
-    # The 2×2 sub-block Zb_xx (and Zb_yy) on the γ_x (γ_y) samples has two
-    # physical eigendirections:
-    #   * UNIFORM γ direction (eigenvalue diag + off = 2·zb_u·c) — excited by
-    #     "uniform-rotation" modes where γ is constant across the element.
-    #     diff_kg_1elem_curved_bending_modes.jl shows these K_bb modes are
-    #     1.50× Reference at zb_scale=0.667; setting zb_u=1.0 closes that gap
-    #     exactly for the single-element diagnostic.
-    #   * DIFFERENTIAL γ direction (eigenvalue diag − off = 2·zb_d·anisotropy·c)
-    #     — excited by physical bending modes. Already matches Reference.
-    # validation-corpus test 2026-05-22 with zb_u=1.0 default: tail-box model 511002
-    # mode-1 lambda did NOT change (+9.09% vs +9.10% baseline) and mean got
-    # slightly worse (2.42 → 2.51%). So the K/Kg cascade absorbs the
-    # uniform-γ K_bb shift for real curved-shell buckling modes.
-    # 2026-07-27: zb_u now defaults to MacNeal's PAPER value 1.0 rather than
-    # tracking zb_scale (1.28). The 2026-05-22 "no change on tail-box model" note
-    # above was taken with the elements routed off the MacNeal kernel by the
-    # kappa_L gate. Re-measured against Reference KGG on an aspect rig extended
-    # past the old aspect-5 ceiling (aspect 4/8/12/20/30 x skew 0/16/30, at the
-    # real skin thickness ratio h/Lmax = 0.0136), the out-of-plane block was
-    # 21 % (a4) to 49 % (a30) too stiff; with zb_u = 1.0 plus the directional
-    # aspect law below it lands at 0.8-5.6 %, out-of-plane ratio 0.957-0.993
-    # across the regime, and the FULL 24x24 error also improves (8.5 -> 6.3 %).
-    # NB judge this on the whole matrix: setting JFEM_Q4_MACNEAL_RBF_ZB_SCALE
-    # itself to 1.0 flatters the same eigenvalue while taking the full-matrix
-    # error from 8 % to 37 %.
     zb_u = 1.0
-    # MacNeal eq (26) residual bending flexibility with averaged Δx, Δy,
-    # decomposed into a UNIFORM-γ direction (zb_u, the paper value 1.0) and a
-    # DIFFERENTIAL-γ direction given in closed form by the eq-(27) law
-    #
-    #     d_i = C∞ · ρ_i² / (ρ_i² + β),      ρ_i = l_j / l_i
-    #
-    # with a single effective saturation parameter β (ε_eff = 1/(1+β)) and the
-    # rigid/non-rigid transverse-shear arms differing only by the prefactor C∞.
-    # Validated 2026-07-29 against reference KGG on 38 single-element/patch
-    # cases (aspect 4-30 × skew 0-30, taper 0.2-0.8, two laminate families):
-    # uniformly more accurate than the fitted table stack this replaced, and
-    # decisively better at aspect 20/30 where that table was extrapolated.
-    # ★ 2026-07-31: BOTH constants are MacNeal's published C_inf = 1.0. The previous values
-    # (2.045 non-rigid, 1.06510 rigid) were two independently FITTED numbers standing in for
-    # one paper value, and the fit was never checked against an absolute element comparison —
-    # every prior element verification compared DIFFERENCES, in which a common systematic
-    # cancels exactly.
-    #
-    # Recovered as exactly 1.00000 by bisection against reference KGG (OP4, ~11 digits) on 54
-    # single-CQUAD4 cells: isotropic PSHELL over 13 thicknesses (h/L 0.001-0.305), and
-    # cross-ply / quasi-isotropic / UNSYMMETRIC laminates over h/L 0.002-0.1 and aspect 1-10,
-    # on BOTH branches (blank-TS MAT8 selects the rigid one). Element-level effect at 2.045:
-    # a PERFECT SQUARE was 47 % wrong in Frobenius norm, entirely in transverse shear.
-    # With 1.0: control 8.6e-4, aspect 1-30 8.8e-4, thickness 0.001-0.305 9.0e-3, and K33
-    # exact to 0.00 % at every thickness.
-    #
-    # 42-deck corpus screen of the RIGID constant (the one the corpus actually uses; the
-    # non-rigid change is a bit-exact no-op there): spec mean 0.98 -> 0.88, median 0.83 ->
-    # 0.74, MAX 2.81 -> 2.58, |lambda1| mean 1.91 -> 1.78, decks <1% 24 -> 28, below 62 -> 53,
-    # missing 0 -> 0. 26 better / 14 worse / 2 unchanged.
-    # Rigs: PROJECT_STATE/TOOLS_MATPRN/{gen_doe,gen_pcomp,doecmp,pccinf,rigcinf}.jl
     zb_dir_cinf = rigid_shear ?
         fem_env_float("JFEM_Q4_MACNEAL_ZB_DIR_CINF_RIGID", 1.0) :
         fem_env_float("JFEM_Q4_MACNEAL_ZB_DIR_CINF", 1.0)
@@ -5115,53 +4794,7 @@ function add_quad4_macneal_shear_rbf!(
     zb_rho2y = Lx2_rbf / max(Ly2_rbf, 1e-30)
     zb_d_x = zb_dir_cinf * zb_rho2x / (zb_rho2x + zb_dir_beta)
     zb_d_y = zb_dir_cinf * zb_rho2y / (zb_rho2y + zb_dir_beta)
-    # ------------------------------------------------------------------
-    # SKEW correction to the eq-(27) DIFFERENTIAL coefficient (2026-07-31).
-    #
     # MacNeal 1978 carries a footnote on p.180: "After the paper was submitted for
-    # publication, it was discovered that large errors occur when the skew angle of the
-    # element exceeds twenty degrees.  This error was traced to coupling between
-    # transverse shear strains, and has subsequently been corrected."  The published
-    # eq (26)/(27) -- which is what the rest of this block implements -- has no skew
-    # dependence at all, and JFEM inherited that gap: the rotational block was 3.5e-2 /
-    # 1.5e-1 / 3.7e-1 wrong at 15 / 30 / 45 degrees, turning on between 15 and 30 exactly
-    # as the footnote says.
-    #
-    # MEASURED, not fitted.  K_plate = D'*inv(Z)*D inverts in closed form
-    # (inv(Z) = M^-1 (D K D') M^-1, M = D D'), so the reference's own Z is recoverable
-    # from its punched KGG -- see PROJECT_STATE/TOOLS_MATPRN/zrec.jl.  Doing that on
-    # 40+ single-element cells says:
-    #   * the UNIFORM part u is already EXACT (ref/jfem = 1.000000 at every skew angle),
-    #     confirming the projected-side deltas below are the reference's own;
-    #   * aspect ratios 2/5/10 match to 6 digits, so eq (27) with eps = 1/40 is right;
-    #   * the entire discrepancy is one scalar F multiplying the DIFFERENTIAL coefficient,
-    #     the SAME F in both directions (a and b agree to 0.03-0.3 %).
-    #
-    # With the two mid-side vectors in the element frame, (Dx, Dxy) and (Dyx, Dy),
-    # their determinant IS the area, so with p = (Dxy/Dx)(Dyx/Dy):
-    #
-    #     1 - p = (Dx*Dy - Dxy*Dyx)/(Dx*Dy) = A/(Dx*Dy)   =>   F = 1/(1-p)^2
-    #
-    # F collapses 25 cells spanning aspect 0.2-5 and skew 5-60 deg onto one curve
-    # (aspect 5/skew 20 and aspect 2/skew 10 have p = 0.004897 / 0.004962 and F =
-    # 1.010004 / 1.010136), and tracks F even where it is NON-MONOTONIC in skew -- both
-    # peak at 55 deg and fall at 60.  Agreement 0.003 % at small skew to 0.3 % at 60.
-    #
-    # F is identically 1 on rectangles AND on trapezoids (Dxy = Dyx = 0 for a symmetric
-    # taper), and the taper cells independently measure F = 1.00006-1.004 -- so this term
-    # is skew-specific and leaves the taper defect (which is in u, not a) untouched.
-    #
-    # NB this is NOT the "normalise Dx*Dy to A" idea refuted earlier: that rescaled the
-    # WHOLE Zb (u included, which is already exact) and by the first power, and made skew
-    # 50-62 % worse.  Only the differential part takes the factor, and squared.
-    #
-    # MODE (JFEM_Q4_MACNEAL_ZB_SKEW): "zb" applies F to the residual-bending term only;
-    # "total" applies it to the differential direction of Z = Zs + Zb further down.
-    # The two are identical in the thin limit (where Zb dominates Z) and the "zb" form is
-    # EXACT there -- recovered a-ratio 1.00002 at h/L = 0.001.  They differ as the plate
-    # thickens and Zs takes a share of the energy: with "zb" the recovered a and b then
-    # need DIFFERENT factors (1.85 vs 3.11 at h/L = 0.2, skew 45), which is what a missing
-    # Zs term looks like when it is attributed to Zb.
     zb_skew_mode = distortion_corrections ?
         lowercase(strip(fem_env_str("JFEM_Q4_MACNEAL_ZB_SKEW", "total"))) : "false"  # PROMOTED 2026-08-01
     zb_skew_on = zb_skew_mode in ("1", "true", "yes", "on", "zb", "total")
@@ -5176,33 +4809,6 @@ function add_quad4_macneal_shear_rbf!(
             zb_d_y *= zb_skew_f
         end
     end
-    # ------------------------------------------------------------------
-    # FAN CORRECTION to the eq-(26) UNIFORM projected length (2026-08-02).
-    #
-    # MEASURED, not fitted. With the tying operator corrected (see JFEM_Q4_MACNEAL_SHEAR_ROW_EDGE)
-    # the taper residual becomes Z-expressible, and recovering the reference's own Z in the
-    # uniform/differential basis of eq (26)/(27) leaves exactly ONE term out: the UNIFORM
-    # coefficient of the family CROSSED with the fan direction. Its recovered ratio is reproduced
-    # to 5 digits on every cell by adding the fan sum, over three, IN QUADRATURE to the projected
-    # side:
-    #
-    #     Delta_eff^2 = Delta^2 + ((x1 - x2 + x3 - x4)/3)^2
-    #
-    #   cell        fan/3     predicted    recovered   rel err
-    #   f_tx010    -30.000     1.090000     1.08996    3.7e-05
-    #   f_tx025    -25.000     1.062500     1.06248    1.9e-05
-    #   f_tx080     -6.667     1.004444     1.00444    4.4e-06
-    #   g_a05_t25  -12.500     1.015625     1.01562    4.9e-06
-    #   g_a20_t25  -50.000     1.250000     1.24989    8.8e-05
-    #   f_ty020    -26.667     1.071111     1.07108    2.9e-05   (y-tapered MIRROR)
-    #   f_ty035    -21.667     1.046944     1.04693    1.4e-05   (y-tapered MIRROR)
-    #
-    # spanning x-taper 0.10-0.80, both aspect ratios and the y-tapered mirrors, with the residual
-    # at the recovery's own precision. The x-fan corrects the Y family and the y-fan the X family
-    # -- the same cross pairing the row-space recovery found, and the mirrors confirm it rather
-    # than assume it. Identically zero on any parallelogram (the fan sum vanishes), so every
-    # parallelogram axis is bit-unchanged. DIFFERENTIAL terms keep the plain projected side: their
-    # recovered ratios do NOT follow this factor.
     fan_x = (coords[1,1] - coords[2,1] + coords[3,1] - coords[4,1]) / 3.0
     fan_y = (coords[1,2] - coords[2,2] + coords[3,2] - coords[4,2]) / 3.0
     zb_fan = fem_env_bool("JFEM_Q4_MACNEAL_ZB_FAN", true)
@@ -5251,26 +4857,6 @@ function add_quad4_macneal_shear_rbf!(
         if abs(Dy) > 1e-30
             zby_u /= (1.0 + c169 * (fan_a3 / Dy)^2)
         end
-        # ---- taper OFF-BLOCK: differential-to-differential coupling ----
-        # The uniform correction above makes the recovered u exact but is worth almost
-        # nothing on the matrix norm (9.139e-2 -> 9.137e-2). The taper error actually lives
-        # in the Zb OFF-BLOCK, which the published eq (26) leaves identically zero and which
-        # the reference does NOT: recovering its Z on trapezoids gives
-        #     [1,3] = -[1,4] = -[2,3] = [2,4],  7-18 % of d
-        # (contrast SKEW, where the recovered off-block is exactly zero). Those entries are
-        # 0.14 % of the diagonal but 7-18 % of the DIFFERENTIAL part, which carries the small
-        # eigenvalues of Z and therefore controls K. In mode form the coupling is purely
-        # differential-to-differential: u'Bu = 0 exactly.
-        #
-        # EVEN in the fan, established by punching INVERTED trapezoids (a3 > 0), which the
-        # original sweep lacked entirely -- with every cell at a3 < 0 a term odd in a3 is
-        # indistinguishable from one even in it. The off-block stays NEGATIVE for both signs
-        # (tau = 0.5 -> -1.149e-8, tau = 1.5 -> -4.412e-9, tau = 2.0 -> -1.240e-8), and cells
-        # with equal (a3/Dx)^2 give equal magnitude regardless of sign.
-        # ⛔ This REFUTES the existing default-off JFEM_Q4_MACNEAL_FAN_COUPLING, whose
-        # z_fan = c1*g_fan/Cb[3,3] is LINEAR in the fan (and fits 14x worse).
-        # ⚠ kappa is MEASURED (0.0295-0.0339 over 9 cells), not derived; and only the a3
-        # (x-taper) half is measured -- the b3 term is the symmetry image, untested.
         kap = fem_env_float("JFEM_Q4_MACNEAL_ZB_TAPER_K", 1.0 / 30.0)
         fx = abs(Dx) > 1e-30 ? (fan_a3 / Dx)^2 : 0.0
         fy = abs(Dy) > 1e-30 ? (fan_b3 / Dy)^2 : 0.0
@@ -6305,26 +5891,7 @@ end
 """
     apply_macneal_warp_correction!(Ke, coords_3d, frame_axes, centroid; alpha=-1/3)
 
-Apply a partial reverse-engineering of MacNeal 1978's warp correction to an
-element K matrix that was computed on the projected (flat-best-fit) quad.
-
-Per `Reference/probes/jfem_warp_lc_sweep.jl`, Convention G (this function):
-adding rigid-offset translation↔rotation coupling scaled by α at each corner's
-warp height z_i (signed distance from the mean plane, in element-local frame)
-matches Reference KGG[θ_x, T_x] within 4–12% on a single warped iso CQUAD4 test.
-
-It does NOT capture the second-order localised K[T_z, T_x] coupling at the
-warped corner that MacNeal mentions ("additional normal forces, not additional
-moments") — that requires further derivation. This is therefore a **partial**
-correction; gated behind `JFEM_MACNEAL_WARP_ALPHA` (default 0 = off).
-
-The transformation is applied in element-LOCAL frame:
-  T_off[u_x_real, θ_y_real] = +α·z_i      ← node-i diag block
-  T_off[u_y_real, θ_x_real] = −α·z_i      ← node-i diag block
-  K_warp = T_off^T · K_flat · T_off
-
-`frame_axes = (v1, v2, v3)` defines the element-local frame; `centroid` is the
-3D centroid (used to compute z_i = (P_i − centroid) · v3).
+Applies a corner-height offset transformation to the stiffness of a quadrilateral projected onto its mean plane. The translation–rotation coupling scales with the signed local height and alpha. The optional correction omits higher-order terms.
 """
 function apply_macneal_warp_correction!(Ke::AbstractMatrix{Float64},
                                          coords_3d::AbstractMatrix{Float64},
@@ -8337,40 +7904,6 @@ end
     return Kg
 end
 
-# KERNEL: geometric_stiffness_quad4_reference_kdjj_iso
-# Exact replica of Reference (v70.5) CQUAD4 differential stiffness (KDJJ)
-# for FLAT ISOTROPIC PSHELL elements, identified entry-exactly from
-# element-level MATPRN KDJJ extractions (uniform sigma_xx/yy/xy single-element
-# states plus skewed cantilevers, 2026-07-12):
-#   * Element frame: x-axis along the bisector of the two diagonals
-#     (G1->G3 and G4->G2) -- the CQUAD4 element-coordinate convention.
-#   * Stress field: per-GP eps'_x, eps'_y from the bilinear gradients in the
-#     element frame; the membrane shear gamma' is sampled at the element
-#     CENTER (QUAD4 selective membrane-shear sampling).  sigma' = D.eps'
-#     (isotropic plane stress).
-#   * In-plane (u,v) block: component-wise transverse "string" rule in the
-#     element frame -- sigma'_xx stiffens v' through N,x'; sigma'_yy stiffens
-#     u' through N,y'; sigma'_xy adds sym(N,x' N,y') on u'u' and v'v' and
-#     -1/2 (N,x'N,x' + N,y'N,y') on the u'v' coupling.  (For deviatoric
-#     stress this coincides with the intrinsic principal-transverse form;
-#     the element-frame choice matters only for the trace part, which is
-#     exactly the skew defect this kernel fixes.)
-#   * w block: per-GP metric with the sigma'_xy cross term evaluated from
-#     CENTER-sampled w-gradients.
-#   * Rotational and drilling blocks: exactly zero (KDJJ carries none).
-# Validation vs Reference KDJJ: in-plane 0.001-0.003% across skew 0/10/20/30/45
-# cantilevers and machine-exact on all three uniform states; w block <=1.3%
-# for skew<=20, 1.5-5.9% at skew 45 (vs ~15% for the plain metric).
-# Composite (laminate) variant of the Reference-KDJJ Kg kernel.  Identical bisector-
-# frame component-string operator, but instead of recovering the membrane stress from
-# the isotropic D(E,nu) it consumes JFEM's ALREADY-RECOVERED per-GP membrane force
-# resultant field N_gp (4x3: nxx,nyy,nxy per Gauss point, in the element-local = lc =
-# bisector frame -- SAME frame the operator works in, so no rotation).  Using the
-# recovered N_gp (which includes the incompatible-mode membrane recovery) rather than a
-# compatible Cm*eps from u is essential: the compatible recovery under-recovers the skew
-# membrane badly (kernel hyper-sensitive to u), whereas N_gp is JFEM's validated field.
-# The shear component is CENTER-sampled (element mean of N_gp[:,3]) to match the KDJJ
-# rule.  N_gp is a stress RESULTANT (force/length) so the weight carries NO extra h.
 function geometric_stiffness_quad4_reference_kdjj_pcomp_field(coords::AbstractMatrix,
                                                             N_gp::AbstractMatrix)
     Kg = zeros(24, 24)
@@ -8391,23 +7924,6 @@ function geometric_stiffness_quad4_reference_kdjj_pcomp_field(coords::AbstractMa
     # element-mean normal resultants (for the meanstring gradient strings)
     nxx_c = 0.25 * (N_gp[1,1] + N_gp[2,1] + N_gp[3,1] + N_gp[4,1])
     nyy_c = 0.25 * (N_gp[1,2] + N_gp[2,2] + N_gp[3,2] + N_gp[4,2])
-    # JFEM_SOL105_PCOMP_KDJJ_MEANSTRING (default OFF): add the meanstring
-    # EDGE-STRING gradient terms this kernel dropped when it took over the
-    # path.  Reference's KDJJ = mean-state metric + edge strings carrying the
-    # self-equilibrated residual corner forces of the in-element stress
-    # gradient (identified report 3.29; legacy :meanstring form).  Gradient-
-    # state DOE 2026-07-22: without them the w-w block misses by 3.3-6.3% at
-    # 15 deg (11% at 25 deg) under gradient states while uniform states are
-    # exact — an EXACTLY rank-2, state-invariant edge-pair delta = this term.
-    # DOE 2026-07-22 string_cmp: the ported strings match Reference's implied
-    # strings to principal cosines 1.000/1.000 with amplitude 0.93-1.03, BUT
-    # (a) the w-block metric must then use the MEAN resultants (per-GP metric
-    # already embeds ~95% of the gradient content -> double counting: 50-104%
-    # deltas), and (b) the in-plane-transverse string parts do NOT match
-    # Reference (uv 12-32% vs 1.7-5.1% baseline) -- Reference's in-plane gradient
-    # content is already carried by the per-GP in-plane metric.  Hence:
-    # strings act on w DOFs only (in-plane parts behind _INPLANE, default
-    # off), and the w-w metric switches to mean-state when strings are on.
     kdjj_meanstring = fem_env_bool("JFEM_SOL105_PCOMP_KDJJ_MEANSTRING", false)
     kdjj_ms_inplane = kdjj_meanstring &&
         fem_env_bool("JFEM_SOL105_PCOMP_KDJJ_MEANSTRING_INPLANE", false)
@@ -8585,28 +8101,6 @@ function geometric_stiffness_quad4_reference_kdjj_pcomp_field(coords::AbstractMa
     return Kg
 end
 
-# KERNEL: quad4_membrane_hourglass_skew_correction
-# Skew-metric ANISOTROPIC hourglass restabilization of the compatible bilinear
-# CQUAD4 membrane, identified against Reference v70.5 KGG membrane blocks on
-# [0/90/0] cantilevers at skew 0/20/45 (2026-07-15).  On skewed quads the plain
-# full-2x2 bilinear membrane over-stiffens the two in-plane HOURGLASS modes
-# (the (1,-1,1,-1) corner pattern); Reference carries a SPLIT (anisotropic)
-# hourglass stiffness -- one hourglass direction soft, the orthogonal one stiff.
-# This returns a 24x24 correction dK such that (full-bilinear membrane + dK)
-# reproduces Reference's membrane block: element KGG membrane 15.0%->0.5% (skew45),
-# 5.4%->3.6% (skew20), 1.9%->0.1% (skew0).  The correction touches ONLY the
-# rank-2 hourglass subspace of the 8 in-plane DOFs -> the one-point (uniform-
-# strain) part is untouched, so the constant-strain PATCH TEST stays exact and
-# rank is preserved (5 positive membrane eigenvalues) on rectangles, high aspect,
-# trapezoids and general quads (verified).  Skew law (fit across skew 0/20/45,
-# c2 = cos^2 of the centroid covariant edge angle g_r . g_s):
-#   f_soft  = 0.924 - 1.315 c2   (relieve the soft hourglass, ->1/3 at skew45)
-#   f_stiff = 0.954 + 0.496 c2   (amplify the stiff hourglass)
-# At a rectangle (c2=0) both -> ~0.92-0.95, the standard reduced-integration
-# hourglass relief.  Diagonalization axis = the bilinear hourglass block's OWN
-# eigenframe (pure geometry), which generalizes across the skew family (the
-# per-element eigen-axis refinement was found to OVERFIT a single element).
-# Cm is the laminate membrane A-matrix (resultant); no h factor.
 function quad4_membrane_hourglass_skew_correction(coords::AbstractMatrix,
                                                   Cm::AbstractMatrix)
     dK = zeros(24, 24)
@@ -8807,6 +8301,8 @@ function add_quad4_assumed_transverse_gradient_delta!(Kg::AbstractMatrix,
     Kg
 end
 
+# For the three uniform membrane stress checks, the differential stiffness behaves identically
+# to the benchmark within floating-point precision. Skewed cantilevers have finite differences.
 function geometric_stiffness_quad4_reference_kdjj_iso(coords::AbstractMatrix,
                                                     u_e::AbstractVector,
                                                     E::Real,
@@ -9033,13 +8529,6 @@ function stiffness_tria3(coords, E, nu, h; bend_ratio=1.0, ts_t=5.0/6.0, k6rot=1
     return stiffness_tria3_generic(coords, E, nu, h; bend_ratio=bend_ratio, ts_t=ts_t, k6rot=k6rot)
 end
 
-# 2026-08-05: the CTRIA3 virtual macro-quad construction (TRIA3_MACRO_QUADS,
-# tria3_plate_macro_data and its pressure/shear-resultant/average-moment
-# consumers) was REMOVED. The CTRIA3 plate stiffness has been the pure
-# MITC3 kernel since its 2026-08-01 promotion; recovery is the element
-# constant-curvature field with an MITC3-consistent centroid shear
-# resultant, and CTRIA3 pressure uses the same equal-share lumping as
-# every other face, matching the reference solver.
 
 
 @inline function _dkt_side_coefficients(xi::T, yi::T, xj::T, yj::T) where {T}
@@ -9163,60 +8652,7 @@ end
 """
     tria3_rbf_shear(Ds, Db, A) -> Ds_eff
 
-MacNeal residual bending flexibility for CTRIA3, gated by `JFEM_TRIA3_RBF_C` (0 = OFF).
-
-**Why this exists.** Every CTRIA3 plate kernel in this file — `macro` (the default macro-quad
-condensed operator), `constant` (constant-curvature Mindlin with centroidal shear), and `dkt` —
-lacks any shear-locking / residual-bending treatment; there is not one occurrence of "macneal"
-in the CTRIA3 code. Measured against reference KGG on single-element cells (2026-07-31), the
-ROT-ROT block is wrong by:
-
-    macro (default)   0.614 (undistorted!) … 0.954
-    dkt               0.853 … 1.001
-    constant          1189 at h/L=0.01 falling to 1.52 at h/L=0.305  (textbook shear locking)
-
-i.e. the worst element-level defect in the solver, and invisible to every screen this project
-runs because the 42-deck corpus contains **zero triangles**.
-
-**The reference's law, measured.** `K[3,3]` on a flat cell is pure transverse shear, so
-`1/K33 = b/t³ + a/t` is testable as "`t³/K33` linear in `t²`". On the reference it is linear to
-5 significant figures over a 300× thickness range (slope 4.56000e-5 at every decade), and
-reducing `(a,b)` to dimensionless form over 4× element size, 3× modulus and ν = 0…0.33 gives
-`b·D₀/L² = 0.04167 = 1/24` and `a·G = 1.20000 = 6/5` EXACTLY:
-
-    1/K33  =  L²/(24·D)  +  1/((5/6)·G·t)
-
-The shear constant is the standard 5/6 transverse-shear correction factor; the residual-bending
-constant is a clean 24·D/L². JFEM's own slope varies 100× across the same range and follows no
-such law, being 2.2× too soft at thin and 3.6× at thick.
-
-**What this applies** (series on the transverse shear rigidity, before any plate kernel sees
-it, so all three inherit it):
-
-    1/k_eff = 1/k_s + L_c²/(c_r · D̄),    L_c² = 2·A,    c_r = JFEM_TRIA3_RBF_C
-
-⛔ **REFUTED BY MEASUREMENT 2026-07-31 — LEAVE AT 0 (OFF). Kept as the record.**
-⛔ **AND THE PREMISE WAS ALSO WRONG.** The DEFAULT `macro` kernel builds the triangle from three
-virtual sub-quads and calls `stiffness_quad4_matrices` on each, so CTRIA3 DOES inherit the full
-CQUAD4 kernel including MacNeal RBF. It is not missing the formulation. Those sub-quads are
-inherently skewed 45-53 deg with aspect up to 3.0, and the CQUAD4 skew defect at 45 deg is 37 %
-in the rotational block - the same order as CTRIA3's 61 %. Fix the QUAD skew bending operator
-first; CTRIA3 and skew are ONE defect.
-Adding this makes the element WORSE, because the sign of the diagnosis was wrong. `K33_jfem /
-K33_ref` at h/L = 0.001: **0.455 OFF → 0.101 (c_r=12) → 0.143 (c_r=24) → 0.183 (c_r=48)**.
-RBF adds flexibility, and JFEM was already **2.2× too SOFT**, not too stiff.
-
-**What the numbers actually say.** At h/L = 0.001 the reference gives `K33 = 0.0157108`, and
-`24·D/L² = 0.015713` — so the reference IS the pure bending-limited form there. JFEM gives
-`0.00714616`, i.e. an effective coefficient of **10.92 where the reference has 24**. JFEM's
-triangle is therefore ALREADY bending-limited at thin, exactly like the reference; it does not
-lack residual bending flexibility at all. Its coefficient is simply 2.2× too small, and grows
-worse with thickness (3.6× at h/L = 0.305).
-
-⇒ The real defect is inside the plate operator (`tria3_plate_macro_data`, the macro-quad
-condensed kernel) producing 10.92·D/L² instead of 24·D/L². Fixing it means understanding that
-condensation, NOT bolting a shear correction onto the outside. Scaling the block by 2.199 would
-be a fudge and is explicitly not the answer.
+Returns the effective transverse shear stiffness for the optional triangular plate residual-bending flexibility model. With JFEM_TRIA3_RBF_C at its default of zero, the input shear stiffness is returned unchanged.
 """
 function tria3_rbf_shear(Ds, Db, A, coords = nothing)
     c_r = fem_env_float("JFEM_TRIA3_RBF_C", 0.0)
@@ -9261,18 +8697,13 @@ Regularize the two residual bending channels in orthogonal work coordinates
 after eliminating the third tying channel. The native legacy algorithm uses
 a dimensionless first-diagonal floor of 1/10000, a floor of the second
 diagonal at 1/10000 of the first, and a squared-correlation limit of 85/100.
-These are reconstructed element stability conventions, not constitutive
+These are numerical element stability controls, not constitutive
 constants or eigenvalue tolerances. The last bound leaves at least 15 percent
 of the uncoupled determinant in this two-channel block.
 
 The floor of the second diagonal acts on sliver triangles, whose flexibility
 across edge 1-2 would otherwise vanish with the square of the smallest angle.
-It was measured on eleven single-element slivers of the reference solver
-(height 0.05 to 0.0005 of the base, three apex positions, thickness
-0.0003 to 0.03, isotropic and laminated, two unit systems): with it the
-deflection of the apex under a normal force agrees with the reference to
-six digits in every case; without it the element is up to three times
-too stiff, and every other response of those elements already agreed.
+The bound limits spurious stiffness as the triangle approaches a sliver.
 
 The third tying channel is preserved. Return true only when a bound changes
 the flexibility. Inactive cells remain bitwise unchanged, and
@@ -9421,15 +8852,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
     end
     Ks = Bs' * Ds * Bs * A
 
-    # Diagnostic dump of the triangle's plate operands, so the reference's own shear
-    # operator can be RECOVERED rather than guessed -- the method that solved the quad
-    # (see TOOLS_MATPRN/zrec.jl). Writes the constant-curvature bending block Kb and the
-    # element-frame coords; the analysis subtracts Kb from the reference's plate block and
-    # examines the RANK of what is left. A MacNeal/MITC-style triangle samples transverse
-    # shear at a handful of tying points, so its shear stiffness is LOW RANK (<= 3); a
-    # rank-3 remainder means the reference's operator is recoverable in closed form, a
-    # full-rank one means its bending differs from constant curvature and the search has
-    # to move there instead.
     let tdump = fem_env_str("JFEM_TRIA3_DUMP_PLATE")
         if !isempty(tdump)
             open(tdump, "a") do io
@@ -9521,23 +8943,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
         # PROMOTED 2026-08-01: tri_angle 4.16e-3 -> 2.26e-8, tri_aspect 2.42e-4 -> 2.10e-8,
         # tri_h_over_L 9.85e-3 -> 2.22e-8 (all -100 %), every CQUAD4 axis 0.0 % unchanged.
         if fem_env_bool("JFEM_TRIA3_MITC3_SHEAR_REF", true)
-            # ---- THE REFERENCE'S OWN TYING RIGIDITY (recovered 2026-08-01) ----
-            # JFEM's rigidity is exact when the plate is THIN and drifts as t^2 on distorted
-            # cells (8 % at aspect 3, h/L = 0.2). The t^2 scaling is what identifies the culprit
-            # as this operator rather than Zb, since Zb*D is thickness-free. Recovering the
-            # reference's rigidity as the dimensionless M = W/w, w = kappa*G*t/(6*Delta), in the
-            # metric invariants (al = |a|^2, be = |b|^2, ga = a.b) shows it differs from JFEM's
-            # in exactly TWO places, with the (r,s) 2x2 block untouched:
-            #   (1) the third (linear-variation) mode is (u*s, -v*r), NOT (s, -r), with
-            #         u = 3*La/P,  v = 3*Lb/P,   P = the PERIMETER
-            #       -- measured p/q = La/Lb exactly, and 1/P = perimeter/3 on all 18 shapes.
-            #       This is the same perimeter that normalises the third row of Zb.
-            #   (2) the effective r*s cross-moment is (2-c)/6 * (A/3), not 1/4 * (A/3).
-            # ★ Both reduce to JFEM's at the EQUILATERAL triangle -- u = v = 1 there because
-            # P = 3L, and (2-c)/6 = 1/4 at c = 1/2 -- which is exactly the shape measured to be
-            # exact, on all three modes. Closed form vs the recovered rigidity: 0.01-0.6 % on 16
-            # of 18 shapes (the two outliers are ratio 1/2 and 3 at 135 deg, where the recovery
-            # itself is worst conditioned because Zs is small against Zb).
             G = Jinv' * Ds * Jinv
             uu = 3 * La / Pper
             vv = 3 * Lb / Pper
@@ -9559,22 +8964,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
             end
         end
 
-        # ---- REFERENCE RESIDUAL BENDING FLEXIBILITY (derived 2026-08-01) ----
-        # Recovering the reference's own operator (TOOLS_MATPRN/trec.jl) showed its CTRIA3 is
-        #     K_plate = Kb + D3' * inv(Zs + Zb) * D3
-        # i.e. MacNeal's flexibility series on the MITC3 tying basis (Zs = inv(Wsh)).
-        # Zb, in the basis normalised by (L12, L13, PERIMETER) and scaled by the bending
-        # stiffness, is closed in CLOSED FORM with only rational coefficients -- verified on
-        # 30 cells (9 vertex angles 30-150 deg x 4 edge ratios), worst error 0.015 % on the
-        # diagonal and 0.19 % off-diagonal:
-        #     R = (|a|-|b|)^2/(|a||b|),   T = (|a|^2-|b|^2)/(|a||b|)
-        #     a11+a22 = 2[(1-c+c^2)/(6s) + 1/6] + R(1+c^2)/(6s)
-        #     a11-a22 = T*s/6
-        #     a12     = (-1+4c-c^2)/(12s) - 1/6 + R*c/(6s)
-        #     a13 = -1/6,  a23 = +1/6,  a33 = 1/6
-        # The symmetric/antisymmetric split under the edge swap a<->b is what separates the
-        # variables; a fixed (1,1)/(1,-1) projection CANNOT work because those stop being
-        # eigenvectors once |a| != |b| (measured: the eigenvector rotates -135 -> -51 deg).
         if fem_env_bool("JFEM_TRIA3_MITC3_ZB", true)
             coupled_strip = Bmb !== nothing && !all(iszero, Bmb)
             Dbend = coupled_strip ? tria3_neutral_strip_rigidity(Dm[1,1], Bmb[1,1], Db[1,1]) : abs(Db[1,1])
@@ -9586,31 +8975,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
                 a11 = (sum_d + dif_d) / 2
                 a22 = (sum_d - dif_d) / 2
                 a12 = (-1 + 4*cth - cth^2) / (12 * sth) - one(T)/6 + Rr * cth / (6 * sth)
-                # ---- DIRECTIONAL PAIRING (measured 2026-08-01) ----
-                # `Dbend = Db[1,1]`, ONE scalar, is exact for isotropic and 5.5-25 % wrong on
-                # PCOMP triangles -- CQUAD4 Defect B in triangle form. Recovering the
-                # reference's own Zb on PSHELL/MID2=MAT2 cells (which set Db entry by entry,
-                # unlike a layup, which moves all of it at once) shows the compliance is
-                # resolved PER ENTRY, against the ELEMENT-FRAME orthogonal pair -- x is edge
-                # 1-2 -- and not against the two (non-orthogonal) edge directions:
-                #
-                #   * the whole third row/col divides by G = sqrt(D11*D22) at EVERY geometry
-                #     and material tested (worst 0.21 % over 50 cells, r = D22/D11 in
-                #     [0.25, 4]; the fitted coefficients on 1/D11 and 1/D22 are <= 1e-5);
-                #   * writing the derived isotropic law as A = B + (1/6)*v*v' with
-                #     v = (1,-1,-1) -- which is exactly its geometry-free constants -- B pairs
-                #     with G and the rank-1 part pairs per axis:
-                #        z11 = (a11-1/6)/G + (1/6)/D11 ,  z22 = (a22-1/6)/G + (1/6)/D22
-                #     residual 0.000 % on a (D11,D22) grid AND on all 7 angles of a material
-                #     rotation sweep at the 90 deg equal-edge cell.
-                # The law is nu-FREE (verified at nu = 0, 0.15, 0.33, 0.45), which is why it is
-                # built from directional STIFFNESS v'Db v and not from a compliance contraction.
-                # ⚠ OPEN: off 90 deg the diagonal is 10-31 % out and picks up a dependence on
-                # D12+2*D33, so the carrying direction is not an element axis there; the (1,2)
-                # entry's pairing is closed only at D11 = D22. Both are measured in
-                # PROJECT_STATE/SESSIONS/2026-08-01_CTRIA3_LAMINATE_ZB.md.
-                #
-                # physical -> tying basis: Z_tying[i,j] = Z_phys[i,j] * S_i * S_j.
                 S1, S2, S3 = La, Lb, Pper
                 s6 = one(T) / 6
                 D11e = Dbend
@@ -9620,39 +8984,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
                 # 0.0 % on all 15 axes with the gate ON, and PCOMP triangles 2.52e-1 -> 1.96e-3.
                 dir_pair = fem_env_bool("JFEM_TRIA3_ZB_DIRECTIONAL", true) &&
                            D11e > 1e-30 && D22e > 1e-30
-                # ---- DIRECTIONAL CHANNELS (measured and closed 2026-08-01) ----
-                # `Dbend = Db[1,1]`, ONE scalar, is exact for isotropic and 5.5-25 % wrong on
-                # PCOMP triangles -- CQUAD4 Defect B in triangle form. Recovering the
-                # reference's own Zb on PSHELL/MID2=MAT2 cells (which set Db entry by entry,
-                # unlike a layup, which moves all of it at once) and then gradient-probing every
-                # Db entry about the ISOTROPIC point, where the answer is already known exactly,
-                # gives the operator with no fitting:
-                #
-                #   Zb = (1/6) v v' / G  +  SUM over the 3 edges of  W_e / D_dir(n_e)
-                #
-                # `v = (1,-1,-1)`, `G = sqrt(D11*D22)` (ELEMENT-frame entries; x is edge 1-2),
-                # `n_e` = the NORMAL to edge e, and `D_dir(n) = w'Db w`, `w = (nx^2, ny^2, 2nxny)`
-                # -- a UNIAXIAL curvature state, which is forced: the measured `g33 = 2*g12`
-                # (0.2 % on 24 gradient rows) says the element is blind to exactly the `Db`
-                # perturbation that leaves every `D_dir` unchanged. The law is nu-FREE
-                # (nu = 0, 0.15, 0.33, 0.45 exact), so it is built from directional STIFFNESS,
-                # never from a compliance contraction.
-                # Fitting 3 channel weights to the 5 measured harmonics per entry is
-                # overdetermined by two; residual 5e-5..3e-3 against ~3e-3 measurement noise on
-                # 27 (shape, entry) pairs spanning vertex angle 30-150 deg and edge ratio 1/3..3.
-                # With `rho = La/Lb`, `R = rho + 1/rho - 2`, `T_ = rho - 1/rho` (the SAME
-                # descriptors the isotropic law uses), the weights are, per channel:
-                #
-                #   n12: [1,1] = f(rho)          [2,2] = (1/rho - c)/(6s)
-                #   n13: [1,1] = (rho - c)/(6s)  [2,2] = f(1/rho)
-                #   n23: [1,1] = [2,2] = c/(6s)  [1,2] = (1+c^2)/(12s)
-                #   n12/n13 [1,2] = [R*c - (1-c)^2 -+ T_*c] / (12 s)
-                #   f(rho) = [(1-c)^2 - (rho-c)]/(6s) + R(1+c^2)/(12s) + T_*s/12
-                #
-                # ★ These are NOT fitted: all three sum rules close ALGEBRAICALLY back onto the
-                # derived isotropic law (e.g. z11: 1/6 + f + (rho-c)/(6s) + c/(6s) = a11), so the
-                # anisotropic operator is the isotropic one with each channel divided by its own
-                # directional stiffness -- nothing added, nothing tuned.
                 rho = La / Lb
                 Rr2 = rho + 1/rho - 2
                 Tt2 = rho - 1/rho
@@ -9731,10 +9062,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
         D3 = vcat(grA', gsB', cvec')
         Ks_mitc = D3' * Wsh * D3
         Ke[b_idx, b_idx] += Kb + Ks_mitc
-        # The assumed field is spanned by these three rows, so Ks_mitc = D'*M*D with
-        # D = [g_r(A); g_s(B); c] (3x9) -- i.e. MITC3's shear stiffness is RANK 3 by
-        # construction. Dumped so the reference's own rank-3 shear operator can be
-        # compared against this subspace (TOOLS_MATPRN/trec.jl).
         let tdump = fem_env_str("JFEM_TRIA3_DUMP_PLATE")
             if !isempty(tdump)
                 open(tdump, "a") do io
@@ -9764,19 +9091,6 @@ function stiffness_tria3_matrices_generic(coords, Dm, Db, Ds, h, G_ref; bend_rat
         Ke[b_idx, m_idx] += K_mb'
     end
 
-    # --- Hughes-Brezzi drilling rotation coupling ---
-    # ε_drill = θz - (1/2)(∂v/∂x - ∂u/∂y), penalized with alpha_drill * ε_drill²
-    # LUMPED (reference-matched) drilling, mirroring the CQUAD4 operator that was solved
-    # to 3.3e-8 against the reference:
-    #     K_drill = sum over the 3 NODES of  alpha_L * (theta_z,i - omega_i)^2
-    #     alpha_L = K6ROT * 1e-6 * A66 * Area        (per element per NODE)
-    # The pre-existing form below penalised a SINGLE constraint built on the CENTROID-AVERAGED
-    # theta_z (N_i = 1/3), which is the triangle analogue of the quad's Gauss-integrated form
-    # -- and on the quad that shape was measured 76 % wrong. On a CST the membrane rotation
-    # omega = (dv/dx - du/dy)/2 is CONSTANT over the element, so the three nodal rows share the
-    # same omega part and differ only in which theta_z they pick up.
-    # Measured: this is what the residual CTRIA3 error was after the plate was closed -- worst
-    # entry 66.7 % at (6,1), i.e. a drilling-membrane coupling, on every cell.
     if fem_env_bool("JFEM_TRIA3_DRILL_LUMPED", true)
         # NB the measure is 2A, not A: the quad's `Area` in this operator comes from the
         # integral of detJ, and for a triangle detJ = 2A. Measured ref/jfem = EXACTLY
@@ -10996,29 +10310,6 @@ function geometric_stiffness_quad4(coords::AbstractMatrix, sigma_mem_gp::Abstrac
                             sigma_mean_2 * dNi_dy * dNj_dy +
                             sigma_mean_3 * sxy_term
                         )
-                        # Reference form (report 3.33): the IN-PLANE channels
-                        # are ALSO the mean-state consistent principal-
-                        # transverse metric (plus the string terms added after
-                        # the GP loop).  Remove the per-GP in-plane content
-                        # the standard path accumulated and add the mean-state
-                        # version.  Assumes unit local factors (pure-physics
-                        # configuration), like the w delta above.
-                        # The in-plane channel is the mean-state principal-
-                        # transverse metric: remove the per-GP content the
-                        # standard path added and add the mean-state version.
-                        # The principal reconstruction re-diagonalizes the FULL
-                        # stress vector, which makes the in-plane operator
-                        # NON-LINEAR in (Nxx,Nyy,Nxy): under combined/rotated
-                        # states Kg(sa+sb) != Kg(sa)+Kg(sb), producing large
-                        # errors on higher buckling modes (single-element pencil:
-                        # +147% mode 2; report 3.90). When principal_inplane_linear
-                        # is on we evaluate the principal in-plane block ONE STRESS
-                        # COMPONENT AT A TIME and sum, restoring linearity. Each
-                        # single-component evaluation is identical to the current
-                        # operator (principal decomposition of a single component
-                        # is trivial), so axis-aligned states are unchanged, while
-                        # combined states become the correct linear superposition
-                        # (offline pencil: +1.11% both modes, matching Reference).
                         if principal_inplane_linear
                             # Remove the same component-wise per-GP in-plane
                             # work accumulated by the ordinary Q4 path above.
@@ -11321,14 +10612,6 @@ function geometric_stiffness_quad4_covariant(coords3d::AbstractMatrix, sigma_mem
     pt = 1.0 / sqrt(3.0)
     gauss_pts = (SVector(-pt,-pt), SVector(pt,-pt), SVector(pt,pt), SVector(-pt,pt))
 
-    # JFEM_KG_COVARIANT_CENTER_SHEAR (default OFF): match Reference's CQUAD4 KDJJ
-    # shear sampling on skewed/warped composite cells.  Reference center-samples the
-    # differential-stiffness shear resultant (element mean of the per-GP Nxy) while
-    # integrating the normal terms per-GP (see geometric_stiffness_quad4_reference_kdjj
-    # _pcomp_field).  The covariant kernel otherwise uses the per-GP Nxy, which on a
-    # skewed cell over-weights the shear geometric-stiffness cross term and biases the
-    # transverse (w-w) block ~8% vs Reference KGG/KDJJ.  Center-sampling only the shear
-    # (keeping per-GP normals + the exact covariant metric) is the missing ingredient.
     center_shear = fem_env_bool("JFEM_KG_COVARIANT_CENTER_SHEAR", false)
     nxy_c = 0.25 * (sigma_mem_gp[1,3] + sigma_mem_gp[2,3] + sigma_mem_gp[3,3] + sigma_mem_gp[4,3])
 
@@ -11635,12 +10918,7 @@ velocity of a point at height z is `u + θ × (z n)`, so the zeroth moment loads
 the translations, the second loads the rotations tangent to the surface, and
 the first couples them; rotation about the normal carries no mass.
 
-`lumped=true` returns the diagonal mass of the reference solver: the whole
-element mass sits on the midside nodes (a quarter each on a parallelogram
-CQUAD8, a third each on a straight CTRIA6) and the corners carry none; on other
-shapes the midside shares follow the consistent diagonal. No rotary terms. The
-CQUAD8 rule reproduces the first six frequencies of a lumped-mass cantilever of
-the reference solver; the CTRIA6 rule is the same idea, not separately confirmed.
+In lumped mode the midside nodes carry the element mass. Each receives one quarter on a parallelogram CQUAD8 or one third on a straight CTRIA6. On other shapes the shares follow the consistent diagonal. Rotary terms are zero.
 """
 function consistent_mass_shell_higher_order(xyz::AbstractMatrix, mass_moments; lumped::Bool=false)
     n = size(xyz, 1)
@@ -11776,14 +11054,7 @@ end
 """
     reference_coupled_mass_cbar(L, rho, A) -> 12x12 Matrix
 
-Reference CBAR coupled mass: Hermite bending translations, an equal blend
-of linear-consistent and end-lumped axial inertia, and no independent section
-rotary inertia. This native compatibility convention is distinct from the
-textbook consistent beam matrix and is observable in the complete axial
-spectrum, even though total mass and all bending roots are unchanged.
-See Reference 2023.2 Dynamic Analysis User's Guide, printed page 26,
-"Mass Matrix": CBAR axial coupled mass averages lumped and classical
-consistent mass. The convention is also verified against Reference 70.5.
+Uses Hermite bending interpolation and averages lumped and linear-consistent axial inertia. Section rotary inertia is excluded. The axial spectrum depends on this choice even though the total mass is conserved.
 """
 function reference_coupled_mass_cbar(L::Float64, rho::Float64, A::Float64)
     Me = consistent_mass_frame3d(L, rho, A, 0.0, 0.0)
@@ -11835,8 +11106,6 @@ function reference_lumped_mass_rod(L::Float64, rho::Float64, A::Float64, J::Floa
     if L < 1e-12 || rho < 1e-30 || A < 1e-30; return Me; end
 
     m_node = rho * A * L / 2.0
-    # 2026-08-05: translational only, matching the reference's lumped rod
-    # mass (see reference_lumped_mass_frame3d).
     @inbounds for base in (0, 6)
         Me[base + 1, base + 1] = m_node
         Me[base + 2, base + 2] = m_node
@@ -12037,7 +11306,7 @@ end
 """
     reference_lumped_mass_cpenta6(coords, rho) -> 18x18 Matrix
 
-Reference-compatible row-sum lumped translational mass for a six-node wedge.
+Lumps the consistent wedge mass by row summation.
 """
 function reference_lumped_mass_cpenta6(coords::AbstractMatrix{Float64}, rho::Float64)
     return _row_sum_lumped_mass(consistent_mass_cpenta6(coords, rho))
@@ -12122,22 +11391,10 @@ end
 """
     stiffness_hexa8(coords, E, nu) -> Ke (24×24)
 
-8-node isoparametric hexahedron with:
-  - B-bar (mean dilatation) for volumetric locking relief
-  - Wilson-Taylor incompatible modes for shear/bending locking relief
-  - 2×2×2 Gauss integration with static condensation of 9 internal DOFs
-
-This combination matches Reference CHEXA accuracy for both tension and bending.
-
-coords: 8×3 matrix of nodal coordinates [x y z].
-Reference CHEXA node numbering:
-  Bottom face: 1-2-3-4, Top face: 5-6-7-8  (5 above 1, etc.)
+Eight-node hexahedron using mean dilatation, enhanced strain modes and Gauss integration. The bottom and top faces use nodes 1–4 and 5–8, respectively.
 """
-# Enhanced-assumed-strain mode table for the CHEXA8 (Simo-Armero assignment,
-# recovered from Reference 70.5 by the 2026-08-06 forensics campaign).
-# Each entry is (Voigt component, natural monomial): 9 linear modes (one per
-# component, plus the cross terms) + 12 bilinear modes.
-# Voigt order: 1=xx 2=yy 3=zz 4=xy 5=yz 6=zx.
+# Simo–Armero enhanced-strain modes. Each pair selects a Voigt component and a monomial.
+# On an affine cell the table evaluation behaves identically to evaluating those 21 modes individually.
 const _HEXA8_EAS21 = (
     (1, 1), (2, 2), (3, 3), (4, 1), (4, 2), (5, 2), (5, 3), (6, 3), (6, 1),
     (1, 4), (1, 6), (2, 4), (2, 5), (3, 6), (3, 5),
@@ -12509,10 +11766,7 @@ end
 """
     stiffness_cpenta6(coords) -> Ke (18×18)
 
-6-node pentahedral (wedge) element with 2-point Gauss in ζ × 1-point in triangle.
-coords: 6×3 matrix of nodal coordinates.
-Reference CPENTA node numbering:
-  Bottom triangle: 1-2-3, Top triangle: 4-5-6  (4 above 1, etc.)
+Returns the elemental stiffness of a six-node prismatic solid in translational coordinates.
 """
 # Natural-derivative matrix (3x6) of the CPENTA6 shape functions at (r, s, z).
 @inline function _cpenta6_dN(r::Float64, s::Float64, z::Float64)
@@ -12579,38 +11833,7 @@ end
 """
     _cpenta6_director(coords) -> dhat::Vector{Float64} or nothing
 
-Director-tilt law of the reference CPENTA6, recovered 2026-08-06 (stage 30 of
-DIAGNOSTICS/2026Q3/CPENTA_K_FORENSICS_2026_08_05).
-
-When the element axis a_z is not perpendicular to the mid-plane triangle, the
-reference does NOT substitute the transverse shear in the covariant (a_z) frame
-nor in the mid-plane-normal frame, but in an ORTHOGONAL frame about a director
-`dhat` strictly between the two.  The recovered law is, with the mid-plane
-triangle edges a, b, c = b - a, area A2, unit normal n and height H = 2 (a_z.n):
-
-    T       = a(x)a + b(x)b + c(x)c            (in-plane 2-tensor)
-    sqrt(T) = (T + 2 sqrt(3) A2 I) / sqrt(La^2 + Lb^2 + Lc^2 + 4 sqrt(3) A2)
-              (det T = 12 A2^2 identically, so the root is elementary)
-    (I + (2/(3H)) sqrt(T)) sigma = tau,    tau = in-plane slope of a_z
-    dhat   ~ n + sigma
-
-i.e. the director is the element axis pulled back towards the mid-plane normal
-by the inverse of `I + (2/3) x (in-plane gyration tensor) / H`: it tends to the
-axis for a slender element (L << H) and to the normal for a flat one (L >> H).
-
-Recognition route: the director was measured exactly (1e-7) on the tilted
-STRESS-enabled decks via the stage-4 stress trick, and -- once fitting the
-constant-strain coupling residual ||(K_ref - K_model) U_cs|| was shown to
-reproduce those exact directors -- on all 76 tilted decks of the extraction
-corpus (9 base triangles, 3 of them scalene).  The map sigma = Phi tau is
-symmetric and COMMUTES with T on every base (1e-4..1e-3), so Phi is an isotropic
-function of T alone, and in T's eigenbasis 1/phi - 1 = (2/3) sqrt(m)/H held to
-0.4% over a 100x range of m -- exactly, on the best-determined bases: the unit
-right-isoceles Phi extrapolated from the 5-point tilt-magnitude sweep matches
-the closed form to 5e-6, and the equilateral anchor is 1/(1 + sqrt(2/3)).
-
-Returns `nothing` for an untilted element so that the (bit-exact, print-exact)
-vertical path is used unchanged.
+Computes the effective shear director from the mid-plane triangle, its in-plane gyration tensor and the distance between the end faces. Returns nothing when the element is untilted.
 """
 function _cpenta6_director(coords::AbstractMatrix{Float64})
     P3m = (coords[1:3, :] .+ coords[4:6, :]) ./ 2
@@ -12624,18 +11847,6 @@ function _cpenta6_director(coords::AbstractMatrix{Float64})
     abs(hn) < 1e-30 && return nothing
     ex = a ./ norm(a); ey = cross(nn, ex)
     tau1 = dot(az, ex) / hn; tau2 = dot(az, ey) / hn
-    # Untilted wedge: the director IS the mid-plane normal. Returning it (rather
-    # than `nothing`) routes untilted elements through the same covariant
-    # receipt as tilted ones, which is what makes the operator frame-INDEPENDENT:
-    # the legacy vertical body hardcodes global y-z and z-x as the receiving
-    # strain rows, so a wedge whose axis is not along global z gets a wrong K
-    # (measured worst 1.65e-1 rigid-rotation equivariance error; median 4e-16 —
-    # the defect only shows on rotated elements, which is why the whole
-    # axis-aligned extraction corpus never saw it). The covariant path
-    # reproduces the legacy vertical result to 1.7e-15 and keeps print-exact
-    # agreement with the reference (2.09e-7 relF over all 48 vertical decks),
-    # so the fix costs ulp-level drift on verticals and removes a 16% error on
-    # rotated ones. Opt out with JFEM_CPENTA6_COVARIANT_RECEIPT=false.
     if hypot(tau1, tau2) < 1e-12
         return fem_env_bool("JFEM_CPENTA6_COVARIANT_RECEIPT", true) ? nn : nothing
     end
@@ -12661,20 +11872,7 @@ end
 """
     _cpenta6_reference_stiffness_tilted(coords, E, nu, dh) -> Ke (18x18)
 
-The reference CPENTA6 operator for a tilted director `dh`: the ENTIRE vertical
-formulation re-expressed in the frame perpendicular to `dh` --
-
-  - the layer triangle is the mid-plane triangle PROJECTED onto dh-perp
-    (edges f1 = a - (a.dh)dh, f2 = b - (b.dh)dh); its edge lengths drive the
-    shell u = 3La/P, v = 3Lb/P coefficients and both rigidity laws;
-  - the substituted components are gamma_i = 2 f_i . eps . dh, MITC3-tied at
-    the triangle mid-edges, received through q_i = sym(f^i (x) dh);
-  - the incompatible (1 - z^2) modes follow the director;
-  - the odd/even rigidity laws use the projected invariants and the director
-    thickness hd = a_z . dh.
-
-For dh = n this reduces analytically to `_cpenta6_reference_stiffness`, which is
-why the untilted case keeps that path verbatim.
+Projects the mid-plane triangle onto the plane perpendicular to the shear director. The edge geometry controls the interpolation, the tied transverse shear components and the internal modes.
 """
 function _cpenta6_reference_stiffness_tilted(coords::AbstractMatrix{Float64},
                                            E::Float64, nu::Float64, dh)
@@ -12785,50 +11983,7 @@ end
 """
     _cpenta6_reference_stiffness(coords, E, nu) -> Ke (18x18)
 
-Reference-matched CPENTA6, recovered from the reference solver's own element
-matrices and per-subcase stress output on a 46-geometry extraction corpus
-(DIAGNOSTICS/2026Q3/CPENTA_K_FORENSICS_2026_08_05, stages 1-21):
-
-  - isoparametric strains, 3-interior-point triangle x 2-point z quadrature;
-  - assumed (MITC3-tied) covariant transverse shear per z level, tied at the
-    triangle mid-edges with the linear-variation mode scaled by the SHELL
-    reference coefficients u = 3*La/P, v = 3*Lb/P of the layer triangle;
-  - three condensed incompatible modes phi = (1 - z^2) per displacement
-    direction, Wilson-Taylor center-Jacobian corrected;
-  - a twist-shear rigidity correction subtracted in the z-odd tying basis:
-        dW = (G*A2/hz^3) * [f11 f12; f12 f22]  on (grA_odd, gsB_odd),
-        f11 = (9/4)(14 + y^2 + z^2 - yz) / (187 + 14 Q)
-        f12 = (9/4)(-5 + z^2 - xz - yz) / (187 + 14 Q)
-        f22 = f11 with x <-> y,   Q = (x-z)^2 + (y-z)^2 + z^2,
-    in the dimensionless mid-plane triangle invariants x = |a|^2/A2,
-    y = |b|^2/A2, z = a.b/A2;
-  - an even-mode c-column rigidity correction subtracted in the z-even tying
-    basis (recovered 2026-08-05, three independent recognition routes,
-    adversarially cross-verified): with mid-plane edge lengths La, Lb, Lc,
-    u = 3La/P, v = 3Lb/P,
-        ds  = (2 - (Lb+Lc)(La+Lb-Lc)(La+Lc-Lb)/(La Lb Lc))/36
-        dr  = ds with La <-> Lb applied to the second factor pair
-        Dss = (La^2 - Lc^2 + Lb Lc)/(27 Lb Lc),  Drr = mirror,
-        Drs = (2(La^3+Lb^3) - 6 La Lb (La+Lb) - Lc(La^2+Lb^2)
-               - 2 Lc^2 (La+Lb) - 3 La Lb Lc + Lc^3)/(216 La Lb Lc)
-        dW_even column 3 = (G/hz) * (f13, f23, f33),
-        f13 = y*u*ds + z*v*dr,  f23 = -(z*u*ds + x*v*dr),
-        f33 = y*u^2*Dss + x*v^2*Drr + 2*z*u*v*Drs.
-    ds, dr are the reference's first-moment defects of the c-mode influence
-    field relative to the naive int(s) = int(r) = 1/6; Dss, Drr, Drs the
-    second-moment defects (one exactly-snapping gauge). With both corrections
-    every straight wedge of the 70-geometry extraction corpus reproduces the
-    reference K to print precision (~2e-7 relF; previously 5.6e-2 worst).
-  - when the element axis is TILTED relative to the mid-plane normal, the whole
-    construction above is applied in the frame perpendicular to the recovered
-    director `_cpenta6_director` (stage 30, 2026-08-06), which takes the tilted
-    corpus (76 decks, 9 base triangles) from worst 1.6e-1 / median 7.8e-2 to
-    worst 1.3e-2 / median 5.9e-3, and tapered/twisted wedges from 8.9e-2 to
-    9.3e-3. Untilted elements keep this path bit-for-bit.
-
-The residual on tilted wedges is no longer the director: with the exactly
-stress-measured director the same 6e-3 remains, so what is left is how the two
-rigidity laws and the bubble condensation transfer to the tilted frame.
+Builds the wedge stiffness from the projected triangle, tied transverse shear and condensed internal modes. Tilted wedges use the director computed by _cpenta6_director.
 """
 function _cpenta6_reference_stiffness(coords::AbstractMatrix{Float64}, E::Float64, nu::Float64)
     dh = _cpenta6_director(coords)
@@ -12931,13 +12086,6 @@ function _cpenta6_reference_stiffness(coords::AbstractMatrix{Float64}, E::Float6
         dW = scale .* [f11 f12 0.0; f12 f22 0.0; 0.0 0.0 0.0]
         Ke .-= To' * dW * To
 
-        # even-mode c-column rigidity correction (subtracted; reference-recovered
-        # closed form, 2026-08-05 stage 23-26: first-/second-moment defects of the
-        # c-mode influence field, homogeneous in the mid-plane edge lengths).
-        # With this term every straight (vertical or tapered-base-prism) wedge in
-        # the 70-geometry extraction corpus reproduces the reference K to
-        # print precision (~2e-7 relF); tilted directors remain a documented
-        # open refinement.
         La = sqrt(dot(a, a)); Lb = sqrt(dot(b, b)); Lc = norm(b .- a)
         if La > 1e-30 && Lb > 1e-30 && Lc > 1e-30
             Pper2 = La + Lb + Lc
@@ -12966,11 +12114,6 @@ function stiffness_cpenta6(coords::AbstractMatrix{Float64}, E::Float64, nu::Floa
     B  = zeros(6, 18)
     DB = zeros(6, 18)
 
-    # 2026-08-05: the default is the reference-matched formulation recovered
-    # from the reference solver's own element matrices (see
-    # _cpenta6_reference_stiffness). The plain isoparametric quadrature
-    # variants below are retained as formulation-bisect options; the former
-    # tri3_z1 reduced-z heuristic default is superseded.
     cpenta_rule = lowercase(strip(fem_env_str("JFEM_CPENTA_STIFFNESS_INTEGRATION", "reference")))
     if cpenta_rule in ("reference", "reference", "mitc")
         return _cpenta6_reference_stiffness(coords, E, nu)

@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "ACA04",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Independent analytical equation verification",
   "artifact_provenance": "Author-generated decks; actual JFEM numerical fields; independently computed analytical reference equations. No third-party deck or figure redistribution.",
   "files": {
     "case.json": {
-      "sha256": "2f7db4a9c54495671a242529eae2c493899e62a163bc663a5ab36358c0397474",
-      "bytes": 10151
+      "sha256": "001aef3a411dc549c91cefce767635f05f45c6db9c54f490cb57d42e0123ed88",
+      "bytes": 10187
     },
     "case_card.pdf": {
-      "sha256": "bc6aae0f3ffe6cd4a1015d9434b868428bf87345c5ff1834af6044ca8e57b73a",
-      "bytes": 1069843
+      "sha256": "9b8b7111eaedb62be8e1c0efbb8f70b5601d4c4fe6007e6c2a2588a86ce60991",
+      "bytes": 1069815
     },
     "case_card_receipt.json": {
-      "sha256": "45cd7c6346ddf2f8cb862b1a026acb7e4c94c3d2bf0d65f4044be7b7648ae5e9",
-      "bytes": 1284
+      "sha256": "65e27baa6e66baa55862348245281e857f83404ebedf527712c00fd08e9a1e41",
+      "bytes": 1264
     },
     "case_definition.json": {
       "sha256": "0f4ddc2275a064984fdb8d2015a97b01e47ac8169e2b08e63efc7b025ddfda3a",
@@ -103,8 +103,8 @@
       "bytes": 1479012
     },
     "results/results.json": {
-      "sha256": "0acb0a3d655fbb3215ff4ed6b9b205502891159435f3e16e8ced4a90351b225f",
-      "bytes": 12643
+      "sha256": "48f547d6eaee7e3f306b00cc3d5566159414d2f881b6759ddbd3328d49af7ad8",
+      "bytes": 12651
     },
     "results/run_receipts.json": {
       "sha256": "ace6d97fcf9863fee43ce1dfa904df1fa1c0e06a189f596a71a3202a3705c9aa",
@@ -151,8 +151,8 @@
       "bytes": 7010
     },
     "results/solver_source_sha256.json": {
-      "sha256": "2cc88c460d5e7e531b2e6abcaf992bcb799c8f0af9f9fdfd5af0ec823c21b888",
-      "bytes": 5884
+      "sha256": "8e92d68658b9742b1d920b6c4c96a1b1ffd0e7c1f18498dad980f5bace60b9c2",
+      "bytes": 5892
     },
     "results/visual_data.json": {
       "sha256": "cac65a796e837b1d0db5782c60b79fef0f477320956dafbc692df7898971eef5",

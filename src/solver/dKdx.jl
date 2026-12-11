@@ -156,9 +156,10 @@ work-dual congruences still have to wrap `dKe`; the current local derivative
 kernels build only the projected basic matrix.  Node-coordinate derivatives
 already use full-model finite differences and bar-only variables do not touch
 CQUAD4/CTRIA3, so neither is restricted here. The function name is retained
-for callers predating the triangle normal-moment map.
+for callers predating the triangle normal-moment map. Full SOL101 response
+replays may accept the finite-warp map because both perturbed solves apply it.
 """
-function _guard_mapped_quad4_local_dkdx!(dv, model, id_map, node_coords; response_context=false)
+function _guard_mapped_quad4_local_dkdx!(dv, model, id_map, node_coords; response_context=false, allow_warp=false)
     dv_type = string(dv["type"])
     dv_type in ("bar_area", "node_coord") && return nothing
     haskey(model, "CSHELLs") || return nothing
@@ -221,24 +222,9 @@ function _guard_mapped_quad4_local_dkdx!(dv, model, id_map, node_coords; respons
             active_snorm = pq !== nothing && FEM.quad4_snorm_pq_has_active_rows(pq)
         end
 
-        active_warp = false
-        if warp_on
-            center = (points[1] + points[2] + points[3] + points[4]) / 4.0
-            local_xy = zeros(4, 2)
-            coords3d = zeros(4, 3)
-            @inbounds for k in 1:4
-                dp = points[k] - center
-                local_xy[k,1] = dot(dp, v1)
-                local_xy[k,2] = dot(dp, v2)
-                coords3d[k,1] = points[k][1]
-                coords3d[k,2] = points[k][2]
-                coords3d[k,3] = points[k][3]
-            end
-            active_warp =
-                FEM.quad4_finite_warp_displacement_map(local_xy, coords3d) !== nothing
-        end
+        active_warp = warp_on && _dkdx_quad4_has_warp(points, v1, v2)
 
-        if active_snorm || active_warp
+        if active_snorm || (active_warp && !allow_warp)
             maps = active_snorm && active_warp ? "PARAM,SNORM and finite-warp" :
                    active_snorm ? "PARAM,SNORM" : "finite-warp"
             eid = get(el, "ID", eid_key)
@@ -252,6 +238,36 @@ function _guard_mapped_quad4_local_dkdx!(dv, model, id_map, node_coords; respons
         end
     end
     return nothing
+end
+
+function _dkdx_quad4_has_warp(points, v1, v2)
+    center = (points[1] + points[2] + points[3] + points[4]) / 4.0
+    local_xy = zeros(4, 2)
+    coords3d = zeros(4, 3)
+    @inbounds for k in 1:4
+        dp = points[k] - center
+        local_xy[k,1] = dot(dp, v1)
+        local_xy[k,2] = dot(dp, v2)
+        coords3d[k,1] = points[k][1]
+        coords3d[k,2] = points[k][2]
+        coords3d[k,3] = points[k][3]
+    end
+    return FEM.quad4_finite_warp_displacement_map(local_xy, coords3d) !== nothing
+end
+
+function _sol101_warped_thickness_dv(dv, model, id_map, coords)
+    dv["type"] == "shell_thickness" && solver_env_bool("JFEM_Q4_WARP_TRANSFORM", true) || return false
+    selected = Set(_dkdx_id_key.(dv["pids"]))
+    frame_mode = q4_frame_mode_from_env("JFEM_Q4_FRAME_MODE_STATIC")
+    for el in values(get(model, "CSHELLs", Dict()))
+        nodes = el["NODES"]
+        length(nodes) == 4 && _dkdx_id_key(el["PID"]) in selected || continue
+        all(n -> haskey(id_map, n), nodes) || continue
+        points = ntuple(i -> SVector{3,Float64}(view(coords, id_map[nodes[i]], :)), 4)
+        v1, v2, _ = shell_element_frame_quad4(points..., frame_mode)
+        _dkdx_quad4_has_warp(points, v1, v2) && return true
+    end
+    return false
 end
 
 """

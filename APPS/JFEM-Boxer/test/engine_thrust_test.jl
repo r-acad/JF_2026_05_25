@@ -9,7 +9,7 @@ function thrust_params()
         "planform.sweep"=>12.,"planform.dihedral"=>3.,"planform.twist_tip"=>-2.,
         "box.rib_pitch"=>.25,"box.stringer_pitch"=>.2,"mesh.elements_between_ribs"=>2,
         "mesh.elements_spar_height"=>2,"mesh.aero_chord_points"=>9,"airfoil.n_points"=>31,
-        "loads.method"=>"analytic","loads.lift_total"=>0.,"loads.torque_y"=>0.,
+        "loads.match_aircraft_lift"=>false,"loads.method"=>"analytic","loads.lift_total"=>0.,"loads.torque_y"=>0.,
         "loads.load_factor"=>1.5,"loads.structure_inertia"=>false,"fuel.enabled"=>false,
         "loads.cases"=>Any[],"output.solution"=>"101",
         "engines.items"=>Any[

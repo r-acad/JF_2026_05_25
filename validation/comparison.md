@@ -15,7 +15,7 @@ the primary verdict. Every nested convergence case is included in a full run.
 
 ## Family: macneal_harder
 
-| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | MH_curved_beam_in_plane | tip_disp_in_plane | 0.08734 | 0.0775097 | 0.112553 | 0.02 | FAIL | 0.0775097 | 3.22972e-11 | 0.001 | HISTORICAL_PASS |
 | MH_curved_beam_refined | tip_disp_in_plane | 0.08734 | 0.0882676 | 0.0106204 | 0.02 | PASS | 0.0882676 | 2.60861e-10 | 0.001 | HISTORICAL_PASS |
@@ -32,7 +32,7 @@ the primary verdict. Every nested convergence case is included in a full run.
 
 ## Family: classical
 
-| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | TG_plate_uniaxial_buckling | first_buckling_lambda | 7.592e+07 | 7.70672e+07 | 0.0151106 | 0.03 | PASS |  |  |  |  |
 | TG_plate_uniaxial_buckling | preload_ux_node_36 | -4.76191e-12 | -4.7619e-12 | 2.50255e-09 | 0.001 | REGRESSION_PASS | -4.76191e-12 | 2.50255e-09 | 0.001 | HISTORICAL_PASS |
@@ -42,14 +42,14 @@ the primary verdict. Every nested convergence case is included in a full run.
 
 ## Family: mystran_xref
 
-| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | MYSTRAN_sol101_simple | T1_node_1013 | 0.0030625 | 0.0030625 | 0 | 0.02 | REGRESSION_PASS | 0.0030625 | 0 | 0.001 | HISTORICAL_PASS |
 | MYSTRAN_sol105_buckling | lambda_1 | 10280.8 | 10358.2 | 0.00752233 | 0.05 | PASS | 10358.2 | 3.61679e-07 | 0.001 | HISTORICAL_PASS |
 
 ## Family: crm
 
-| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | CRM_wingbox_modal | eigenvalue_mode1 | 111.776 | 111.749 | 0.000249131 | 0.05 | REGRESSION_PASS | 111.776 | 0.000249131 | 0.005 | HISTORICAL_PASS |
 | CRM_wingbox_modal | eigenvalue_mode2 | 990.31 | 990.082 | 0.000230533 | 0.05 | REGRESSION_PASS | 990.31 | 0.000230533 | 0.005 | HISTORICAL_PASS |
@@ -59,7 +59,7 @@ the primary verdict. Every nested convergence case is included in a full run.
 
 ## Family: academic_analytical
 
-| case_id | quantity | reference | JFEM | rel_err | tol | verdict | parity ref | parity rel_err | parity tol | parity |
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
 | ACA01_static | tip_y | 0.00114286 | 0.00114286 | 1.49127e-08 | 0.005 | PASS |  |  |  |  |
 | ACA01_modal | bending_eigenvalue_1 | 166.93 | 166.93 | 5.87805e-08 | 0.01 | PASS |  |  |  |  |

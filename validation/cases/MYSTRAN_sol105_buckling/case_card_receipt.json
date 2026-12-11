@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "MYSTRAN_sol105_buckling",
-  "built_utc": "2026-10-19T10:12:29.579696+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "8a3be3d3c22e1fedd080e2aadb331787c4a149d38b94c4eb314aeeaf1962fb87",
+  "case_metadata_sha256": "f9cc0add2063fa67b19cb447e52bb360581e57043a83992717d8552406d6a2bd",
   "visual_data_sha256": "7288bbc599332f34b594b255187c3026a13eadd01d76946466729d9f56d2fdbd",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "8608f5c417b947783f21dc9796fe947ca9f3311111b2a0e090ea4db2e4e0a0d6",
+    "case_card.pdf": "e54e8cdded117be7834c4093ad55636173ebd55c8d39d76934d14e169ffb3d88",
     "metrics.csv": "d5058b4c03bf77d73014f2d55d6a6a934a3dd63c12411985f1fc4f5dc0c126f8",
     "figures/deformation.png": "b625a6384e6c0987e2b1b7d66221821e932ef8b7baeac4f45a42b6d65262e3ec",
     "figures/deformation.svg": "ff49c78ae8b1048a379e9070fbeb97b6b71770837c1137f3773c1f5a041722f6",

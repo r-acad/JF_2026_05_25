@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "BA_cylinder_axial_buckling",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Analytical screening; finer extraction remains partial",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "232ebc59e3a234510b9d57cd3319f242bdaf5b6104c6d46c5b9b07a21a6bc79e",
-      "bytes": 4920
+      "sha256": "bc6ae63b71a075c8a7fe2b7f8d3ccf5fa59fedd7fdb577b48243925a37a8b216",
+      "bytes": 4961
     },
     "case_card.pdf": {
-      "sha256": "bf7b67ec0d8098ea3bd8beb5bd8bf96488ec8f25d78d6f616838da47e063d2ce",
-      "bytes": 539853
+      "sha256": "5f777e08be0bd04fa55c36e6cd04971302e48d3aec4a3d1378102e3a5966fd60",
+      "bytes": 539830
     },
     "case_card_receipt.json": {
-      "sha256": "e497d23a68f72818831669b8084aa2edf4e7c9f95766e7cfbca9e775e9028451",
-      "bytes": 1305
+      "sha256": "0d5db9c0219a93659f0200abe7cb467cceb2ea51d994f2406652b6cd3318d384",
+      "bytes": 1285
     },
     "convergence/N16x04/model.bdf": {
       "sha256": "02b5a35a689dffbb39e12159fc410dc33cc04656b3b8c11bf80b62180f4206b7",
@@ -35,8 +35,8 @@
       "bytes": 34287
     },
     "convergence/N16x04/results/provenance.json": {
-      "sha256": "a4c7b00c901a15398839e764037a6a1c69548aea00b06185aabac5914a579ef4",
-      "bytes": 1235
+      "sha256": "610a721f5e450fb41481f85b7049e573aa6e71ce907d4a146406a67209af072b",
+      "bytes": 1243
     },
     "convergence/N16x04/results/results.json": {
       "sha256": "3423941006117decbf2e2f000d523fe411a4de776a62cc28635381f07ac80a6a",
@@ -67,8 +67,8 @@
       "bytes": 26328
     },
     "diagnostics/N32x08/results/provenance.json": {
-      "sha256": "038ebeaa289c3aed94eca5055de88ba4c4a0d5d31febb3ba92f692479dfba28b",
-      "bytes": 1253
+      "sha256": "fabfb96405b0a8fca7ce67ae66d958364432535bdec4bfa8b95cf178ea4e5c83",
+      "bytes": 1261
     },
     "diagnostics/N32x08/results/results.json": {
       "sha256": "2f1f6b7d2d31b7911bfc844dba21ee73977fe58520c8bb69f74bf8b710c4a971",
@@ -107,8 +107,8 @@
       "bytes": 465
     },
     "model.bdf": {
-      "sha256": "58a07aa2f3859624c16db32e53d898fe78e43c34a9312f9f6c0d0b36ef035f70",
-      "bytes": 4614
+      "sha256": "f629b8ec51b94abac07c109954b10d083a2a9c7ff86c2bc707b48a5f104c1262",
+      "bytes": 4400
     },
     "results/cylinder_axial_buckling.BUCKLING.JSON": {
       "sha256": "9c225beeecbc91cc6b9d796f3b19a7b6323c333bcef269a0fd2a8e9124ecbebb",
@@ -127,8 +127,8 @@
       "bytes": 244
     },
     "results/provenance.json": {
-      "sha256": "c2461115f05309f722592e6b3812f28fa6e9e2542d5a16443570d5146ad91445",
-      "bytes": 1178
+      "sha256": "8368ecde4f854d457e1cc0434b53759e84b9d0095b4a0f76009c889c10bda2f4",
+      "bytes": 1461
     },
     "results/results.json": {
       "sha256": "13ab39e2d592cc5c4a2e15f938f4d3ec4edf157b4f60806985510186d7d58b57",

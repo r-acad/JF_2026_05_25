@@ -21,6 +21,12 @@ eq(R.peakDescription(peak),'Max |u|: GRID 71 · PIDs 12, 25; GRID 902 · no inci
 eq(R.peakProperties([NaN,0,0],[3],elements),{maximum:null,nodes:[],pids:[]});
 eq(R.peakProperties([0,0,0,0,0,0],[3,6],new Map()).nodes,[{id:3,pids:[]},{id:6,pids:[]}]);
 eq(R.peakDescription(R.peakProperties([0,0,0,0,0,0],[3,6],new Map())),'All 2 GRIDs have zero translation; no unique maximum');
+const solved={disp:Float32Array.of(-2,0,1),rotation:Float32Array.of(0,1,0),maxDisp:Math.sqrt(5)};
+const ultimate=R.staticShape(solved,1.5);eq(Array.from(ultimate.shape),[-3,0,1.5]);eq(ultimate.rotation[1],1.5);
+eq(ultimate.maxDisp,1.5*Math.sqrt(5));eq(R.staticShape(solved).shape[0],-2);
+eq(R.stressSummary('-10 to 50 source stress units',String,1.5),'-15 to 75 source stress units');
+eq(R.stressRecord(record,{factor:1.5}).stress.z1.von_mises,6000);eq(R.stressRecord(record,{factor:1.5}).stress.z1.angle,45);
+eq(R.stressRecord({stress_units:'Pa',stress:{corners:[{grid:3,txy:-10e6}],normal_bound:20e6}},{factor:1.5}).stress,{corners:[{grid:3,txy:-15}],normal_bound:30});
 const many={maximum:1,nodes:Array.from({length:100},(_,i)=>({id:i+1,pids:[i+1]})),pids:Array.from({length:100},(_,i)=>i+1)},description=R.peakDescription(many);
 assert.match(description,/92 additional tied GRIDs/);checks++;assert.match(description,/100 PIDs total/);checks++;assert(description.length<1000);checks++;
 eq(R.buckling(3,2).factor,6);eq(R.buckling(3,2).basis,'base case preload');eq(R.buckling(3,99,true).factor,3);eq(R.buckling(3,99,true).basis,'source deck preload');

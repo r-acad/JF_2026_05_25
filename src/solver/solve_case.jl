@@ -2873,10 +2873,6 @@ end
     K_ff  = eigen_ctx.K_ff
     Kg_ff = Kg[free_dofs, free_dofs]
     buckling_timings["slice_free_matrices"] = (time_ns() - t_slice) * 1e-9
-    # JFEM_DUMP_ELEMENT_MATRICES: dump the FULL (pre-BC) global K and Kg, plus the
-    # DOF->(grid,component) map. For a single-element model this is exactly the
-    # 24x24 element K and Kg, for entry-by-entry comparison against Reference's
-    # MATPRN KGG/KDJJ. Debug hook only; no-op when unset.
     let em_prefix = strip(get(ENV, "JFEM_DUMP_ELEMENT_MATRICES", ""))
         if !isempty(em_prefix)
             try
@@ -4956,15 +4952,6 @@ end
         valid_idx[sortperm(abs.(eigenvalues[valid_idx]))] :
         valid_idx[sortperm(eigenvalues[valid_idx])]
 
-    # 2026-07-27 (strip Stage 1): the localization filter and its rescue windows are GONE.
-    # It discarded eigenvalues whose elastic strain energy was concentrated in few elements
-    # (top-element share > 12 %, top-10 share > 40 %) and then re-admitted specific ones via
-    # three descriptor windows keyed on ply_count == 9 / == 11 with h/L bands 0.0003 wide —
-    # i.e. deck fingerprints deciding which eigenvalue is reported as mode 1. Reference applies
-    # no such test. Measured: with the filter ON, 6 of 42 corpus decks were MISSING a Reference
-    # mode; with it OFF, 1. The filter introduced to fix mode selection WAS the defect.
-    # Removed here: ~887 lines of thresholds, keep/reject windows and energy-share
-    # machinery. The spectrum is now reported as found: see `sorted_idx` above.
 
     # Honor explicit EIGRL ND exactly. Blank ND with V2 present has the distinct
     # Reference meaning "all roots in range" and therefore returns the complete
@@ -5207,13 +5194,6 @@ end
         return _sol103_param_enabled(get(model, "PARAM_COUPMASS", false), false) ?
             :coupled_consistent : :reference_lumped
     end
-    # 2026-08-05 de-calibration: the reference solver's cardless default is
-    # lumped mass (PARAM,COUPMASS,-1). The previous coupled-consistent cardless
-    # default silently diverged from both the reference and from JFEM's own
-    # explicit COUPMASS handling above; on cardless single-element SOL 103
-    # probes it inflated first shell modes by +18..+19% (registry-corpus run of
-    # 2026-08-05). Forcing lumped reproduces the
-    # reference first modes to full print precision.
     return solver_env_bool("JFEM_SOL103_SHELL_COUPLED_MASS_DEFAULT", false) ?
         :coupled_consistent : :reference_lumped
 end

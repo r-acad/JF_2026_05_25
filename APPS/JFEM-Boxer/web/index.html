@@ -97,6 +97,7 @@
     </div>
     <div class="workspace-live">
       <span id="manual-mesh-action" hidden></span>
+      <label class="live-switch" title="Compute reserve factors after a successful SOL101 run"><input id="auto-reserve-factors" type="checkbox" role="switch"><span>Auto Reserve Factors</span></label>
       <label id="autosave-label" class="live-switch" title="Save settled geometry, property, load, notes and design-variable edits automatically. Enabling chooses the Study file once; view changes alone do not trigger a save."><input id="auto-save" type="checkbox" disabled><span>Autosave</span></label>
       <label class="live-switch" title="Automatically rebuild after parameter edits"><input id="auto-mesh" type="checkbox" checked><span>Live mesh</span></label>
       <span id="jfem-running" class="jfem-running" role="status" aria-live="polite" hidden>JFEM is running</span>
@@ -130,7 +131,7 @@
 
   <div id="workspace-body" class="workspace-body">
   <aside id="sidebar">
-    <div class="hud-title panel-heading"><span id="workspace-title" role="heading" aria-level="2">Planform</span><button id="btn-aero-information" class="aero-info-button" type="button" title="Aerodynamics information" aria-label="Aerodynamics information" aria-haspopup="dialog" popovertarget="aero-information" hidden>i</button><button id="btn-max-drawing" class="mini" type="button" aria-pressed="false" title="Maximize the 2D drawing and its parameters">Maximize</button><button id="btn-max-aerostudy" class="mini" hidden>Maximize</button></div>
+    <div class="hud-title panel-heading"><span id="workspace-title" role="heading" aria-level="2">Planform</span><span id="workspace-title-tools" class="workspace-title-tools"></span><button id="btn-aero-information" class="aero-info-button" type="button" title="Aerodynamics information" aria-label="Aerodynamics information" aria-haspopup="dialog" popovertarget="aero-information" hidden>i</button><button id="btn-max-drawing" class="mini" type="button" aria-pressed="false" title="Maximize the 2D drawing and its parameters">Maximize</button><button id="btn-max-aerostudy" class="mini" hidden>Maximize</button></div>
     <div id="workspace-content">
       <section id="panel-mesh-actions" class="workspace-panel workspace-action-panel" data-workspace-panel="mesh" role="tabpanel" aria-labelledby="tab-mesh" hidden>
         <div id="mesh-create-slot" class="workspace-actions"><button id="btn-analyze-fem" disabled hidden title="Regenerate the FEM with the edited properties and run the selected JFEM analysis">Analyze FEM</button><button id="btn-create" disabled class="primary" title="Rebuild the FEM using the current geometry, mesh, properties and loads">Create FEM</button></div>
@@ -141,8 +142,14 @@
         <p class="pick-note">Choose a solution below. Define loading in Loads → Cases, then run all enabled cases. Follow progress in Log.</p>
         <p id="analysis-validity" class="pick-note" role="status" aria-live="polite" data-analysis-current="false">No analysis results are available. Run JFEM for this model.</p>
         <div id="analysis-runtime-options"></div>
-        <div id="analysis-policy-options"></div>
         <div id="imported-analysis" hidden></div>
+      </section>
+      <section id="panel-computerfs" class="workspace-panel workspace-action-panel" data-workspace-panel="computerfs" role="tabpanel" aria-labelledby="tab-computerfs" hidden>
+        <div class="workspace-actions"><button id="btn-compute-rfs" type="button" class="primary" disabled>Compute Reserve Factors</button></div>
+        <p id="compute-rfs-status" class="pick-note" role="status" aria-live="polite">Run a static analysis to compute reserve factors.</p>
+        <div id="analysis-policy-options"></div>
+        <div id="rf-fixity-options" data-generated-only></div>
+        <div id="rf-material-allowables"></div>
       </section>
       <details id="imported-deck-info" hidden><summary id="imported-deck-title"></summary><p>Imported deck is authoritative. Review source cases in Loads → Cases and boundary conditions in Model → Constraints. These forms are read-only; selecting a case updates the loads and constraints in the viewport. Review properties in Display → Properties or Inspect; use Analysis, Sensitivity and Results normally. Read Nastran replaces the deck; New Study returns to generated geometry. Save Study embeds the complete source, including INCLUDE content. TOML describes generated lifting surfaces only.</p><ul id="imported-deck-warnings"></ul></details>
       <div id="form"><p class="muted">reading parameters&hellip;</p></div>
@@ -332,7 +339,7 @@
         </div>
         <fieldset id="loft-cut-controls" class="geometry-appearance" disabled>
           <legend>Spanwise loft cuts</legend>
-          <label class="layer"><input id="show-loft-cuts" type="checkbox"><span>Show loft intersections</span></label>
+          <label class="layer"><input id="show-loft-cuts" type="checkbox" checked><span>Show loft intersections</span></label>
           <label class="display-control">Color<input id="loft-cut-color" type="color" value="#00ffff" aria-label="Loft intersection color"></label>
           <label class="layer" title="Intersect all loaded reference surfaces at the same span positions as the loft, using their current placement and scale. Reference cuts can remain visible while the reference surface is hidden."><input id="show-reference-loft-cuts" type="checkbox"><span>Cut reference geometry</span></label>
           <label class="display-control">Reference color<input id="reference-loft-cut-color" type="color" value="#ff40d8" aria-label="Reference intersection color"></label>
@@ -569,6 +576,10 @@
         </div>
 
         <div id="result-controls" hidden>
+          <label class="display-control" id="result-basis-control">Stress and deformation
+            <select id="result-basis"><option value="limit">LIMIT</option><option value="ultimate">ULTIMATE</option></select>
+          </label>
+          <p id="result-basis-note" class="pick-note" hidden></p>
           <div class="sub-title">Deformed shape</div>
           <div class="hud-row"><button id="btn-real-scale" class="mini" aria-pressed="false" title="Show actual static translations and rotations, with magnification exactly one">Real scale (1:1)</button><button id="btn-auto-scale" class="mini" title="Magnify the peak deflection to fit the model">Auto magnify</button></div>
           <p id="comparison-scale" class="pick-note"></p>
@@ -682,7 +693,7 @@
 <div id="viewport-legends" hidden aria-label="Active result color scales"></div>
     <div id="result-notices">
       <div id="nonlinear-viewport-warning" class="nonlinear-warning" role="status" hidden></div>
-      <div id="stale-results-viewport-warning" class="nonlinear-warning" role="status" hidden></div>
+      <div id="stale-results-viewport-warning" class="nonlinear-warning" hidden><span role="status"></span> <button type="button" id="stale-analyze-fem" hidden>Analyze FEM</button></div>
       <div id="comparison-key" hidden aria-label="Analysis comparison key"></div>
     </div>
     <div id="load-clock" hidden aria-label="SOL106 load progress">

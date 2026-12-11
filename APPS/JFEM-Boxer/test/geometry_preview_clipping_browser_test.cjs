@@ -1,7 +1,7 @@
 'use strict';
 // Real geometry preview, before any FEM is generated.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const [url,out,modulePath='playwright',studyPath=path.join(__dirname,'../examples/test1/test1.wingfem.json')]=process.argv.slice(2),{chromium}=require(modulePath);
+const [url,out,modulePath='playwright',studyPath=path.join(__dirname,'../examples/CASA_212/CASA_212.wingfem.json')]=process.argv.slice(2),{chromium}=require(modulePath);
 (async()=>{
  fs.mkdirSync(out,{recursive:true});const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}),page=await browser.newPage({viewport:{width:1750,height:1150}}),errors=[],requests=[],checks=[],depths=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST')requests.push(new URL(r.url()).pathname);});

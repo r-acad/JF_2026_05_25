@@ -68,7 +68,8 @@ const EXTRA_STYLE = {
   BAR_AXES:     { color: "#4cc38a", label: "Bar local x/y/z axes" },
 };
 
-const DEFAULT_HIDDEN = new Set(["NODES", "UNDEFORMED", "AERO_SURFACE", "AIRFOIL_SECTIONS", "REFERENCE_AERO", "VLM_MESH", "VLM_PRESSURE", "VLM_FORCES", "SHELL_AXES", "MATERIAL_AXES", "BAR_AXES", "COORDINATE_SYSTEMS"]);
+// A new FEM shows the aerodynamic loft, translucent while no displacement shape is displayed, and its span cuts.
+const DEFAULT_HIDDEN = new Set(["NODES", "UNDEFORMED", "AIRFOIL_SECTIONS", "REFERENCE_AERO", "VLM_MESH", "VLM_PRESSURE", "VLM_FORCES", "SHELL_AXES", "MATERIAL_AXES", "BAR_AXES", "COORDINATE_SYSTEMS"]);
 
 /* A mode is animated at a fixed, comfortable rate rather than its real
    frequency, which would be a blur above the first few modes. */
@@ -143,6 +144,7 @@ const state = {
   aeroDisplay: null,
   geometryPreview: null, geometryModelSignature:null, geometryPreviewFitOnLoad:true,
   loftCuts: null,
+  temporaryHide: { geometry: null, fe: null }, temporaryHideChanging: false,
   layerGroupControls: new Map(),
   layerGroupCollapsed: new Map(),
   deckUrl: null,
@@ -389,7 +391,7 @@ const CASE_FIELDS = [
   ["speed_of_sound", "Speed of sound (m/s)", "aero.speed_of_sound"],
   ["alpha", "Angle of attack (deg)", "aero.alpha", "vortex_lattice"],
   ["torque_y", "Added y torque (N m)", "loads.torque_y"],
-  ["load_factor", "Limit case multiplier", "loads.load_factor"],
+  ["load_factor", "Physical case scale", "loads.load_factor"],
   ["follower_forces", "Follower forces (SOL101 / SOL106)", "loads.follower_forces"],
   ["fuel_percent", "Fuel status (%)", "loads.fuel_percent"],
   ["structure_inertia", "Include structural inertia", "loads.structure_inertia"],
@@ -478,7 +480,7 @@ const HELP_TOPICS = {
     "Each named case is a separate loading condition on the same structural model. Select a case to edit it. Add creates a new case using case 1 as a starting point; Duplicate copies the selected case. All values in new cases are independent.",
     "Prescribed lift: enter the total lift on this half lifting surface and choose its spanwise distribution. Aerodynamic (VLM): enter air speed, density and angle of attack; the solver uses the lifting-surface camber, sweep, twist and dihedral to compute lift and induced drag.",
     "Aircraft lift target: optionally match half-wing lift to complete-aircraft mass × 9.80665 × maneuver load factor n / 2. Prescribed loading replaces its total lift; VLM solves angle of attack at the entered speed and atmosphere. This assumes symmetric flight and main-wing lift carrying the full aircraft demand. The separate Load multiplier still applies once afterward. Fuel fill and inertia accelerations remain explicit case inputs.",
-    "Added y torque is a total couple about global y, distributed to the RBE3 centers. Positive follows the right-hand rule. The limit case multiplier defaults to 1 and defines the physical LIMIT case. Analysis / Sizing load policy applies the separate strength safety factor (default 1.5) and buckling policy factor (default 1) when assessing reserve factors. It scales forces and moments together; a negative value reverses them. It does not calculate an aircraft maneuver load factor.",
+    "Added y torque is a total couple about global y, distributed to the RBE3 centers. Positive follows the right-hand rule. Physical case scale defaults to 1. It scales the forces and moments used in the LIMIT solve. A negative scale reverses them. The maneuver load factor sets the aircraft acceleration. Under Analysis / Compute RFs, the LIMIT to ULTIMATE strength factor defaults to 1.5 and the buckling policy factor defaults to 1.",
     "Aerodynamic forces and moments act at their assigned main-box or movable-surface RBE3 centers. Beyond either structural tip, massless RBE3 references transfer the load to its terminal rib. Prescribed spanwise lift and added torque remain main-box inputs; VLM panel forces are assigned by the control footprint. Fuel and structural inertia act at mid-bay mass RBE3 centers. A transferred force carries its lever-arm moment so the complete force and moment resultant is preserved. Display > Loads&Constraints > Applied moments shows these couples; inspect the RBE3 or its reference GRID for signed source contributions. The Log reports transfer checks and the terminal moment breakdown.",
     "To enable follower forces: open Cases, select the case under Case to edit, and check Follower forces (SOL101 / SOL106). Repeat for other cases as needed. In Analysis choose Linear static (101) or Nonlinear comparison (106 + 101), then Run in JFEM. The checkbox and status below it show the selected case's setting; study and TOML files preserve it.",
     "SOL106 rotates each station's FORCE direction with its rotation vector; SOL101 retains the first-order load stiffness about zero rotation. Mass inertia forces and all applied moments remain fixed in global axes. VLM pressures are generated once on the undeformed lifting surface. Turning Follower forces off keeps all loads fixed. Normal modes (103) ignores applied loads, and follower forces are not supported for Buckling (105).",
@@ -596,7 +598,39 @@ function parameterRow(spec, values) {
   input.id = "p-" + spec.key; input.title = helpText || "";
   input.addEventListener("input", () => { parameterEdited(spec.key,{minimumDraft:globalThis.WingMinimumGaugeInputs?.isMinimumKey(spec.key)===true}); if (["output.solution","output.n_modes","output.buckling_max_factor","output.buckling_compact","output.include_aero_shells","nonlinear.method"].includes(spec.key)) updateCaseAnalysisNote(); });
   input.addEventListener("change", () => { commitMinimumGaugeEdit(spec.key); parameterEdited(spec.key); if (["output.solution","output.n_modes","output.buckling_max_factor","output.buckling_compact","output.include_aero_shells","nonlinear.method"].includes(spec.key)) updateCaseAnalysisNote(); });
-  row.appendChild(input); return row;
+  if (spec.key === "jfem.output_dir") {
+    const controls = document.createElement("div");
+    controls.className = "output-folder-controls";
+    const browse = document.createElement("button");
+    browse.type = "button";
+    browse.textContent = "Browse…";
+    browse.setAttribute("aria-label", "Choose results folder");
+    browse.onclick = async () => {
+      browse.disabled = true;
+      try {
+        const selection = await pickModelPath({mode:"folder",path:input.value});
+        if (selection.cancelled) return;
+        if (!selection.path) {
+          input.focus();
+          log(selection.reason || "Enter the results folder path.", "warn");
+          return;
+        }
+        input.value = selection.path;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        input.dispatchEvent(new Event("change", {bubbles:true}));
+      } catch (error) {
+        log(error.message, "warn");
+        input.focus();
+      } finally {
+        browse.disabled = false;
+      }
+    };
+    controls.append(input, browse);
+    row.appendChild(controls);
+  } else {
+    row.appendChild(input);
+  }
+  return row;
 }
 
 const WORKSPACE_TABS = [
@@ -606,7 +640,7 @@ const WORKSPACE_TABS = [
   ["Model", "sections", "Stringers"], ["Model", "ribproperties", "Ribs"], ["Model", "sparproperties", "Spars"], ["Model", "leproperties", "Leading Edge"], ["Model", "nonstructural", "Mass"], ["Model", "supports", "Constraints"],
   ["Summary", "weights", "Mass properties"], ["Summary", "summary", "General"],
   ["Loads", "cases", "Cases"], ["Loads", "vlmmesh", "VLM settings"], ["Loads", "aerostudy", "Aerodynamics"], ["Loads", "loadplots", "Load plots"], ["Loads", "potato", "Potato"],
-  ["Solve", "analysis", "FE Analysis"], ["Solve", "sensitivity", "Sensitivity"], ["Solve", "results", "FE Results"], ["Solve", "stressreport", "Stress Report"], ["Solve", "sensitivityresults", "Sensitivity"], ["Solve", "deck", "Deck"], ["Solve", "log", "Log"],
+  ["Solve", "analysis", "FE Analysis"], ["Solve", "computerfs", "Compute RFs"], ["Solve", "sensitivity", "Sensitivity"], ["Solve", "results", "FE Results"], ["Solve", "stressreport", "Stress Report"], ["Solve", "sensitivityresults", "Sensitivity"], ["Solve", "deck", "Deck"], ["Solve", "log", "Log"],
   ["View", "display", "Entities"], ["View", "displayfilter", "Filter"], ["View", "displaygeometry", "Geometry"], ["View", "displayaerodynamics", "Aerodynamics"], ["View", "displayreference", "Reference Geometry"], ["View", "displayloads", "Loads&Constraints"], ["View", "displayproperties", "Properties"], ["View", "displayappearance", "Appearance"], ["View", "displaylabels", "Axes & labels"], ["View", "displayenvironment", "Environment"], ["View", "displaymass", "Mass properties"], ["View", "inspect", "Inspect"],
   ["Utils", "feedit", "Utils"],
 ];
@@ -614,7 +648,7 @@ const WORKSPACE_GROUP_TAB = {
   "Planform": "planform", "Airfoils": "airfoils", "Loft": "loft", "Movable surfaces": "movablesurfaces", "Movable structures": "movablestructure", "Torsion box": "box", "Ribs": "ribs", "Fuel tank": "fuel", "Mesh": "mesh", "Material": "material",
   "Shell properties": "shells", "Beam sections": "sections", "RBE3 and supports": "supports", "Weights": "weights", "Leading edge": "leadingedge",
   "Rib properties": "ribproperties", "Spar properties": "sparproperties", "Leading-edge properties": "leproperties", "Materials": "material", "Stringer layout":"stringerlayout",
-  "Load cases": "cases", "VLM settings": "vlmmesh", "Sensitivity":"sensitivity", "Analysis": "analysis", "Sizing load policy":"analysis", "JFEM solver": "analysis",
+  "Load cases": "cases", "VLM settings": "vlmmesh", "Sensitivity":"sensitivity", "Analysis": "analysis", "Sizing load policy":"computerfs", "JFEM solver": "analysis",
   "Mass":"nonstructural", "Non-structural mass":"nonstructural", "Engines":"engines",
 };
 const WORKSPACE_CARD_TAB = { "hud-left": "display", "model-card": "summary", "results-card": "results",
@@ -630,11 +664,11 @@ const WORKSPACE_MENUS = {
   aerodynamics:{tabs:new Set(["cases","vlmmesh","loadplots","potato"]),current:"cases",label:"Loads"},
   properties:{tabs:PROPERTY_TABS,current:"shells",label:"Properties"},
   overview:{tabs:SUMMARY_TABS,current:"weights",label:"Summary"},
-  analysismenu:{tabs:new Set(["analysis","sensitivity"]),current:"analysis",label:"Analysis"},
+  analysismenu:{tabs:new Set(["analysis","computerfs","sensitivity"]),current:"analysis",label:"Analysis"},
   resultsmenu:{tabs:new Set(["results","stressreport","sensitivityresults"]),current:"results",label:"Results"},
   displaymenu:{tabs:new Set(["display","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"]),current:"display",label:"Display"},
 };
-const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","sensitivity","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"].includes(id)).map(tab => tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
+const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","computerfs","sensitivity","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"].includes(id)).map(tab => tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
 const parentTab = id => Object.keys(WORKSPACE_MENUS).find(key=>WORKSPACE_MENUS[key].tabs.has(id));
 
 function leaveInspection(){
@@ -704,6 +738,7 @@ function activateWorkspaceTab(id, options = {}) {
   }
   if (workspaceUI.maximizedTab && id !== workspaceUI.maximizedTab) setWorkspaceMaximized(null);
   syncDrawingMaximizeButton();
+  syncWorkspaceHeading();
   const selected = document.getElementById("tab-" + (parent || id));
   if (selected && selected.scrollIntoView) selected.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (options.focus && selected && selected.focus) selected.focus();
@@ -715,8 +750,8 @@ function activateWorkspaceTab(id, options = {}) {
   }
   if (id === "log" && liveLog.follow) logEl.scrollTop = logEl.scrollHeight;
   if (id === "sensitivity") state.sensitivity?.refreshContext();
-  if (id === "material") refreshMaterialAllowableEditor();
-  if (id === "stressreport") refreshStressReport();
+  if (id === "material" || id === "computerfs") refreshMaterialAllowableEditor();
+  if (id === "stressreport") refreshStressReport(true);
   if (id === "feedit") installFEEdit().refresh();
   if (["loadplots","potato"].includes(id)) refreshLoadPlots();
   if(id==='aerostudy'){installAerodynamicStudy();state.aerodynamicStudy?.sync();if(!workspaceUI.maximizedTab)setWorkspaceMaximized('aerostudy');}
@@ -888,6 +923,7 @@ function buildForm(schema, values) {
   runtimeOptions?.replaceChildren();
   const policyOptions = document.getElementById("analysis-policy-options");
   policyOptions?.replaceChildren();
+  document.getElementById("rf-fixity-options")?.replaceChildren();
   const byGroup = new Map();
   for (const spec of schema) {
     if (spec.key.startsWith("sensitivity.")) continue;
@@ -1048,6 +1084,7 @@ function buildForm(schema, values) {
     const button = document.getElementById("tab-" + id); if (button && panels.length) button.setAttribute("aria-controls", panels.map((panel) => panel.id).join(" "));
   }
   state.parameterLocks?.formBuilt();
+  syncWorkspaceHeading();
   installStringerLayout();
   syncStringerModelControls();
   syncLeadingEdgePropertiesTab();
@@ -1182,6 +1219,28 @@ function updateFollowerGuidance() {
             : "Forces retain their global directions during deformation.");
 }
 
+function syncCaseLiftBalance(){
+  const output=document.getElementById('case-lift-balance');
+  if(!output)return;
+  const loadCase=modelCases().find(item=>Number(item.id)===Number(state.editingCase));
+  const balance=loadCase?.loads?.routing_diagnostics?.vertical_balance;
+  output.hidden=state.modelDirty||!balance;
+  if(output.hidden){output.textContent='';return;}
+  const heading=document.createElement('strong');heading.textContent='Generated LIMIT loads';
+  output.replaceChildren(heading);
+  const rootOnly=state.data?.model_params?.['supports.mode']==='root';
+  for(const [label,value] of [
+    ['Full-aircraft aerodynamic lift ('+balance.lift_axis+')',balance.full_aircraft_lift_N],
+    ['Half-wing aerodynamic Fz',balance.half_wing_aero_Fz_N],
+    ['Dry-wing inertia Fz',balance.structure_Fz_N],['Fuel inertia Fz',balance.fuel_Fz_N],
+    ['Engine Fz',balance.engine_Fz_N],[rootOnly?'Net half-wing Fz (root shear)':'Net half-wing Fz',balance.net_Fz_N]
+  ]){
+    const name=document.createElement('span'),amount=document.createElement('span');
+    name.textContent=label;amount.textContent=eng(value,6)+' N';output.append(name,amount);
+  }
+  output.title='Undeformed BASIC Z forces, positive upward. For a wing supported only at the root, the support reaction has the opposite sign to net half-wing Fz.';
+}
+
 function buildLoadCaseEditor() {
   const host = document.getElementById("load-cases-editor"); if (!host) return;
   host.innerHTML = "";
@@ -1233,7 +1292,7 @@ function buildLoadCaseEditor() {
     const target=Number(info.aircraft_mass)*9.80665*Number(info.maneuver_factor)/2;
     if(info.match_aircraft_lift&&(!(Number(info.aircraft_mass)>0)||info.maneuver_factor===""||!Number.isFinite(target))){output.textContent="Enter a positive complete-aircraft mass and a finite maneuver load factor to define the lift target.";return;}
     output.textContent=info.match_aircraft_lift
-      ? "Half-wing lift target: "+eng(target,6)+" N = m g n / 2. After load multiplier: "+eng(target*Number(info.load_factor),6)+" N. Wing, engine and actual fuel inertia use -n g in BASIC Z; the net root force includes these relief loads. "+(info.method==="vortex_lattice"?"VLM solves the angle of attack at the specified flight condition.":"This target replaces the prescribed lift below.")
+      ? "Full-aircraft target nW = "+eng(2*target,6)+" N. Half-wing aerodynamic lift = "+eng(target,6)+" N"+(Number(info.load_factor)===1?".":", scaled LIMIT target = "+eng(target*Number(info.load_factor),6)+" N.")+" "+(info.method==="vortex_lattice"?"VLM solves the angle of attack at the specified flight condition.":"This target replaces the prescribed lift below.")
       : "Lift matching is off. Prescribed lift or the entered VLM flight condition determines the aerodynamic load.";
   };
   for (const [key, label, globalKey, method] of CASE_FIELDS) {
@@ -1268,11 +1327,14 @@ function buildLoadCaseEditor() {
     row.append(caption, input); host.appendChild(row);
     if(key==="maneuver_factor"){
       const preview=document.createElement("output");preview.id="case-aircraft-lift-target";preview.className="case-lift-target";preview.setAttribute("aria-live","polite");host.append(preview);
-      const hint=document.createElement("p");hint.className="case-method-note";hint.textContent="Aircraft mass includes the complete aircraft at this loading status (structure, fuel, payload and other masses). Matching assigns half of n × mass × g to this half-wing, assuming symmetric flight and that the main wing carries the full lift demand. It does not automatically change fuel fill or structural/fuel inertia accelerations; set those consistently in Fuel and inertia. The limit case multiplier scales this physical case; strength safety and buckling policy factors are separate assessment settings in Analysis.";host.append(hint);
+      if(current.match_aircraft_lift){
+        const balance=document.createElement("output");balance.id="case-lift-balance";balance.className="case-lift-target";host.append(balance);
+      }
+      const hint=document.createElement("p");hint.className="case-method-note";hint.textContent="Aircraft mass includes the complete aircraft at this loading status (structure, fuel, payload and other masses). Matching assigns half of n × mass × g to this half-wing, assuming symmetric flight and that the main wing carries the full lift demand. Matching sets structural and fuel Z acceleration to −n g. Fuel fill follows the case setting. The physical case scale applies to LIMIT loads. Analysis → Compute RFs controls the LIMIT to ULTIMATE strength factor.";host.append(hint);
     }
     if (key === "load_factor") {
       const hint = document.createElement("p"); hint.className = "case-method-note"; hint.id = "case-load-multiplier-note";
-      hint.textContent = "Default 1 preserves the physical LIMIT load case. This scales aerodynamic forces, moments, engine thrust and enabled inertia together. It is not the strength safety factor or the aircraft maneuver factor. Set separate strength and buckling factors in Analysis / Sizing load policy. Older saved multipliers are retained; review any previously used ultimate-only conversion.";
+      hint.textContent = "Default 1 preserves the physical LIMIT load case. This scales aerodynamic forces, moments, engine thrust and enabled inertia together. It is not the strength safety factor or the aircraft maneuver factor. Set separate strength and buckling factors in Analysis / Compute RFs. Older saved multipliers are retained; review any previously used ultimate-only conversion.";
       input.setAttribute("aria-describedby", hint.id); host.appendChild(hint);
     }
     if(key==="structure_inertia") {
@@ -1282,7 +1344,7 @@ function buildLoadCaseEditor() {
       const hint=document.createElement("p");hint.className="case-method-note";hint.textContent="Percentage of usable capacity after the tank Fill efficiency factor. Each bay fills upward by this percentage of its geometric height-volume relation; efficiency scales volume, mass and inertia uniformly. Each bay receives a CONM2 mass with its own CG and inertia, connected by a six-DOF RBE3. Different fuel states use separate solver decks.";host.append(hint);
     }
     if(key==="fuel_accel_z") {
-      const hint=document.createElement("p");hint.className="case-method-note";hint.textContent="Fuel weight: default (0, 0, −1) g acts downward. The limit case multiplier also scales this acceleration (−1g with the default multiplier of 1). Set all accelerations to zero for mass and inertia only. Fuel forces remain fixed in global axes, independently of aerodynamic follower forces.";host.append(hint);
+      const hint=document.createElement("p");hint.className="case-method-note";hint.textContent="Fuel weight: default (0, 0, −1) g acts downward. The physical case scale also multiplies this acceleration (−1g with the default multiplier of 1). Set all accelerations to zero for mass and inertia only. Fuel forces remain fixed in global axes, independently of aerodynamic follower forces.";host.append(hint);
     }
     if (key === "follower_forces") {
       row.classList.add("case-follower-field");
@@ -1311,7 +1373,7 @@ function buildLoadCaseEditor() {
     }
   }
   const note = document.createElement("p"); note.id = "case-analysis-note"; note.className = "case-workflow"; host.appendChild(note); updateCaseAnalysisNote();
-  refreshLiftTarget();
+  refreshLiftTarget();syncCaseLiftBalance();
   if(typeof WingUILayout!=="undefined")WingUILayout.cases(document);
   if(typeof WingEngineThrust!=='undefined' && document.getElementById('p-loads.engine_thrust')) {
     const engines=state.enginesEditor?.readDrafts?.()?.['engines.items']??JSON.parse(document.getElementById('p-engines.items')?.value||'[]');
@@ -1507,11 +1569,13 @@ function formSignature(params) {
 function syncLeadingEdgeOrientation() {
   const method = document.getElementById("p-leading_edge.rib_orientation");
   const row = document.getElementById("row-leading_edge.rib_angle");
-  if (row) row.hidden = !method || method.value !== "front_spar_angle";
+  if (row) row.hidden = !method || method.value === "flight_direction";
   if (!method || !row) return;
   let note = document.getElementById("leading-edge-orientation-note");
   if (!note) { note=document.createElement("p"); note.id="leading-edge-orientation-note"; note.className="pick-note"; row.after(note); }
-  note.textContent = method.value === "front_spar_angle" ?
+  note.textContent = method.value === "rear_spar_angle" ?
+    "Angle in plan view, measured from the local rear-spar segment at the rear datum of each rib, from its outboard direction toward the nose. At a spar kink, choose the inboard or outboard segment. 90° is perpendicular. Rib and bay numbers follow Structure > Ribs. Individual overrides take precedence. A direction that misses the aerodynamic surface falls back to flight direction and is marked red." :
+    method.value === "front_spar_angle" ?
     "Angle in plan view, measured from the local front-spar segment at each rib attachment, from its outboard direction toward the nose. At a spar kink, choose the inboard or outboard segment. 90° is perpendicular. Rib and bay numbers follow Structure > Ribs. Individual overrides take precedence. A direction that misses the aerodynamic surface falls back to flight direction and is marked red." :
     "Line of flight extends forward from each main rib?s front-spar section. Individual rib overrides take precedence.";
   method.setAttribute("aria-describedby",note.id);
@@ -1605,7 +1669,9 @@ function updateAnalysisValidity() {
   if(resultsHavePendingDrafts()&&state.sensitivityMap)clearSensitivityMap();
   const status = analysisValidity(),sensitivity=sensitivityResultValidity();
   const feAvailable=physicalResultsAvailable(),sensitivityAvailable=sensitivityResultsAvailable();
-  const stressCases=typeof WingStressReportData!=='undefined'?WingStressReportData.caseList(stressReportContext()):null;
+  const rfContext=typeof WingStressReportData!=='undefined'?stressReportContext({regions:false}):null;
+  const stressCases=rfContext?WingStressReportData.caseList(rfContext):null;
+  if(rfContext)syncRFControls(rfContext,stressCases);
   const retainedStress=state.stressReport?.report,retainedAvailable=retainedStress?.source?.studyEpoch===state.studyEpoch&&retainedStress?.includedCases?.length>0;
   const stressAvailable=!!(stressCases?.included.length||stressCases?.excluded.some(c=>c.relevant)||retainedAvailable);
   const anyCurrent=status.current||sensitivity.current||!!stressCases?.complete;
@@ -1644,7 +1710,7 @@ function updateAnalysisValidity() {
   state.propertyDisplay?.refresh();
   if(state.propertyDisplay?.enabled)updateViewportLegends();
   syncMaterialAssessmentNote();
-  refreshStressReport();
+  if(!state.rfSizingPending&&!state.meshRequestInFlight&&!state.buildingScene)state.stressReport?.syncValidity({studyEpoch:state.studyEpoch,cases:state.resultCases,meshIdentity:state.meshIdentity,signature:state.rfSectionUpdate?.signature||state.modelSignature,modelDirty:state.modelDirty,pendingDrafts:resultsHavePendingDrafts(),running:state.polling||state.solverStarting});
   if(state.rfSectionsPending&&!resultsHavePendingDrafts()){
     state.rfSectionsPending=false;queueMicrotask(requestSizingSections);
   }
@@ -1654,6 +1720,7 @@ function updateAnalysisValidity() {
 
 function setModelDirty(dirty) {
   state.modelDirty = dirty;
+  syncCaseLiftBalance();
   if (dirty && state.sensitivityMap) clearSensitivityMap();
   refreshSensitivityMapCard();
   if(!state.rfSizingPending){
@@ -1716,7 +1783,8 @@ function parameterEdited(key,{minimumDraft=false,minimumComponent=null}={}) {
     const valid=Number.isFinite(value)&&value>0;
     document.getElementById("row-"+key)?.classList.toggle("invalid",!valid);
     if(valid)state.values[key]=value;
-    state.rfInspectEvaluator?.cancel();state.rfInspectionPending=null;state.rfInspectionError=null;state.rfInspectionCache=null;
+    if(key==='assessment.strength_safety_factor'&&state.results)refreshResultBasis();
+    state.rfInspectionCache=null;
     markStudyModified();refreshMaterialAssessmentControls();syncAnalysisControls();
     const compactHost=document.getElementById("buckling-compact-results");
     if(compactHost&&typeof WingBucklingOutputs!=="undefined")WingBucklingOutputs.render(compactHost,state.results,{format:value=>eng(value,6),assessmentPolicy:readAssessmentPolicy()});
@@ -1747,16 +1815,13 @@ function parameterEdited(key,{minimumDraft=false,minimumComponent=null}={}) {
     return;
   }
   if(/^(planform|airfoil|loft|movable_surfaces)\./.test(key)) {ensureGeometryPreview();state.geometryPreview?.request(key.startsWith('loft.')||key==='planform.twist_tip'||key==='planform.twist_axis_xc'?0:180);}
-  // Capture the solved sections before the first sizing edit, even if the
-  // user has not opened Stress Report or Inspect in this session yet.
-  if(!state.stressReport&&!state.modelDirty&&state.resultCases?.size&&isSizingPropertyKey(key))refreshStressReport(true,{primeOnly:true});
   if (key === "leading_edge.enabled") syncLeadingEdgePropertiesTab();
   if (key.startsWith("stringers.")||key==="properties.stringer_flange_width") syncStringerModelControls();
   if(key.startsWith("airfoil."))state.airfoilEditor?.refresh?.();
   if(key.startsWith("loft.")||key==="planform.twist_tip")state.loftEditor?.refresh?.();
   markStudyModified();
   if(["stringers.euler_fixity_coefficient","stringers.skin_fixity_coefficient","properties.spar_web_buckling_fixity","properties.rib_web_buckling_fixity","properties.spar_cap_euler_fixity","properties.rib_stiffener_euler_fixity"].includes(key)){
-    refreshStressReport();
+    refreshStressReport();syncRFControls();
     return;
   }
   if(workspaceUI.activeTab==="material"&&(key.startsWith("material.")||key==="materials.library"))refreshMaterialAllowableEditor();
@@ -1985,7 +2050,7 @@ function reserveFactorPropertyContext(){
 }
 function readAvailablePropertyRFReport(){
   const controller=state.stressReport,source=controller?.sourceContext,context=controller?.assessmentContext;
-  if(!source||!context||source.studyEpoch!==state.studyEpoch||source.meshIdentity!==state.meshIdentity)return{};
+  if(!controller?.report||!source||!context||source.studyEpoch!==state.studyEpoch||source.meshIdentity!==state.meshIdentity)return{};
   try{
     const current=formSignature(),sameDefinition=state.importedDeck?
       !state.modelDirty&&source.signature===state.modelSignature:
@@ -1993,7 +2058,7 @@ function readAvailablePropertyRFReport(){
     if(!sameDefinition)return{};
     // Inspect always prefers the complete current envelope. A mode-only
     // table must not hide other failures already assessed for this property.
-    const request=controller.getFieldRequest?.()||{},candidates=[controller.report,state.rfInspectionCache?.contour?.report]
+    const request=controller.getFieldRequest?.()||{},candidates=[controller.minimumReport,controller.report,state.rfField?.contour?.report]
       .filter(Boolean).sort((a,b)=>Number(a.failureMode!=='minimum_rf')-Number(b.failureMode!=='minimum_rf'));
     for(const report of candidates){
       if(!report?.rows?.length)continue;
@@ -2009,23 +2074,23 @@ function physicalRFDetail(contour,eid){
 }
 function quickPropertyInspection(eid){
   if(reserveFactorDraftCurrent())return{contour:state.rfField.contour,detail:physicalRFDetail(state.rfField.contour,eid),sourceContext:state.rfDraftField.context};
-  const available=readAvailablePropertyRFReport(),contours=[state.rfInspectionCache?.contour,state.rfField?.contour];
-  let contour=contours.find(c=>c?.report===available.report&&c?.detailsById);
+  const available=readAvailablePropertyRFReport(),active=state.rfField?.contour;
+  let contour=active?.report===available.report&&active?.detailsById?active:null;
   if(!contour&&available.report&&typeof WingRFFieldData!=='undefined'){
     const context=state.stressReport.assessmentContext,request=state.stressReport.getFieldRequest(),report=available.report;
     const key=JSON.stringify([request,report.failureMode]);
-    const cached=state.rfQuickInspectionCache;
+    const cached=state.rfInspectionCache;
     if(cached?.report===report&&cached.context===context&&cached.key===key)contour=cached.contour;
     else{
       // Project the existing assessment only. project() never invokes an RF
       // calculation, unlike build() which may calculate a missing report.
       const fieldRequest={...request,kind:report.failureMode==='minimum_rf'?'minimum_rf':'failure_rf',failureMode:report.failureMode};
       contour=WingRFFieldData.project({...context,...fieldRequest},report,fieldRequest);
-      state.rfQuickInspectionCache={report,context,key,contour};
+      state.rfInspectionCache={report,context,key,contour};
     }
   }
   return contour?{contour,detail:physicalRFDetail(contour,eid),sourceContext:available.sourceContext}:
-    {reason:'No current reserve-factor assessment is available here. Double-click the property to edit it, or assess it in Stress Report.'};
+    {reason:'No current reserve-factor assessment is available here. Double-click the property to edit it, or compute reserve factors in Solve / Analysis / Compute RFs.'};
 }
 function openReserveFactorPropertyEditor(pid,doc=document,hooks={}){
   if(typeof WingRFPropertyEditor==='undefined')throw Error('Refresh JFEM-Boxer to load the property editor.');
@@ -2349,9 +2414,9 @@ function refreshMaterialAllowableEditor(){
   const materialLibrary=state.importedDeck?null:state.materialsEditor;
   const standalone=document.getElementById('panel-material-allowables');
   if(standalone)standalone.hidden=!state.importedDeck||workspaceUI.activeTab!=='material';
-  const host=materialLibrary?.allowablesHost||standalone;if(!host)return;
-  if(state.allowablesEditor&&state.allowablesEditor.host!==host){state.allowablesEditor.destroy();state.allowablesEditor=null;}
-  if(!state.allowablesEditor)state.allowablesEditor=WingMaterialAllowables.editor({document,host,materialLibrary,showDefinition:!!state.importedDeck,
+  const host=document.getElementById('rf-material-allowables');if(!host)return;
+  if(state.allowablesEditor&&(state.allowablesEditor.library!==materialLibrary||state.allowablesEditor.definitionHost!==(state.importedDeck?standalone:null))){state.allowablesEditor.destroy();state.allowablesEditor=null;}
+  if(!state.allowablesEditor)state.allowablesEditor=WingMaterialAllowables.editor({document,host,materialLibrary,separateSelector:true,definitionHost:state.importedDeck?standalone:null,showDefinition:!!state.importedDeck,
     readMaterials:readAllowableMaterials,readRows:readMaterialAllowables,sourceUnits:()=>!!(state.importedDeck||state.diskResults),
     onChange:rows=>{
       state.values['materials.allowables']=rows;
@@ -2367,6 +2432,7 @@ function currentMaterialAssessment(){
     /failed|cancelled|canceled|timeout|stopped/i.test(r.status||'')||
     (r.convergence&&!(r.convergence.converged===true&&r.convergence.full_load===true&&!r.convergence.partial))||
     (r.signature&&r.signature!==state.modelSignature)||(r.meshIdentity&&r.meshIdentity!==state.meshIdentity))return null;
+  if(!state.rfAssessedStamp||!rfAssessmentCurrent(stressReportContext({regions:false})))return null;
   const rows=readMaterialAllowables();if(!rows.length)return null;
   const policy=readAssessmentPolicy(),policyStamp=JSON.stringify(policy);
   if(r.allowableCache?.rows===rows&&r.allowableCache.meshIdentity===state.meshIdentity&&r.allowableCache.policyStamp===policyStamp)return r.allowableCache.assessment;
@@ -2385,7 +2451,7 @@ function syncMaterialAssessmentNote(){
   note.hidden=!rows.length;note.dataset.exceeded=String((assessment?.worst?.utilization||0)>1);
   if(!rows.length)return;
   const text=document.createElement('p');
-  text.textContent=assessment?assessment.contour.note+(assessment.worst?' Maximum '+WingMaterialAllowables.format(assessment.worst.utilization)+' at EID '+assessment.worst.eid+', MID '+assessment.worst.material_id+(assessment.worst.ply?', ply '+assessment.worst.ply:'')+'.':''):state.activeMode>=0?'Material checks are unavailable for normalized mode shapes. Select a physical static solution or static preload.':'Material checks require current, converged static results with recovered stresses or ply strains.';
+  text.textContent=assessment?assessment.contour.note+(assessment.worst?' Maximum '+WingMaterialAllowables.format(assessment.worst.utilization)+' at EID '+assessment.worst.eid+', MID '+assessment.worst.material_id+(assessment.worst.ply?', ply '+assessment.worst.ply:'')+'.':''):state.activeMode>=0?'Material checks are unavailable for normalized mode shapes. Select a physical static solution or static preload.':'Compute reserve factors in Solve / Analysis / Compute RFs using current static results with recovered stresses or ply strains.';
   note.replaceChildren(text);
   if(assessment?.reasons.size){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Unassessed elements';details.append(summary);for(const[reason,count]of assessment.reasons){const p=document.createElement('p');p.textContent=count+': '+reason;details.append(p);}note.append(details);}
 }
@@ -2400,7 +2466,7 @@ function refreshMaterialAssessmentControls(){
     applyContour();if(state.selectedElement!==null)showElement(state.selectedElement);
   }
   syncMaterialAssessmentNote();
-  refreshStressReport();
+  refreshStressReport();syncRFControls();
 }
 
 function readBucklingFixity(key){
@@ -2410,7 +2476,8 @@ function readBucklingFixity(key){
 
 function readAssessmentPolicy(){
   const read=(key,fallback)=>{const input=document.getElementById('p-'+key);return input?(input.value.trim()===''?NaN:Number(input.value)):(state.values?.[key]??fallback);};
-  return{strengthSafetyFactor:read('assessment.strength_safety_factor',1.5),bucklingPolicyFactor:read('assessment.buckling_policy_factor',1)};
+  const defaults=WingAssessmentLoadPolicy.DEFAULTS;
+  return{strengthSafetyFactor:read('assessment.strength_safety_factor',defaults.strengthSafetyFactor),bucklingPolicyFactor:read('assessment.buckling_policy_factor',defaults.bucklingPolicyFactor)};
 }
 
 function assessmentPolicyWarnings(){
@@ -2427,6 +2494,7 @@ function assessmentPolicyParameters(){
 async function requestSizingSections(){
   // Apply callbacks run before their editor releases the draft. The final
   // validity update flushes this request once every edited value is committed.
+  if(!document.getElementById('auto-reserve-factors')?.checked){state.rfSizingPending=false;state.rfSectionsPending=false;syncRFControls();return;}
   if(resultsHavePendingDrafts()){state.rfSectionsPending=true;return;}
   state.rfSectionsPending=false;
   const generation=(state.rfSectionGeneration||0)+1;state.rfSectionGeneration=generation;
@@ -2450,11 +2518,10 @@ async function requestSizingSections(){
       groups:state.data.groups.map(g=>({...g,properties:groups.get(key(g))||g.properties}))};
     state.rfSectionUpdate.certificate=WingRFSizingEstimate.certifySections(stressReportContext());
     if(sectionActivity)activity()?.end(sectionActivity);if(state.rfSectionActivity===sectionActivity)state.rfSectionActivity=null;sectionActivity=null;
-    state.rfSizingPending=false;refreshStressReport();
-    await state.stressReport?.refresh();
+    state.rfSizingPending=false;await refreshStressReport(true);
     if(generation!==state.rfSectionGeneration||studyEpoch!==state.studyEpoch)return;
     updateAnalysisValidity();
-    if(state.selectedElement!=null)showElement(state.selectedElement,{assess:false});
+    if(state.selectedElement!=null)showElement(state.selectedElement);
     syncResultsViewportWarning();
     meshStatus('Model and results are not in sync. RF estimates updated at fixed internal loads; rerun analysis to confirm.', 'stale');
   }catch(error){
@@ -2464,11 +2531,12 @@ async function requestSizingSections(){
   }finally{if(sectionActivity)activity()?.end(sectionActivity);if(state.rfSectionActivity===sectionActivity)state.rfSectionActivity=null;}
 }
 
-function stressReportContext(){
+const emptyRFMetadata=Object.freeze([]);
+function stressReportContext({regions=true}={}){
   const cases=modelCases(),solution=Number(state.importedDeck?WingImportedAnalysis.solution(state.importedDeck):document.getElementById('p-output.solution')?.value||state.values?.['output.solution']);
   const context={nodePositions:state.baseline,scopeNodePositions:state.data?.nodes?.xyz?asF32(state.data.nodes.xyz):null,nodeIds:state.nodeIds,definitionSignature:formSignature(),studyEpoch:state.studyEpoch,analysisEpoch:state.analysisEpoch,layoutToken:state.data?.stiffened_panels?.layout_token,topologySignature:reserveFactorTopologySignature(state.modelSignature),elements:state.elements,cases:state.resultCases,allowables:readMaterialAllowables(),sourceUnits:!!state.importedDeck,
     assessmentPolicy:readAssessmentPolicy(),assessmentPolicyWarnings:assessmentPolicyWarnings(),
-    panels:state.data?.stiffened_panels?.panels||[],componentGroups:state.data?.groups||[],generated:!!state.data&&!state.importedDeck&&!state.data.imported_deck,
+    panels:state.data?.stiffened_panels?.panels||emptyRFMetadata,componentGroups:state.data?.groups||emptyRFMetadata,generated:!!state.data&&!state.importedDeck&&!state.data.imported_deck,
     eulerColumns:state.data?.stiffened_panels?.euler_columns,
     stringerBlades:state.data?.stiffened_panels?.blade_columns,
     skinBucklingPanels:state.data?.stiffened_panels?.skin_buckling_panels,
@@ -2485,17 +2553,84 @@ function stressReportContext(){
       elements:update.elements,panels:update.panels.panels,componentGroups:update.groups,eulerColumns:update.panels.euler_columns,
       stringerBlades:update.panels.blade_columns,skinBucklingPanels:update.panels.skin_buckling_panels,componentBuckling:update.componentBuckling});
   }
-  if(typeof WingRFPanelScope!=='undefined'&&context.generated)context.materialRegions=WingRFPanelScope.index(context).materialRegions;
+  if(regions&&typeof WingRFPanelScope!=='undefined'&&context.generated)context.materialRegions=WingRFPanelScope.index(context).materialRegions;
   return context;
 }
 
+function rfAssessmentStamp(context){
+  return [context.analysisEpoch,...WingStressReportSnapshot.stamp(context)];
+}
+function rfRequestMatches(context){
+  const request=state.rfAssessmentRequest;
+  return !!request && !context.running && !context.modelDirty && !context.pendingDrafts &&
+    WingStressReportSnapshot.same(request.stamp,rfAssessmentStamp(context));
+}
+function rfComputationAllowed(context){
+  if(rfRequestMatches(context))return true;
+  // An opted-in solve may continue to update its property estimates. Restores
+  // and new solves must first acquire their own recovery, even in auto mode.
+  const request=state.rfAssessmentRequest;
+  return !!document.getElementById('auto-reserve-factors')?.checked && !!request &&
+    !context.running && request.cases===context.cases && request.epoch===context.analysisEpoch &&
+    request.study===context.studyEpoch;
+}
+function rfAssessmentCurrent(context){
+  return !!state.rfAssessedStamp && !context.running && !context.modelDirty && !context.pendingDrafts &&
+    WingStressReportSnapshot.same(state.rfAssessedStamp,rfAssessmentStamp(context));
+}
+function rfInputError(context){
+  try{
+    WingAssessmentLoadPolicy.read(context);
+    if(context.generated && [context.eulerFixityCoefficient,context.skinFixityCoefficient,...Object.values(context.componentFixities)].some(value=>!Number.isFinite(value)||value<=0))
+      return 'Enter a positive value for each buckling fixity.';
+    WingMaterialAllowables.validate(context.allowables);
+    return '';
+  }catch(error){return error.message;}
+}
+function syncRFControls(context=stressReportContext({regions:false}),cases=WingStressReportData.caseList(context)){
+  const button=document.getElementById('btn-compute-rfs'),tab=document.getElementById('tab-computerfs');
+  if(!button||!tab)return;
+  const eligible=cases.included.length>0,hasStatic=eligible||cases.excluded.some(c=>c.relevant);
+  const inputError=rfInputError(context);
+  const pending=!!state.stressReport?.pending, current=eligible&&!inputError&&rfAssessmentCurrent(context);
+  const issue=state.stressReport?.error;
+  const coverage=state.stressReport?.minimumReport?.complete===false?' Coverage is incomplete.':'';
+  const status=pending?'Computing reserve factors…':current?'Reserve factors are current.'+coverage+' See Results / Stress Report.':
+    !hasStatic?'Run a SOL101 or a full-load SOL106 analysis to compute reserve factors.':
+    !eligible?'Static results are out of sync. Run the FEM analysis for the current model.':
+    inputError?inputError:
+    issue&&rfRequestMatches(context)?issue:'Reserve factors need computing for the current analysis and assessment inputs.';
+  tab.dataset.rfState=current?'current':hasStatic?'stale':'empty';
+  tab.title=status;tab.setAttribute('aria-label','Compute RFs. '+status);
+  const menu=document.getElementById('tab-analysismenu');
+  if(menu)menu.dataset.rfState=tab.dataset.rfState;
+  document.getElementById('compute-rfs-status').textContent=status;
+  button.disabled=!eligible||!!inputError||pending||current||!!(state.meshRequestInFlight||state.loadingInput||state.workspaceBusy);
+}
+async function computeReserveFactors(){
+  const context=stressReportContext({regions:false});
+  if(!WingStressReportData.caseList(context).included.length)return;
+  try{
+    const inputError=rfInputError(context);
+    if(inputError)throw Error(inputError);
+    state.rfAssessmentRequest={stamp:rfAssessmentStamp(context),cases:context.cases,study:context.studyEpoch,epoch:context.analysisEpoch};
+    state.stressReport?.invalidate();
+    const pending=refreshStressReport(true);
+    syncRFControls();
+    await pending;
+    if(rfAssessmentCurrent(stressReportContext({regions:false})))refreshMaterialAssessmentControls();
+  }catch(error){log('Cannot compute reserve factors: '+error.message,'err');}
+  finally{syncRFControls();}
+}
 function refreshStressReport(forceInstall=false,{primeOnly=false}={}){
   if(typeof WingStressReport==='undefined'||(!forceInstall&&workspaceUI.activeTab!=='stressreport'&&!state.stressReport))return;
-  if(!state.stressReport)state.stressReport=WingStressReport.install({document,host:document.getElementById('panel-stressreport'),readContext:stressReportContext,
+  if(!state.stressReport && !state.rfAssessmentRequest && workspaceUI.activeTab!=='stressreport')return;
+  if(!state.stressReport)state.stressReport=WingStressReport.install({document,host:document.getElementById('panel-stressreport'),readContext:stressReportContext,allowCompute:rfComputationAllowed,
+    onAssessed:context=>{state.rfAssessedStamp=rfAssessmentStamp(context);},
     onShowField:showReserveFactorField,onClearField:clearReserveFactorField,readFieldState:reserveFactorFieldState,
     onFieldRequestChange:request=>{const intent=state.rfFieldIntent;if(intent?.studyEpoch===state.studyEpoch&&intent.analysisEpoch===state.analysisEpoch)intent.request={...request};},
-    onRefresh:()=>{state.rfQuickEdit?.refresh(true);if(state.selectedElement!=null&&!state.buildingScene)showElement(state.selectedElement,{assess:false});resumeReserveFactorField();},onEditProperty:openReserveFactorPropertyEditor,
-    onEditLoadPolicy:()=>{activateWorkspaceTab('analysis');const input=document.getElementById('p-assessment.strength_safety_factor');input?.scrollIntoView({block:'center'});input?.focus();}});
+    onRefresh:()=>{syncRFControls();state.rfQuickEdit?.refresh(true);if(state.selectedElement!=null&&!state.buildingScene)showElement(state.selectedElement);resumeReserveFactorField();},onEditProperty:openReserveFactorPropertyEditor,
+    onEditLoadPolicy:()=>{activateWorkspaceTab('computerfs');const input=document.getElementById('p-assessment.strength_safety_factor');input?.scrollIntoView({block:'center'});input?.focus();}});
   if(!state.rfSensitivity&&typeof WingRFSensitivity!=='undefined')state.rfSensitivity=WingRFSensitivity.install({document,host:document.getElementById('panel-stressreport'),
     readParams:()=>collectParams(),readContext:rfSizingContext,
     post:(url,payload)=>postParams(url,payload),download:(text,name,mime)=>WingWorkspace.downloadText(text,name,mime,document),
@@ -2504,15 +2639,15 @@ function refreshStressReport(forceInstall=false,{primeOnly=false}={}){
     onLog:(message,event={})=>log(message,({error:'err',warning:'warn',success:'good',preparation:'preparation'})[event.level]||'info'),
     onApplyDesign:applyOptimizedDesign});
   state.rfSensitivity?.refresh();
-  if(primeOnly){state.stressReport.prime();return;}
+  if(primeOnly && state.rfAssessmentRequest){state.stressReport.prime();return;}
   if(state.rfSizingPending)return;
-  state.stressReport.refresh();
+  return state.stressReport.refresh();
 }
 
 function rfSizingContext(){
   const context=sensitivityOperationContext();
   try{
-    const rf=stressReportContext();
+    const rf=stressReportContext({regions:false});
     return{...context,definitionSignature:formSignature(),studyEpoch:state.studyEpoch,analysisEpoch:state.analysisEpoch,
       assessmentSignature:JSON.stringify([rf.assessmentPolicy,rf.allowables,rf.componentFixities,rf.eulerFixityCoefficient,rf.skinFixityCoefficient])};
   }catch(error){return{...context,dirty:true,dirtyReason:error.message,studyEpoch:state.studyEpoch,analysisEpoch:state.analysisEpoch};}
@@ -2567,18 +2702,23 @@ async function applyOptimizedDesign(parameters,result){
 
 function syncResultsViewportWarning(){
   const note=document.getElementById('stale-results-viewport-warning');if(!note)return;
+  const message=note.querySelector('span'),analyze=document.getElementById('stale-analyze-fem');
+  analyze.hidden=true;
   if(reserveFactorDraftCurrent()){
-    note.hidden=false;note.dataset.rfEstimate='true';note.textContent='Draft RF estimate at fixed element loads. Apply to keep these properties and rerun analysis to verify load redistribution.';return;
+    note.hidden=false;note.dataset.rfEstimate='true';message.textContent='Draft RF estimate at fixed element loads. Apply to keep these properties and rerun analysis to verify load redistribution.';return;
   }
   if(retainReserveFactorDisplay()){
     note.hidden=false;note.dataset.rfEstimate='true';
-    note.textContent='Updating RFs; the last displayed assessment remains visible until the new assessment is ready.';
+    message.textContent='Updating RFs; the last displayed assessment remains visible until the new assessment is ready.';
     return;
   }
   const estimated=state.rfField?.contour.estimated&&!state.rfField.contour.stale,warning=document.getElementById('fe-results-validity');
   note.dataset.rfEstimate=String(!!estimated);
   note.hidden=!estimated&&(!warning||warning.hidden||!state.results?.matches||!!state.sensitivityMap);
-  note.textContent=note.hidden?'':estimated?'Estimated RFs at fixed element loads. Rerun analysis to confirm load redistribution.':'Previous analysis \u2014 model definition has changed. Results are retained for comparison.';
+  analyze.hidden=note.hidden||!!estimated;
+  analyze.disabled=!!(state.diskResults||state.workspaceBusy||state.loadingInput||state.buildingScene||state.busy||state.exportBusy||state.meshRequestInFlight||state.polling||state.solverStarting||state.sensitivityBusy||state.rfSensitivityBusy||resultsHavePendingDrafts());
+  analyze.title=state.diskResults?'Open the original Study or deck to run an analysis.':'Run the selected analysis on the current model.';
+  message.textContent=note.hidden?'':estimated?'Estimated RFs at fixed element loads. Rerun analysis to confirm load redistribution.':'Previous analysis \u2014 model definition has changed. Results are retained for comparison.';
 }
 
 function reserveFactorFieldState(){
@@ -2742,7 +2882,6 @@ async function resumeReserveFactorField(){
   if(intent.restoring||!ready()||!state.resultCases?.size)return false;
   intent.restoring=true;
   try{
-    refreshStressReport(true);
     const report=await state.stressReport?.refresh();
     if(!ready()||!report||report.stale||!report.includedCases?.length)return false;
     state.rfFieldIntent=null;
@@ -2769,10 +2908,17 @@ function showReserveFactorField(request,{blockedReason='',refresh=false}={}){
   const failureMode=request.kind==='failure_rf'?request.failureMode:'minimum_rf';
   // Case/mode category switches and palette edits reuse the assessed report.
   // The data layer still verifies its complete input/result provenance.
-  const cached=state.stressReport?.report?.failureMode===failureMode?state.stressReport.report:state.rfField?.contour.report;
+  const candidates=[state.stressReport?.report,state.stressReport?.minimumReport,state.rfField?.contour.report];
   let contour;
-  try{contour=blockedReason&&state.rfField?unavailableReserveFactorField(state.rfField.contour,blockedReason):
-    WingRFFieldData.build({...state.stressReport?.assessmentContext||stressReportContext(),report:cached,...request});}
+  try{
+    if(blockedReason&&state.rfField)contour=unavailableReserveFactorField(state.rfField.contour,blockedReason);
+    else{
+      const context={...(state.stressReport?.assessmentContext||stressReportContext()),...request,failureMode};
+      const cached=candidates.find(report=>report?.failureMode===failureMode&&WingStressReportData.currentContext(report,context));
+      if(!cached)throw Error('A current assessment is required to show this field.');
+      contour=WingRFFieldData.project(context,cached,request);
+    }
+  }
   catch(error){
     if(state.rfField){state.rfField.contour=unavailableReserveFactorField(state.rfField.contour,error.message);state.rfField.message=error.message;applyContour();}
     throw error;
@@ -3245,6 +3391,9 @@ async function createFEM(options = {}) {
       refreshStressReport();
       if(sizingView.request)showReserveFactorField(sizingView.request,{blockedReason:(!state.stressReport?.report||state.stressReport.report.stale)?'The edited model cannot be estimated from the retained loads. See Stress Report.':''});
       if(sizingView.element!==null&&state.elements.has(sizingView.element))showElement(sizingView.element);
+    }else if(state.resultCases?.size&&!options.forSolver){
+      // Rebind the retained assessment to the rebuilt viewport geometry.
+      refreshStressReport();
     }
     showStats(data, byteLength, (performance.now() - t0) / 1000);
     logMeshQuality(data);
@@ -3452,6 +3601,32 @@ function geometryExportHelp() {
 
 /* Study/TOML files are separate from the explicitly overwritten server input. */
 function fileBasename(path) { return String(path || "").split(/[\\/]/).pop(); }
+// The panel title bar already names the open tool ("Geometry / Planform"). When the first
+// heading of the open panel repeats that name, its help and lock buttons move into the title
+// bar and the heading row is not shown, so the name appears once and the form starts higher.
+// A heading with a different name stays where it is.
+function syncWorkspaceHeading() {
+  const slot = document.getElementById("workspace-title-tools"), title = document.getElementById("workspace-title");
+  if (!slot || !title) return;
+  const merged = workspaceUI.mergedHeading;
+  if (merged) {
+    if (merged.heading.isConnected) for (const node of merged.nodes) if (node.parentElement === slot) merged.heading.append(node);
+    merged.heading.classList.remove("title-merged");
+  }
+  workspaceUI.mergedHeading = null; slot.replaceChildren();
+  const name = title.textContent.split(" / ").pop().trim().toLowerCase();
+  if (!name) return;
+  for (const panel of document.querySelectorAll('#workspace-content [data-workspace-panel="' + workspaceUI.activeTab + '"]')) {
+    if (panel.hidden) continue;
+    const heading = panel.querySelector(":scope > .parameter-heading");
+    if (!heading || heading.hidden) continue;
+    if ((heading.querySelector("h2")?.textContent || "").trim().toLowerCase() !== name) return;
+    const nodes = Array.from(heading.children).filter((node) => node.tagName !== "H2");
+    slot.append(...nodes); heading.classList.add("title-merged");
+    workspaceUI.mergedHeading = { heading, nodes };
+    return;
+  }
+}
 function markStudyModified() {
   if (state.loadingInput || state.studyRestoring) return;
   state.studyRevision++;
@@ -3461,7 +3636,7 @@ function markStudyModified() {
 // View preferences are included when a Study is explicitly saved, but only
 // definition edits (geometry, properties, loads, notes, etc.) dirty its indicator.
 function markStudyViewModified() {
-  if (state.loadingInput || state.studyRestoring) return;
+  if (state.loadingInput || state.studyRestoring || state.temporaryHideChanging) return;
   state.studyViewRevision++;
 }
 function markStudySaved(revision = state.studyRevision) {
@@ -3787,7 +3962,7 @@ async function showSensitivityBaseline(result,context,options={}){
     }
     if(!selected)throw Error("The sensitivity run contains no solved baseline cases.");
     state.resultVariantPreference=selected.variant;selectLoadCase(selected.id);if(options.activate!==false)activateWorkspaceTab("results");
-    state.jobSignature=signature;state.studyCheckpointCache=null;markStudyModified();
+    state.jobSignature=signature;state.studyCheckpointCache=null;markStudyModified();refreshStressReport(true);
     log((payload.historical?"Historical ":"")+"Sensitivity baseline loaded as an analysis variant for load case "+selected.id+". Ordinary analyses remain available.",payload.historical?"warn":"good");
   }finally{activity()?.end(token);setBusy(false);}
 }
@@ -4051,6 +4226,7 @@ function installAutosave(){
 
 function restoreWorkspaceView(view) {
   WingWorkspace.migrateReactionControls(view);
+  state.temporaryHide = { geometry: null, fe: null };
   state.geometryDisplay?.reset();
   state.ribBayFilter?.restore(view.ribBayFilter);
   state.geometryAppearance=typeof WingGeometryDisplay!=="undefined"?WingGeometryDisplay.normalize(view.geometryAppearance):{};
@@ -4295,7 +4471,7 @@ async function loadModelDefinition(file, options = {}) {
       state.buildingScene=true;
       state.diskResults=null;
       state.rfSensitivity?.destroy();state.rfSensitivity=null;
-      state.stressReport?.destroy();state.stressReport=null;state.rfInspectionPending=null;
+      state.stressReport?.destroy();state.stressReport=null;state.rfAssessmentRequest=null;state.rfAssessedStamp=null;
       document.getElementById("panel-stressreport").replaceChildren();
       state.importedDeck=definition.model_source ? {...data.imported_deck,source:definition.model_source} : null;
       if(state.importedDeck && (!state.importedDeck.token||!state.importedDeck.signature))throw Error("The imported deck response is missing its session identity.");
@@ -4376,6 +4552,7 @@ async function loadModelDefinition(file, options = {}) {
         workspaceUI.previousTab="analysis";
         log("New deck view reset: fitted isometric camera, default entity visibility, expanded menus and fresh analysis/sensitivity selections. Previous references and results are not attached to this model.","good");
       }
+      if(restoredResults)refreshStressReport(true);
       if (!parametersOnly && !options.importDeck && !options.recent) await rememberStudy({name:file.name,text:studyText,source:"loaded"});
       return true;
     } catch (error) {
@@ -4620,7 +4797,7 @@ async function adoptFEEditModel(response,mesh,token){
     state.sensitivity?.resetModel(state.activeCase);state.sensitivityTables?.refresh();
     restoreWorkspaceView(previous.view);activateWorkspaceTab('feedit');
     state.rfSensitivity?.destroy();state.rfSensitivity=null;
-    state.stressReport?.destroy();state.stressReport=null;document.getElementById('panel-stressreport').replaceChildren();
+    state.stressReport?.destroy();state.stressReport=null;state.rfAssessmentRequest=null;state.rfAssessedStamp=null;document.getElementById('panel-stressreport').replaceChildren();
     state.rfPropertyEditor?.close();state.panelTables?.resetDrafts?.();
     setModelDirty(false);markStudyModified();syncImportedModelMode();updateAnalysisValidity();
     showStats(mesh,0,0);showDeck(response.source.flattened||response.source.text,response.source.name,{}, {open:false});
@@ -4671,7 +4848,7 @@ function syncImportedModelMode(disabled=false) {
     log('Imported analysis changed to SOL'+WingImportedAnalysis.solution(state.importedDeck)+'. Run JFEM explicitly to calculate new results.');
   }});
   state.importedAnalysis.refresh(disabled||!!state.diskResults);
-  if(workspaceUI.activeTab==="material")refreshMaterialAllowableEditor();
+  if(["material","computerfs"].includes(workspaceUI.activeTab))refreshMaterialAllowableEditor();
   document.getElementById('imported-analysis').hidden=!!state.diskResults||!WingImportedAnalysis.isExternalDeck(state.importedDeck);
   document.getElementById("auto-mesh").disabled=!!imported||disabled;
   for(const id of ["btn-create","btn-save","btn-save-toml","btn-view-toml","btn-open-plan-view"]){
@@ -4721,7 +4898,7 @@ async function loadDiskResults(file,{choose}={}) {
       state.rfPropertyEditor?.close();state.panelTables?.resetDrafts?.();setModelDirty(false);selectLoadCase(state.activeCase);fitView();
       updateFileStatus();showStats(mesh,file.size,0);activateWorkspaceTab('results');
       log('Opened '+file.name+': '+mesh.nodes.count+' GRID nodes; '+results.load_cases.length+' result case(s). '+mesh.imported_deck.warnings.join(' '),'good');
-      meshStatus('Stored results: '+file.name,'current');return true;
+      meshStatus('Stored results: '+file.name,'current');refreshStressReport(true);return true;
     }catch(error){state.studyWatermark?.restore(previous.identification);const input=document.getElementById('p-materials.allowables');if(input&&previous.allowableInput!==undefined)input.value=previous.allowableInput;state.allowablesEditor?.destroy();state.allowablesEditor=null;state.diskResults=previous.diskResults;state.importedDeck=previous.importedDeck;state.data=previous.data;state.values=previous.values;state.modelSignature=previous.signature;state.jobSignature=previous.jobSignature;if(previous.data)buildModel(previous.data,{preserveView:true,resetIsolation:true});else disposeModel();state.resultCases=previous.resultCases;state.results=previous.results;state.activeCase=previous.activeCase;restoreWorkspaceView(previous.view);if(state.results)showResults();throw error;
     }finally{state.buildingScene=wasBuilding;}
   },'Opening JFEM results');
@@ -4768,6 +4945,7 @@ async function runJfem() {
   state.solverStarting = true;
   beginAnalysisResults('JFEM analysis',{source:'jfem'});
   state.jobAnalysisEpoch=state.analysisEpoch;
+  state.jfemCompletion=null;
   const preparationStarted=performance.now();
   state.runActivityStarted=preparationStarted;
   const token = activity()?.begin("Preparing JFEM analysis", {detail:state.importedDeck?'Using the imported model and writing its analysis input…':"Building the model and writing solver inputs…"});
@@ -4835,7 +5013,10 @@ async function runJfem() {
   } finally {
     activity()?.end(token);
     state.solverStarting = false;
-    if (!launched) { solverActivity(false); setBusy(false); }
+    if (!launched) {
+      state.jfemCompletion={epoch:state.jobAnalysisEpoch,outcome:"failed"};
+      solverActivity(false); setBusy(false);
+    }
   }
 }
 
@@ -4903,7 +5084,7 @@ async function pollJfem() {
     }
     const loaded = await loadJfemResults();
     if(state.jobAnalysisEpoch!==state.analysisEpoch){finishRun(true,'superseded');return;}
-    if (loaded !== false && !state.rfFieldIntent && typeof activateWorkspaceTab === "function") activateWorkspaceTab("results");
+    if (loaded !== false && (!state.rfFieldIntent || !document.getElementById('auto-reserve-factors')?.checked) && typeof activateWorkspaceTab === "function") activateWorkspaceTab("results");
     finishRun(loaded !== false, loaded === false && j.state === "done" ? "results_error" : j.state, loaded === false ? state.resultReadError : j.message);
   } catch (e) {
     if (state.jobId !== jobId || !state.polling) return;
@@ -4922,6 +5103,7 @@ async function pollJfem() {
 }
 
 function finishRun(ok, outcome = "", detail = "") {
+  state.jfemCompletion={epoch:state.jobAnalysisEpoch,outcome:outcome||(ok?"done":"failed")};
   if (state.pollTimer !== null) clearTimeout(state.pollTimer);
   state.pollTimer = null;
   state.polling = false;
@@ -4939,6 +5121,10 @@ function finishRun(ok, outcome = "", detail = "") {
   if(ok&&outcome!=='superseded'&&state.jobAnalysisEpoch===state.analysisEpoch&&fieldIntent?.analysisEpoch===state.analysisEpoch)
     fieldIntent.waitForAnalysis=false;
   setBusy(false);
+  if(ok&&(!outcome||outcome==='done')&&state.jobAnalysisEpoch===state.analysisEpoch&&
+     document.getElementById('auto-reserve-factors')?.checked&&
+     Array.from(state.resultCases?.values()||[]).some(result=>WingStressReportData.analysisNumber(result)===101))
+    void computeReserveFactors();
   resumeReserveFactorField();
   document.getElementById("btn-stop-jfem").hidden = true;
   if(outcome==='superseded')badge('');
@@ -5008,6 +5194,7 @@ async function loadJfemResults() {
     state.rfFieldIntent=null;state.stressReport?.syncFieldState();
     log('RF display was not resumed: this analysis has no eligible current SOL101 or full-load SOL106 strength results. Its FE results are shown instead.','info');
   }
+  if(!state.polling)refreshStressReport(true);
   const results = usable.includes(state.results) ? state.results : usable[0];
 
   log("results read: " + results.analysis +
@@ -5157,6 +5344,8 @@ function viewportDisplayActions() {
     {id:"reference",icon:'<path d="m4 7 8-4 8 4v10l-8 4-8-4zm0 0 8 4 8-4M12 11v10"/>',
       read:()=>{const items=state.reference?.entries||[],on=items.some(entry=>entry.visible);return{label:"Reference",active:on,disabled:!items.length,title:!items.length?"Load a 3D reference in Display / Reference Geometry":on?"Hide all reference geometry":"Show all reference geometry"};},
       toggle:()=>state.reference?.setAllVisible(!state.reference.entries.some(entry=>entry.visible))},
+    entityFamilyAction("geometry","Geometry","geometric","Geometry",'<path d="M2 14c5-7 13-9 20-7-3 5-10 9-20 7zM8 9.5v5M13 7.5v6M18 6.8v4"/>'),
+    entityFamilyAction("fe","FE model","FE","Entities",'<path d="M3 6h18v12H3zM9 6v12M15 6v12M3 12h18"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/>'),
     {id:"surfaces",icon:'<path d="m3 7 9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10M5 9l14 7M5 13l10 5"/>',
       read:()=>{const solid=document.getElementById("surface-mode").value==="solid";return{label:solid?"Solid":"Translucent",active:solid,title:solid?"Structural surfaces are solid. Click for translucent surfaces.":"Structural surfaces are translucent. Click for solid surfaces."};},
       toggle:()=>change("surface-mode",document.getElementById("surface-mode").value==="solid"?"translucent":"solid")},
@@ -5373,14 +5562,13 @@ function renderMovableSurfaces(data, visible = true) {
 
 function disposeModel() {
   state.rfQuickEdit?.destroy();state.rfQuickEdit=null;
-  state.rfQuickInspectionCache=null;
   cancelFEEditPicking();
   showFEEditPreview({clear:true});
   state.rfVisibility?.restore();
   state.ribBayFilter?.invalidate();
   meshQualityReview?.clear();
   state.rfInspectionCache=null;
-  state.rfInspectEvaluator?.destroy();state.rfInspectEvaluator=null;state.rfInspectionError=null;state.rfSectionUpdate=null;state.rfSizingPending=false;state.rfSectionsPending=false;state.rfSectionGeneration=(state.rfSectionGeneration||0)+1;
+  state.rfSectionUpdate=null;state.rfSizingPending=false;state.rfSectionsPending=false;state.rfSectionGeneration=(state.rfSectionGeneration||0)+1;
   if(state.rfSectionActivity)activity()?.end(state.rfSectionActivity);state.rfSectionActivity=null;
   clearReserveFactorField({render:false,preserveIntent:true});
   state.movablePreview?.dispose(); state.movablePreview = null;
@@ -5762,6 +5950,7 @@ function* buildModelSteps(data, options = {}) {
   const restorePanels=document.getElementById("show-panels").checked;
   if(state.panelView)setPanelDisplay(false,false);
   if (!options.preserveView || options.resetIsolation) state.fuelIsolation = null;
+  if (!options.preserveView) state.temporaryHide = { geometry: null, fe: null };
   if (state.fuelIsolation && !data.fuel?.enabled) {
     const saved = state.fuelIsolation; state.fuelIsolation = null;
     for (const [name, visible] of saved) setLayerVisible(name, visible);
@@ -6272,6 +6461,51 @@ function modelEntityLayerAvailable(name) {
   return !["UNDEFORMED", "REFERENCE_AERO"].includes(name) || !!activeShape();
 }
 
+// Temporary hide. The icon bar has one button for the geometric entities and one for the FE entities:
+// a click hides those shown now and remembers them, the next click brings them back. Reference geometry,
+// ground and symmetry have their own buttons. A saved Study keeps the remembered choice.
+const GEOMETRY_ENTITY_LAYERS = new Set(["AERO_SURFACE", "AIRFOIL_SECTIONS", "REFERENCE_AERO", "MOVABLE_PREVIEW", "MOVABLE_PREVIEW_HINGES", "FUEL_TANK"]);
+const GEOMETRY_ENTITY_CONTROLS = ["show-loft-cuts", "show-reference-loft-cuts", "show-rib-datums"];
+function entityFamilyShown(family) {
+  const geometry = family === "geometry";
+  const layers = Array.from(state.layers).filter(([name, layer]) => layer.visible && GEOMETRY_ENTITY_LAYERS.has(name) === geometry).map(([name]) => name);
+  const controls = geometry ? GEOMETRY_ENTITY_CONTROLS.filter(id => { const control = document.getElementById(id); return !!control?.checked && !control.disabled && !control.closest("fieldset:disabled"); }) : [];
+  return { layers, controls, panels: !geometry && !!state.panelView };
+}
+function setEntityFamilyVisible(layers, controls, on) {
+  for (const id of controls) { const control = document.getElementById(id); if (control) control.checked = on; }
+  if (controls.length) { syncLoftCuts(); syncRibDatums(); }
+  setModelEntitiesVisible(layers.filter(name => state.layers.has(name)), on);
+}
+function toggleEntityFamily(family) {
+  const held = state.temporaryHide[family];
+  let shown = entityFamilyShown(family);
+  if (!shown.layers.length && !shown.controls.length && !held) return;
+  state.temporaryHideChanging = true;
+  try {
+    if (shown.layers.length || shown.controls.length) {
+      // Panels own the shell and beam switches: leave that display first, and come back to it later.
+      if (shown.panels) { setPanelDisplay(false, false); shown = { ...entityFamilyShown(family), panels: true }; }
+      state.temporaryHide[family] = { layers: new Set([...(held?.layers || []), ...shown.layers]), controls: new Set([...(held?.controls || []), ...shown.controls]), panels: shown.panels || !!held?.panels };
+      setEntityFamilyVisible(shown.layers, shown.controls, false);
+    } else {
+      state.temporaryHide[family] = null;
+      setEntityFamilyVisible([...held.layers], [...held.controls], true);
+      if (held.panels) setPanelDisplay(true);
+    }
+  } finally { state.temporaryHideChanging = false; }
+  state.viewportTools?.syncDisplay();
+}
+function entityFamilyAction(family, label, noun, panel, icon) {
+  return { id: family, icon,
+    read: () => {
+      const shown = entityFamilyShown(family), any = shown.layers.length + shown.controls.length > 0, held = state.temporaryHide[family], count = held ? held.layers.size + held.controls.size : 0;
+      return { label: any || !held ? label : label + " off", active: any, disabled: !any && !held,
+        title: any ? "Hide the " + noun + " entities shown now. Click again to bring them back." : held ? "Show again the " + count + " " + noun + (count === 1 ? " entity" : " entities") + " hidden with this button" : "No " + noun + " entities are shown. Choose them in Display / " + panel + "." };
+    },
+    toggle: () => toggleEntityFamily(family) };
+}
+
 function appliedMomentHint() {
   return "Global X red, Y green, Z blue; each curved arrow shows one signed component by the right-hand rule. " + (Array.isArray(activeLoads()?.moment_stations)
     ? "Aerodynamic moments act at rib-plane RBE3s; fuel and structural inertia moments act at mid-bay mass RBE3s. Moments include the lever arm of relocated forces. Inspect either reference GRID for signed totals and source contributions in Nm."
@@ -6309,6 +6543,7 @@ function syncLayerGroupControls() {
     const button = document.getElementById(id); if (button) button.disabled = !state.layers.size;
   }
   syncGeometryControls();
+  if (!state.layerVisibilityBatch) state.viewportTools?.syncDisplay();
 }
 
 function setModelEntitiesVisible(names, on) {
@@ -6634,6 +6869,10 @@ function selectResultAnalysis(id) {
 function syncAnalysisControls() {
   updateAnalysisValidity();
   syncNonlinearWarning();
+  syncResultVariants();
+}
+
+function syncResultVariants(){
   const variants = currentResultVariants(), host = document.getElementById("result-comparison");
   if (!host) return;
   host.hidden = !variants.size;
@@ -6659,7 +6898,7 @@ function syncAnalysisControls() {
       Number.isFinite(cv.exported_relative_residual ?? cv.final_relative_residual) ? (cv.partial ? "accepted-state relative residual " : "relative residual ") + eng(cv.exported_relative_residual ?? cv.final_relative_residual, 4) : "",
       cv.termination_reason || ""].filter(Boolean).join("; ") : "";
     return "<tr><th scope=\"row\">" + esc(resultAnalysisLabel(r)) + "</th><td>" +
-      (r.available === false ? "Unavailable" : r.compactBuckling ? (r.bucklingRoots.length ? "First buckling factor: " + eng(r.bucklingRoots[0].load_factor,5) : "No roots within the requested range") : r.modeKind === "buckling" && r.modes.length ? "First buckling factor: " + eng(r.modes[0].loadFactor,5) : r.static ? "Peak displacement: " + eng(r.static.maxDisp, 6) + (state.diskResults?" source length units":" m") : r.modes.length ? "First frequency: " + eng(r.modes[0].freq,5) + " Hz" : "Unavailable") +
+      (r.available === false ? "Unavailable" : r.compactBuckling ? (r.bucklingRoots.length ? "First buckling factor: " + eng(r.bucklingRoots[0].load_factor,5) : "No roots within the requested range") : r.modeKind === "buckling" && r.modes.length ? "First buckling factor: " + eng(r.modes[0].loadFactor,5) : r.static ? "Peak displacement: " + eng(r.static.maxDisp*resultDisplayFactor(r), 6) + (state.diskResults?" source length units":" m") : r.modes.length ? "First frequency: " + eng(r.modes[0].freq,5) + " Hz" : "Unavailable") +
       "<small>" + esc(status) + (details ? "<br>" + esc(details) : "") + "</small></td></tr>";
   });
   const linear = variants.get("sol101"), nonlinear = variants.get("sol106");
@@ -6741,7 +6980,8 @@ function updateComparisonPositions(amp) {
   if (!base) return;
   const sectionPositions=new Map();
   for (const {mesh, pairs, buf, result} of state.comparisonMeshes) {
-    const shape = result.static.disp;
+    const displayed=WingResultDisplay.staticShape(result.static,resultDisplayFactor(result));
+    const shape = displayed.shape;
     if (mesh.sectionGeometry) {
       let positions=sectionPositions.get(result);
       if(!positions){positions=buf;sectionPositions.set(result,positions);
@@ -6749,7 +6989,7 @@ function updateComparisonPositions(amp) {
           positions[n] = base[n] + amp * shape[n + 1]; positions[n + 1] = base[n + 1] + amp * shape[n + 2]; positions[n + 2] = base[n + 2] + amp * shape[n];
         }
       }
-      WingSections.updateMesh(BABYLON, mesh, positions, result.static.rotation, amp);
+      WingSections.updateMesh(BABYLON, mesh, positions, displayed.rotation, amp);
       continue;
     }
     for (let i = 0; i < pairs.length; i++) {
@@ -6772,6 +7012,51 @@ function syncComparisonVisibility() {
   }
 }
 
+function staticResultBasisAvailable(result){
+  if(!result?.static||result.available===false||result.historical||Math.abs((result.loadScale??1)-1)>1e-12)return false;
+  const sol=WingStressReportData.analysisNumber(result);
+  return sol===101||sol===106&&result.convergence?.full_load===true&&result.convergence.converged===true&&!result.convergence.partial;
+}
+function resultDisplayFactor(result=state.results){
+  if(document.getElementById('result-basis').value!=='ultimate'||!staticResultBasisAvailable(result))return 1;
+  const factor=readAssessmentPolicy().strengthSafetyFactor;
+  return Number.isFinite(factor)&&factor>0?factor:1;
+}
+function resultBasisLabel(result=state.results){
+  if(!staticResultBasisAvailable(result))return 'Solved state';
+  const ultimate=document.getElementById('result-basis').value==='ultimate';
+  const estimate=WingStressReportData.analysisNumber(result)===106||result.followerLoading?.enabled;
+  return ultimate?'ULTIMATE'+(estimate?' (proportional estimate)':''):'LIMIT';
+}
+function syncResultBasis(){
+  const select=document.getElementById('result-basis'),factor=readAssessmentPolicy().strengthSafetyFactor;
+  const valid=Number.isFinite(factor)&&factor>0,available=staticResultBasisAvailable(state.results);
+  document.getElementById('result-basis-control').hidden=!available;
+  select.options[1].disabled=!valid;
+  if(!valid)select.value='limit';
+  const note=document.getElementById('result-basis-note');note.hidden=!available;
+  note.textContent=!valid?'Enter a positive strength factor in Sizing load policy to view ULTIMATE demand.':
+    select.value==='ultimate'?resultBasisLabel()+' stress and deformation = '+eng(factor,6)+' × LIMIT. Other recovered fields show the solved state.'+(WingStressReportData.analysisNumber(state.results)===106||state.results?.followerLoading?.enabled?' Equilibrium at ULTIMATE load requires a separate analysis.':''):'Showing the solved LIMIT stress and deformation.';
+}
+function renderResultSummary(){
+  const r=state.results,factor=resultDisplayFactor();
+  document.getElementById('results-summary').innerHTML='<table>'+r.summary.map(([key,value])=>{
+    const stress=/^(Max von Mises|Bar axial range)$/i.test(key);
+    const displacement=/max displacement/i.test(key);
+    let display=WingResultDisplay.stressSummary(value,x=>eng(x,6),stress?factor:1);
+    if(displacement&&r.static)display=eng(r.static.maxDisp*factor,6)+(state.diskResults?' source length units':' m');
+    const label=staticResultBasisAvailable(r)&&(stress||displacement)?key+' · '+resultBasisLabel():key;
+    return '<tr><td>'+esc(String(label))+'</td><td>'+esc(reportValue(display))+'</td></tr>';
+  }).join('')+'</table>';
+}
+function refreshResultBasis(){
+  syncResultBasis();
+  if(!state.results)return;
+  renderResultSummary();applyContour();applyDeformation();updateScaleText();syncResultOverlays();
+  syncResultVariants();
+  if(state.selectedElement!=null)showElement(state.selectedElement);
+  if(state.selectedNode!=null)showNode(state.selectedNode);
+}
 function activeShape() {
   if(state.sensitivityMap||state.rfField)return null;
   const r = state.results;
@@ -6779,7 +7064,7 @@ function activeShape() {
   if (state.activeMode >= 0 && r.modes[state.activeMode]) {
     return r.modes[state.activeMode];
   }
-  if (r.static) return { shape: r.static.disp, rotation: r.static.rotation, maxDisp: r.static.maxDisp };
+  if (r.static) return WingResultDisplay.staticShape(r.static,resultDisplayFactor(r));
   return null;
 }
 
@@ -6800,7 +7085,7 @@ function amplitude() {
   // Eigenvectors have an independent normalization; the physical preload must
   // never set their display amplitude when both analyses are available.
   const paired = state.activeMode >= 0 ? [] : Array.from(currentResultVariants().values()).filter(r => r.available !== false && r.matches && r.static);
-  const maxDisp = paired.length ? Math.max(...paired.map(r => r.static.maxDisp || 0)) : a.maxDisp;
+  const maxDisp = paired.length ? Math.max(...paired.map(r => (r.static.maxDisp || 0)*resultDisplayFactor(r))) : a.maxDisp;
   // Pure beam torsion can have zero grid translation. Keep its physical
   // rotation visible, with the same user-controlled scale multiplier.
   if (!(maxDisp > 0)) return [a.rotation, ...paired.map(r => r.static.rotation)].some(rotation =>
@@ -7019,6 +7304,10 @@ function rawContourValues() {
   if (opt.kind === "allowable") return currentMaterialAssessment()?.contour||null;
   if (opt.kind === "data") {
     const c = state.results.contours[opt.idx];
+    if(/stress|von mises/i.test(c.name)||/^(?:GPa|MPa|kPa|Pa)$/.test(c.unit)){
+      const displayed=WingResultDisplay.stressContour(c,resultDisplayFactor());
+      return {...displayed,caseLabel:resultCaseLabel()+' · '+resultBasisLabel()};
+    }
     return c;
   }
   const a = activeShape();
@@ -7031,7 +7320,7 @@ function rawContourValues() {
     v[i] = m;
     if (m > mx) mx = m;
   }
-  return { values: v, min: 0, max: mx, unit: opt.unit, name: opt.name, location: "node" };
+  return { values: v, min: 0, max: mx, unit: opt.unit, name: opt.name, location: "node", caseLabel:staticResultBasisAvailable(state.results)?resultCaseLabel()+' · '+resultBasisLabel():resultCaseLabel() };
 }
 
 function elementContourValue(c, mesh, e) {
@@ -7191,7 +7480,7 @@ function applyContour() {
     note:["Full elements · no averaging across elements",c.location==="node"?"Element mean displacement":"Gray = unavailable",barContour?"Bar contour replaces stringer/cap colors.":"No applicable beam values; beams retain group colors.",typeof c.note==="string"?c.note:""].filter(Boolean).join(" · ")}]);
   updateViewportLegends();
   // Repainting a field must never start a second RF assessment through Inspect.
-  if (state.selectedElement !== null) showElement(state.selectedElement,{assess:false});
+  if (state.selectedElement !== null) showElement(state.selectedElement);
   if (state.selectedNode !== null) showNode(state.selectedNode);
 }
 
@@ -7267,10 +7556,7 @@ function showResults() {
   rebuildSupportForces();
   buildLayerPanel();
 
-  document.getElementById("results-summary").innerHTML = "<table>" +
-    r.summary.map(([k, v]) =>
-      "<tr><td>" + esc(String(k)) + "</td><td>" + esc(reportValue(WingResultDisplay.stressSummary(v,x=>eng(x,6)))) +
-      "</td></tr>").join("") + "</table>";
+  syncResultBasis();renderResultSummary();
 
   const haveShape = r.available !== false && r.matches && (r.modes.length > 0 || r.static);
   document.getElementById("result-controls").hidden = !haveShape;
@@ -7377,13 +7663,12 @@ function beginAnalysisResults(kind,{source}={}) {
   const intent=source==='jfem'?rememberReserveFactorField({analysisEpoch:state.analysisEpoch+1,waitForAnalysis:true}):null;
   if(!intent)state.rfFieldIntent=null;
   state.analysisEpoch++;
+  state.rfAssessmentRequest=null;state.rfAssessedStamp=null;
   const reason='Starting '+kind+'. Current results will appear when this analysis provides them.';
   state.rfSectionGeneration=(state.rfSectionGeneration||0)+1;
   if(state.rfSectionActivity)activity()?.end(state.rfSectionActivity);state.rfSectionActivity=null;
   state.rfSectionUpdate=null;state.rfSizingPending=false;
-  state.rfInspectionPending=null;state.rfInspectionCache=null;state.rfInspectionError=null;
-  state.rfQuickInspectionCache=null;
-  state.rfInspectEvaluator?.cancel();
+  state.rfInspectionCache=null;
   state.stressReport?.clearResults({reason});
   clearResults({preserveRFIntent:!!intent});
   state.rfPropertyEditor?.clearAssessment?.(reason);
@@ -7416,7 +7701,7 @@ function clearResults({preserveRFIntent=false}={}) {
   restoreBaseline();
   syncResultOverlays();
   syncAnalysisControls();
-  if (state.selectedElement !== null) showElement(state.selectedElement,{assess:false});
+  if (state.selectedElement !== null) showElement(state.selectedElement);
   if (state.selectedNode !== null) showNode(state.selectedNode);
   badge("");
   if (!state.polling) { const clock = document.getElementById("load-clock"); if (clock) clock.hidden = true; }
@@ -8609,48 +8894,6 @@ function resultTable(value) {
   return (rows ? "<table>" + rows + "</table>" : "") + nested;
 }
 
-function inspectReserveFactor(eid){
-  if(typeof WingRFFieldData==='undefined'||typeof WingStressReportData==='undefined')return null;
-  if(resultsHavePendingDrafts()||state.rfSizingPending||state.stressReport?.pending)return quickPropertyInspection(eid);
-  try{
-    // A retained solved context can still contain the previous valid factors.
-    // Invalid live input must never launch or reuse an assessment from it.
-    WingAssessmentLoadPolicy.read({assessmentPolicy:readAssessmentPolicy()});
-    // Inspect is also called by contour rendering. Updating an already active
-    // report here could recursively request a field while it is being drawn.
-    if(!state.stressReport)refreshStressReport(true);
-    const controller=state.stressReport,context=controller?.assessmentContext;
-    if(state.rfSizingPending||controller?.pending||!context)return {reason:'Calculating reserve factors. Recovering internal loads and evaluating failure checks; please wait.'};
-    if(controller.report?.stale&&!controller.report.estimated)return{reason:controller.report.staleMessage||'The retained reserve factors describe the previous model; update its sizing estimate or rerun analysis.',sourceContext:controller.sourceContext};
-    const request={...controller.getFieldRequest(),kind:'minimum_rf',failureMode:'minimum_rf',onlyBelowOne:false};
-    const previous=state.rfInspectionCache,requestKey=JSON.stringify(request),validityKey=JSON.stringify([context.studyEpoch,context.modelDirty,context.pendingDrafts,context.running,context.estimated,context.assessmentPolicy,context.assessmentPolicyWarnings]);
-    const cached=controller.report?.failureMode==='minimum_rf'?controller.report:previous?.contour.report;
-    const input={...context,...request,report:cached};
-    let contour;
-    if(previous&&previous.requestKey===requestKey&&previous.validityKey===validityKey&&previous.certificate===context.estimateCertificate&&previous.report===cached&&WingStressReportData.currentContext(cached,input))contour=previous.contour;
-    else if(cached?.failureMode==='minimum_rf'&&WingStressReportData.currentContext(cached,input)){
-      contour=WingRFFieldData.build(input,request);state.rfInspectionCache={requestKey,validityKey,certificate:context.estimateCertificate,report:contour.report,contour,input:{...input,report:undefined}};
-    }else{
-      const key=[context.studyEpoch,context.signature,requestKey,validityKey].join('|');
-      if(state.rfInspectionError?.key===key)return{reason:state.rfInspectionError.reason,sourceContext:controller.sourceContext};
-      if(state.rfInspectionPending!==key){
-        state.rfInspectionPending=key;
-        const analysisEpoch=state.analysisEpoch;
-        state.rfInspectEvaluator??=globalThis.WingRFCompute?.create();
-        (async()=>{try{
-          const assessed=state.rfInspectEvaluator?await state.rfInspectEvaluator.evaluate(input,cached,previous?.input):WingStressReportData.build(input);
-          if(state.rfInspectionPending!==key||context.studyEpoch!==state.studyEpoch||analysisEpoch!==state.analysisEpoch)return;
-          const next=WingRFFieldData.build({...input,report:assessed},request);
-          state.rfInspectionCache={requestKey,validityKey,certificate:context.estimateCertificate,report:next.report,contour:next,input:{...input,report:undefined}};
-        }catch(error){if(error?.name!=='AbortError'&&analysisEpoch===state.analysisEpoch)state.rfInspectionError={key,reason:'Cannot calculate reserve factors: '+error.message};}
-        finally{if(state.rfInspectionPending===key)state.rfInspectionPending=null;if(state.selectedElement!=null&&analysisEpoch===state.analysisEpoch)showElement(state.selectedElement,{assess:false});}})();
-      }
-      return{reason:'Calculating minimum reserve factors across all applicable failure modes. Please wait.',sourceContext:controller.sourceContext};
-    }
-    return{contour,detail:physicalRFDetail(contour,eid),sourceContext:controller.sourceContext};
-  }catch(error){return{reason:error?.message||String(error)};}
-}
-
 function inspectReserveFactorTable(contour,detail,eid){
   return detail?.available?{
     'Reserve factor':WingReserveFactorTableData.formatRF(detail.reserveFactor),
@@ -8667,7 +8910,7 @@ function inspectReserveFactorTable(contour,detail,eid){
     ...(!contour.stale&&detail?.notes?.length?{'Assessment details':detail.notes.join(' ')}:{})};
 }
 
-function showElement(eid,{assess=true}={}) {
+function showElement(eid) {
   const element = state.elements.get(eid);
   if (!element) return;
   state.selectedElement = eid;
@@ -8680,7 +8923,7 @@ function showElement(eid,{assess=true}={}) {
     "GRID IDs": Array.from(element.nodes, (i) => state.nodeIds[i]) });
   if(element.leadingEdgeFallback) html+='<p class="rib-fallback-warning" role="note">Leading-edge rib '+esc(String(element.leadingEdgeFallback.rib))+': flight direction fallback. '+esc(element.leadingEdgeFallback.reason)+'</p>';
   const assessable=['quad','tria','bar','solid'].includes(g.kind);
-  const rfInspection=assessable?(assess?inspectReserveFactor(eid):quickPropertyInspection(eid)):null,inspectionContour=rfInspection?.contour;
+  const rfInspection=assessable?quickPropertyInspection(eid):null,inspectionContour=rfInspection?.contour;
   if(inspectionContour){
     const request=state.stressReport.getFieldRequest(),scope=request.caseId==='all'?'All eligible load cases':'Load case '+request.caseId;
     html+='<details id="inspect-rf-assessment" open><summary>'+esc(inspectionContour.name)+'</summary><p class="pick-note">'+esc(scope)+(inspectionContour.estimated?' · Fixed-load estimate':'')+'</p>'+resultTable(inspectReserveFactorTable(inspectionContour,rfInspection.detail,eid))+'</details>';
@@ -8736,7 +8979,7 @@ function showElement(eid,{assess=true}={}) {
   if (results) {
     const sourceUnit=results.stress_units||(!state.importedDeck&&!state.diskResults?"Pa":"");
     const displayUnit=WingResultDisplay.stressUnit(sourceUnit).unit||"source stress units";
-    html += "<details open><summary>Element results (stress: "+esc(displayUnit)+")</summary><p class=\"pick-note\">" + esc(resultCaseLabel()) + " · Other quantities retain their recorded units. Files and CSV retain their recorded units.</p>" + resultTable(WingResultDisplay.stressRecord(results,{sourceUnit})) + "</details>";
+    html += "<details open><summary>Element results (stress: "+esc(displayUnit)+")</summary><p class=\"pick-note\">" + esc(resultCaseLabel()) + " · "+esc(resultBasisLabel())+" stress. Other quantities show the solved state in their recorded units. Files and CSV retain their recorded units.</p>" + resultTable(WingResultDisplay.stressRecord(results,{sourceUnit,factor:resultDisplayFactor()})) + "</details>";
   } else {
     html += '<p class="pick-note">No element stress/force results available for this element.</p>';
   }
@@ -8755,7 +8998,7 @@ function showElement(eid,{assess=true}={}) {
   const editProperty=document.getElementById('inspect-edit-property');
   if(editProperty&&propertyEditable)editProperty.onclick=()=>{
     try{openReserveFactorPropertyEditor(Number(g.pid),document,{pickedElementId:eid,assessmentReport:rfInspection?.contour?.report,sourceContext:rfInspection?.sourceContext,onDraftChange:detail=>{
-      if(!detail.hasDrafts)queueMicrotask(()=>{if(state.selectedElement===eid&&state.elements.has(eid))showElement(eid,{assess:false});});
+      if(!detail.hasDrafts)queueMicrotask(()=>{if(state.selectedElement===eid&&state.elements.has(eid))showElement(eid);});
     }});}
     catch(error){const status=document.getElementById('inspect-property-edit-status');if(status)status.textContent=error?.message||String(error);}
   };
@@ -8914,7 +9157,7 @@ function showNode(index) {
   const shape = activeShape();
   if (shape) {
     const unit = state.activeMode >= 0 ? "normalized mode" : "m";
-    const values = { ["Translation x, y, z (" + unit + ")"]: Array.from(shape.shape.slice(3 * index, 3 * index + 3)) };
+    const values = { ["Translation x, y, z (" + unit + ") · "+resultBasisLabel()]: Array.from(shape.shape.slice(3 * index, 3 * index + 3)) };
     if (shape.rotation) values["Rotation x, y, z (" + (state.activeMode >= 0 ? "normalized mode" : "rad") + ")"] = modelVectorAt(shape.rotation, index);
     const reactions = state.activeMode < 0 ? state.results?.reactions : null;
     const reactionIndex = supported && reactions ? reactions.nodes.indexOf(index) : -1;
@@ -8978,7 +9221,7 @@ function pickNode(x, y, {inspect=true,select=true}={}) {
   if(select){showNode(hit.index);if(inspect)expandPanel("pick-card");else document.getElementById("pick-card").hidden=true;}return state.nodeIds[hit.index];
 }
 
-function pickElement(x, y, {filter=document.getElementById("inspect-entity")?.value||"all",inspect=true,select=true,assess=true}={}) {
+function pickElement(x, y, {filter=document.getElementById("inspect-entity")?.value||"all",inspect=true,select=true}={}) {
   if (filter === "nodes") return pickNode(x, y,{inspect,select});
   if(filter==='coordinate'){
     const pick=state.scene.pick(x,y,mesh=>mesh.isEnabled()&&mesh.isVisible&&mesh.isPickable&&mesh.metadata?.coordinateIds);
@@ -9009,7 +9252,7 @@ function pickElement(x, y, {filter=document.getElementById("inspect-entity")?.va
     state.rfPickedPart={eid,scopeKey:partKey,point};
   }
   if (eid !== undefined && select) {
-    showElement(eid,{assess});if(inspect)expandPanel("pick-card");else document.getElementById("pick-card").hidden=true;
+    showElement(eid);if(inspect)expandPanel("pick-card");else document.getElementById("pick-card").hidden=true;
     const card = document.getElementById("pick-card");
     if (inspect&&card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
   }
@@ -9092,7 +9335,7 @@ function installPicking(canvas) {
       const target=state.sensitivity.pickTarget(),id=pickElement(x,y,{filter:target.filter,inspect:false});
       if(state.sensitivity.acceptPick(id))sensitivityPickUntil=performance.now()+500;
     }
-    else if (state.data && workspaceUI.activeTab === "inspect") pickElement(x, y,{assess:false});
+    else if (state.data && workspaceUI.activeTab === "inspect") pickElement(x, y);
     else centerOnSurface(x,y);
   });
   canvas.addEventListener("pointercancel", () => { down = null; });
@@ -9109,7 +9352,7 @@ function installPicking(canvas) {
           return element?{eid,pid:element.group.pid,kind:element.group.kind,name:element.group.name,
             scopeKey:state.rfPickedPart?.eid===eid?state.rfPickedPart.scopeKey:undefined,point:state.rfPickedPart?.eid===eid?state.rfPickedPart.point:undefined}:null;
         },onEditProperty:openReserveFactorPropertyEditor,
-        onInspect:({eid})=>{showElement(eid,{assess:false});expandPanel('pick-card');},onError:message=>log(message,'warn')});
+        onInspect:({eid})=>{showElement(eid);expandPanel('pick-card');},onError:message=>log(message,'warn')});
       if(state.rfQuickEdit.handleDoubleClick(event)){down=null;return;}
     }
     if(workspaceUI.activeTab==='sensitivity'&&(state.sensitivity?.pickTarget()||performance.now()<sensitivityPickUntil))return;
@@ -9200,6 +9443,11 @@ document.getElementById("show-material-axes").onchange = event => setLayerVisibl
 document.getElementById("show-material-axis-labels").onchange = () => {ensureMaterialAxisLabels();state.annotations?.invalidate();};
 document.getElementById("show-bar-axes").onchange = (event) => setLayerVisible("BAR_AXES", event.target.checked);
 document.getElementById("background-color").oninput = (event) => applyBackgroundColor(event.target.value);
+async function pickModelPath(raw){
+  const response=await fetch('/api/import_reference/pick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(raw)});
+  if(!response.ok)throw Error(await readError(response));
+  return response.json();
+}
 function setStudyInformation(open,focus=false){
   const panel=document.getElementById("study-information"),button=document.getElementById("btn-study-information");
   panel.hidden=!open;button.setAttribute("aria-expanded",String(open));
@@ -9228,6 +9476,7 @@ document.getElementById("shell-geometry").onchange = ()=>{applyShellGeometry();m
 for(const id of ["load-case-select", "result-case-select", "geometry-case-select", "mass-case-select", "summary-case-select", "inspect-case-select"])
   document.getElementById(id).onchange = (e) => selectLoadCase(e.target.value);
 document.getElementById("result-analysis-select").onchange = (e) => selectResultAnalysis(e.target.value);
+document.getElementById('result-basis').onchange = ()=>{refreshResultBasis();markStudyViewModified();};
 document.getElementById("compare-results").onchange = () => { rebuildComparisonOverlay(); applyDeformation(); updateScaleText(); };
 document.getElementById("vlm-field").onchange = () => {
   if (state.vlm) setLayerVisible("VLM_MESH", true);
@@ -9241,7 +9490,7 @@ document.getElementById("show-global-axis-labels").onchange = () => {state.annot
 document.getElementById("entities-show-all").onclick = () => setModelEntitiesVisible(Array.from(state.layers.keys()), true);
 document.getElementById("entities-hide-all").onclick = () => setModelEntitiesVisible(Array.from(state.layers.keys()), false);
 document.getElementById("show-ground-plane").onchange = syncViewPlanes;
-document.getElementById("show-rib-datums").onchange = () => syncRibDatums();
+document.getElementById("show-rib-datums").onchange = () => { syncRibDatums(); state.viewportTools?.syncDisplay(); };
 document.getElementById("rib-datum-size").oninput = () => syncRibDatums();
 document.getElementById("show-symmetry-plane").onchange = syncViewPlanes;
 for (const id of ["ground-plane-z", "ground-grid-spacing"]) {
@@ -9251,16 +9500,17 @@ for (const id of ["ground-plane-z", "ground-grid-spacing"]) {
 document.getElementById("show-undeformed").onchange = syncResultOverlays;
 document.getElementById("show-reference-aero").onchange = syncResultOverlays;
 document.getElementById("show-deformed-aero").onchange = event => setLayerVisible("AERO_SURFACE",event.target.checked);
-document.getElementById("show-loft-cuts").onchange = () => syncLoftCuts();
+document.getElementById("show-loft-cuts").onchange = () => { syncLoftCuts(); state.viewportTools?.syncDisplay(); };
 document.getElementById("model-geometry-notice-close").onclick=()=>{document.getElementById("model-geometry-notice").hidden=true;};
 document.getElementById("loft-cut-count").oninput = () => syncLoftCuts();
 document.getElementById("loft-cut-count").onchange = () => syncLoftCuts(true);
 document.getElementById("loft-cut-color").oninput = () => syncLoftCuts();
-document.getElementById("show-reference-loft-cuts").onchange = () => syncLoftCuts();
+document.getElementById("show-reference-loft-cuts").onchange = () => { syncLoftCuts(); state.viewportTools?.syncDisplay(); };
 document.getElementById("reference-loft-cut-color").oninput = () => syncLoftCuts();
 
 document.getElementById("btn-create").onclick = createFEM;
 document.getElementById("btn-analyze-fem").onclick = analyzeEditedFEM;
+document.getElementById("stale-analyze-fem").onclick = runJfem;
 document.getElementById("auto-mesh").onchange = autoMeshChanged;
 document.getElementById("btn-jfem").onclick = runJfem;
 for(const id of ["show-fuel-inertia","show-fuel-cg","fuel-inertia-scale","show-structural-inertia","structural-inertia-scale"]){
@@ -9280,6 +9530,7 @@ if (typeof WingGeometryExport !== "undefined") {
 }
 if (typeof WingSolidCraftExport !== "undefined") {
   state.solidcraftExport = WingSolidCraftExport.create({
+    studyEpoch: () => state.studyEpoch,
     document, getParameters: () => collectParams(), activity: activity(), log,
     isImported: () => !!(state.importedDeck || state.diskResults),
     isAvailable: () => state.autoMeshReady && !state.loadingInput && !state.workspaceBusy && state.schema.length > 0,
@@ -9294,6 +9545,10 @@ if (typeof WingWorkspace !== "undefined") {
     onError:message=>log(typeof message === "string" ? message : message.message,"warn"),
     onRecorded:info=>{if(info?.id)state.studyRecentId=info.id;},
   });
+  const autoRF=document.getElementById('auto-reserve-factors');
+  try{autoRF.checked=localStorage.getItem('boxer.autoReserveFactors')==='true';}catch{}
+  autoRF.onchange=()=>{try{localStorage.setItem('boxer.autoReserveFactors',String(autoRF.checked));}catch{}};
+  document.getElementById('btn-compute-rfs').onclick=computeReserveFactors;
   installAutosave();
   document.getElementById("btn-save-model").onclick = ()=>requestStudySave();
   document.getElementById("btn-save-model-as").onclick = ()=>requestStudySave({saveAs:true});
@@ -9316,10 +9571,7 @@ if (typeof WingWorkspace !== "undefined") {
   state.referenceImport=WingReferenceImport.create({onImport:loadReferenceSource,scanFolder:async raw=>{
     const response=await fetch('/api/import_reference/folder/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(raw)});
     if(!response.ok)throw Error(await readError(response));return response.json();
-  },pickFile:async({path,format})=>{
-    const response=await fetch("/api/import_reference/pick",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path,format})});
-    if(!response.ok)throw Error(await readError(response));return response.json();
-  },prepareImporter:async start=>{
+  },pickFile:pickModelPath,pickFolder:raw=>pickModelPath({...raw,mode:'folder'}),prepareImporter:async start=>{
     const response=await fetch("/api/import_reference/prepare",{method:start?"POST":"GET",cache:"no-store"});
     if(!response.ok)throw Error(await readError(response));const data=await response.json();
     if(data.stage&&data.stage!==state.importerPreparationStage){state.importerPreparationStage=data.stage;log("Importer preparation +"+Number(data.seconds||0).toFixed(2)+" s: "+data.stage);}

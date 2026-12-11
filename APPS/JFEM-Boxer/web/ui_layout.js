@@ -31,6 +31,11 @@
   group(doc,mesh,'mesh-aero-fields','Aerodynamic loft sampling',[row('mesh.aero_chord_points')]);
   const fuel=host('group-fuel-tank'),density=row('fuel.density');
   if(fuel&&density){const parameters=fuel.querySelector('.drawing-parameters')||fuel;parameters.append(density);const weights=host('group-weights');if(weights&&!Array.from(weights.querySelectorAll('.row')).some(el=>!el.hidden))weights.classList.add('ui-empty-group');}
+  const fixities=host('rf-fixity-options');
+  group(doc,fixities,'rf-fixity-fields','Buckling fixity',[
+   'stringers.euler_fixity_coefficient','stringers.skin_fixity_coefficient','properties.spar_web_buckling_fixity',
+   'properties.rib_web_buckling_fixity','properties.spar_cap_euler_fixity','properties.rib_stiffener_euler_fixity'
+  ].map(row));
   const analysis=host('group-analysis');
   group(doc,analysis,'analysis-solution-fields','Solution',[row('output.solution')]);
   group(doc,analysis,'analysis-eigen-fields','Eigenvalue extraction',[row('output.n_modes'),row('output.buckling_max_factor'),host('analysis-eigrl-note')]);
@@ -68,10 +73,7 @@
   }
   const countLabel=doc.getElementById('row-output.n_modes')?.querySelector('.field-label label');
   if(countLabel)countLabel.textContent=solution==='105'?'Requested buckling roots':'Requested modes';
-  const policy=['101','105','106'].includes(solution);
-  for(const id of ['analysis-policy-options','group-sizing-load-policy']){const el=doc.getElementById(id);if(el)el.hidden=!policy;}
-  const strength=doc.getElementById('row-assessment.strength_safety_factor');if(strength)strength.hidden=!['101','106'].includes(solution);
-  const buckling=doc.getElementById('row-assessment.buckling_policy_factor');if(buckling)buckling.hidden=!policy;
+  // RF policy applies to retained static cases regardless of the next FE solution.
   const policyNote=doc.getElementById('sizing-load-policy-note');
   if(policyNote){policyNote.dataset.staticText??=policyNote.textContent;policyNote.textContent=solution==='105'?'Buckling RF = critical load multiplier / buckling policy factor. The policy sets the required load level relative to the defined LIMIT preload and does not change the raw eigenvalues or applied loads.':policyNote.dataset.staticText;}
   const aeroThickness=doc.getElementById('row-output.t_aero_shell');if(aeroThickness)aeroThickness.hidden=!doc.getElementById('p-output.include_aero_shells')?.checked;
@@ -82,7 +84,7 @@
   const loading=[],aircraft=[],scaling=[],inertia=[];let target=null;
   for(const child of Array.from(host.children)){
    if(child.id.startsWith('case-row-')){const key=child.id.slice(9);target=['match_aircraft_lift','aircraft_mass','maneuver_factor'].includes(key)?aircraft:['fuel_percent','structure_inertia','fuel_accel_x','fuel_accel_y','fuel_accel_z'].includes(key)?inertia:['torque_y','load_factor','follower_forces'].includes(key)?scaling:loading;}
-   if(target&&(child.classList.contains('case-field')||child.classList.contains('case-method-note')||child.id==='case-follower-status'||child.id==='case-aircraft-lift-target'||child.classList.contains('flight-conditions')))target.push(child);
+   if(target&&(child.classList.contains('case-field')||child.classList.contains('case-method-note')||child.id==='case-follower-status'||child.id==='case-aircraft-lift-target'||child.id==='case-lift-balance'||child.classList.contains('flight-conditions')))target.push(child);
   }
   for(const[id,title,items]of[['loading','Applied loading',loading],['aircraft','Aircraft lift target',aircraft],['scaling','Load scale and direction',scaling],['inertia','Fuel and inertia',inertia]]){
    const box=group(doc,host,'case-'+id+'-fields',title,items);if(!box)continue;

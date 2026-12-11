@@ -186,7 +186,7 @@ export find_jfem, start_jfem_job, jfem_results_payload
 """
     default_input_path(root = ...)
 
-Location of the input file shipped with the application.
+Location of the writable local input initialized on first launch.
 """
 default_input_path(root::AbstractString = dirname(@__DIR__)) =
     joinpath(root, "input", "wing_input.toml")
@@ -194,9 +194,21 @@ default_input_path(root::AbstractString = dirname(@__DIR__)) =
 function ensure_default_input(root::AbstractString=dirname(@__DIR__))
     path=default_input_path(root)
     isfile(path)&&return path
-    example=joinpath(root,"examples","wing_default.toml")
-    isfile(example)||error("Factory example not found: $example; provide an input TOML filename")
-    mkpath(dirname(path));cp(example,path;force=false)
+    mkpath(dirname(path))
+    mktemp(dirname(path)) do staged, io
+        write(io, params_to_toml(default_params()))
+        close(io)
+        try
+            # Publish the complete file without replacing an input another process created.
+            hardlink(staged, path)
+        catch err
+            if !isfile(path)
+                # FAT and some network volumes do not support hard links.
+                err isa Base.IOError || rethrow()
+                cp(staged, path; force=false)
+            end
+        end
+    end
     return path
 end
 

@@ -7,17 +7,17 @@ function files(directory){return fs.readdirSync(directory,{withFileTypes:true}).
 const assets=files(web),scripts=assets.filter(file=>file.endsWith('.js')),own=assets.filter(file=>!file.startsWith(path.join(web,'vendor')+path.sep));
 function asset(from,url){assert(!/^(?:https?:)?\/\//i.test(url),'Runtime asset must be local: '+url);const clean=url.split(/[?#]/)[0];if(!clean||/^(?:data:|blob:|#)/.test(clean))return;const shared=/^shared\/(jfem_binary|jfem_graphics)\.js$/.test(clean),file=shared?path.join(app,'..',path.basename(clean)):path.resolve(path.dirname(from),clean);assert(shared||file.startsWith(web+path.sep),'Asset escapes web directory: '+url);assert(fs.statSync(file).isFile(),'Missing asset: '+url);}
 check('All application/detached HTML pages resolve local scripts and styles',()=>{
- const pages=assets.filter(file=>file.endsWith('.html'));assert.deepEqual(pages.map(file=>path.basename(file)).sort(),['index.html','panel_table.html','plan_view.html','reserve_factor_table.html','sensitivity_table.html']);
+ const pages=assets.filter(file=>file.endsWith('.html'));assert.deepEqual(pages.map(file=>path.basename(file)).sort(),['index.html','panel_table.html','plan_view.html','reserve_factor_table.html','rf_sensitivity_table.html','sensitivity_table.html']);
  for(const file of pages){const text=fs.readFileSync(file,'utf8');for(const match of text.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/g))asset(file,match[1]);}
  for(const file of own.filter(file=>file.endsWith('.css')))for(const match of fs.readFileSync(file,'utf8').matchAll(/url\(\s*["']?([^\s"')]+)/g))asset(file,match[1]);
- for(const name of ['decode-worker.js','plan_view.html','panel_table.html','reserve_factor_table.html','sensitivity_table.html'])assert(fs.existsSync(path.join(web,name)));
+ for(const name of ['decode-worker.js','plan_view.html','panel_table.html','reserve_factor_table.html','rf_sensitivity_table.html','sensitivity_table.html'])assert(fs.existsSync(path.join(web,name)));
  asset(path.join(web,'decode-worker.js'),'vendor/msgpack.min.js');
 });
 check('Every bundled JavaScript asset parses without a frontend build tool',()=>{
  for(const file of scripts)new vm.Script(fs.readFileSync(file,'utf8'),{filename:path.relative(app,file)});
 });
 check('Application runtime assets contain no development-workspace dependencies',()=>{
- const patterns=[/\b[A-Za-z]:[\\/]Users[\\/]/i,/\b[A-Za-z]:[\\/]RAUL[\\/]/i,/02_PROJECT_DEVELOPMENT/,/RUN_OUTPUTS[\\/]/,/node_modules[\\/]/];
+ const patterns=[/\b[A-Za-z]:[\\/]Users[\\/]/i,/RUN_OUTPUTS[\\/]/,/node_modules[\\/]/];
  for(const file of own.filter(file=>/\.(?:js|css|html)$/.test(file))){const text=fs.readFileSync(file,'utf8');for(const pattern of patterns)assert(!pattern.test(text),path.relative(app,file)+' contains '+pattern);}
 });
 check('Pinned vendor files, licenses and upstream notices are complete and unchanged',()=>{

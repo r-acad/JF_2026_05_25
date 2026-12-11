@@ -28,10 +28,20 @@ function resolve_master_spar_links(p::AbstractDict)
         0<te<q["box.end_eta"]||throw(ArgumentError("linked spar point must remain strictly inside the box; unlink the master before moving the point to a closure"))
         if edge=="rear";row["eta"]=te;continue;end
         position=xy(te,point["dxc"],edge);candidates=Float64[]
+        # An angle measured at the front spar uses the front segment that ends at the linked point.
+        fixed=nothing
+        if row["mode"]=="front_spar_angle"
+            front=sort!(deepcopy(q["box.front_spar_points"]);by=r->r["eta"])
+            first(front)["eta"]>0&&pushfirst!(front,Dict("eta"=>0.,"dxc"=>0.))
+            k=findfirst(r->r["eta"]==te,front)
+            inboard=xy(front[k-1]["eta"],front[k-1]["dxc"],edge)
+            t=unit3((position[1]-inboard[1],position[2]-inboard[2],0.));sn,cs=sincosd(row["angle"])
+            fixed=(cs*t[1]-sn*t[2],sn*t[1]+cs*t[2])
+        end
         for i in 2:length(rear)
             a,b=rear[i-1],rear[i];pa,pb=xy(a["eta"],a["dxc"],"rear"),xy(b["eta"],b["dxc"],"rear")
             segment=pb.-pa;t=unit3((segment[1],segment[2],0.));sn,cs=sincosd(row["angle"])
-            d=row["mode"]=="flight_direction" ? (-1.,0.) : (cs*t[1]-sn*t[2],sn*t[1]+cs*t[2])
+            d=row["mode"]=="flight_direction" ? (-1.,0.) : fixed!==nothing ? fixed : (cs*t[1]-sn*t[2],sn*t[1]+cs*t[2])
             den=cross2(segment,d);abs(den)>1e-14||continue
             offset=position.-pa;u=cross2(offset,d)/den;distance=cross2(segment,offset)/den
             e=a["eta"]+u*(b["eta"]-a["eta"])
@@ -54,7 +64,33 @@ function rear_spar_arc(w::Wing,p::AbstractDict)
     for i in 2:length(etas)
         lengths[i]=lengths[i-1]+norm3(points[i].-points[i-1])
     end
-    return (;spar,etas,points,lengths)
+    front(eta)=begin
+        x,y,z=base_reference_point(w,eta)
+        (x+(spar_xc(w,spar,eta,:front)-w.sweep_ref)*base_chord(w,eta),y,z)
+    end
+    return (;spar,etas,points,lengths,point,front_etas=copy(spar.front_etas),front_points=front.(spar.front_etas))
+end
+
+"""Plan direction of a rib from a rear-spar point, with its angle measured at the front spar.
+
+The reference is the front-spar segment that the rib meets. The first such segment from the root is
+used; where the rib passes between the directions of two segments at a kink, the nearer one is used.
+"""
+function front_referenced_direction(origin,etas,points,angle::Real)
+    s,c=sincos(deg2rad(angle));best=nothing;miss=Inf
+    for i in 1:length(etas)-1
+        a,b=points[i],points[i+1];ex,ey=b[1]-a[1],b[2]-a[2];len=hypot(ex,ey);len>0||continue
+        tx,ty=ex/len,ey/len;d=(c*tx-s*ty,s*tx+c*ty,0.0)
+        den=d[1]*ey-d[2]*ex;abs(den)>1e-14||continue
+        px,py=a[1]-origin[1],a[2]-origin[2]
+        t=(px*ey-py*ex)/den;u=(px*d[2]-py*d[1])/den
+        t>0||continue
+        gap=max(0.0,-u,u-1)*len
+        gap<=1e-9*max(len,1.0)&&return d
+        if gap<miss;best,miss=d,gap;end
+    end
+    best===nothing&&throw(ArgumentError("master rib angle to the front spar points away from the front spar; adjust its angle"))
+    return best
 end
 rear_arc_length(arc,eta::Real)=edge_offset(arc.etas,arc.lengths,eta)
 rear_arc_eta(arc,distance::Real)=edge_offset(arc.lengths,arc.etas,distance)
@@ -62,10 +98,14 @@ rear_arc_eta(arc,distance::Real)=edge_offset(arc.lengths,arc.etas,distance)
 function master_rib_direction(arc,eta::Real,mode::AbstractString,angle::Real)
     mode=="flight_direction"&&return (-1.0,0.0,0.0)
     # Datum convention is isolated here for consistent backend/editor use.
-    segment=clamp(searchsortedfirst(arc.etas,eta)-1,1,length(arc.etas)-1)
-    tangent=unit3((arc.points[segment+1][1]-arc.points[segment][1],arc.points[segment+1][2]-arc.points[segment][2],0.0))
-    s,c=sincos(deg2rad(angle))
-    direction=(c*tangent[1]-s*tangent[2],s*tangent[1]+c*tangent[2],0.0)
+    if mode=="front_spar_angle"
+        direction=front_referenced_direction(arc.point(eta),arc.front_etas,arc.front_points,angle)
+    else
+        segment=clamp(searchsortedfirst(arc.etas,eta)-1,1,length(arc.etas)-1)
+        tangent=unit3((arc.points[segment+1][1]-arc.points[segment][1],arc.points[segment+1][2]-arc.points[segment][2],0.0))
+        s,c=sincos(deg2rad(angle))
+        direction=(c*tangent[1]-s*tangent[2],s*tangent[1]+c*tangent[2],0.0)
+    end
     delta=atan(direction[2],-direction[1])
     abs(delta)<deg2rad(85)||throw(ArgumentError("master rib at rear-spar ETA $eta points away from the front spar or is within 5 degrees of spanwise; adjust its angle"))
     return direction

@@ -827,11 +827,6 @@ end
 end
 
 @inline function kg_shell_trans_mode()
-    # Reference's CQUAD4 differential stiffness acts on displacement
-    # gradients transverse to the local principal membrane-stress directions,
-    # not on all three translational components equally. Single-element
-    # MATPRN/KDJJ probes confirm this for both flat and warped quads; keep
-    # :all as an explicit continuum/geometric-stiffness research option.
     raw = lowercase(strip(get(ENV, "JFEM_KG_SHELL_TRANS_DOF_MODE", "principal_transverse")))
     if raw in ("normal_only", "normal", "w_only")
         return :normal_only
@@ -845,8 +840,6 @@ end
 end
 
 @inline function kg_shell_principal_transverse_flat_only_enabled()
-    # Default off: warped CQUAD4 KDJJ probes still match the principal
-    # transverse operator far better than the older :all fallback.
     return solver_env_bool("JFEM_KG_SHELL_PRINCIPAL_TRANSVERSE_FLAT_ONLY", false)
 end
 
@@ -901,20 +894,6 @@ end
 end
 
 @inline function kg_quad4_iso_reference_kdjj_mode()
-    # Kg operator for flat isotropic CQUAD4: replace the element
-    # Kg with the Reference-KDJJ-exact kernel
-    # (FEM.geometric_stiffness_quad4_reference_kdjj_iso).
-    #   off  -> never
-    #   skew -> only when the element corner angle deviates from 90deg by more
-    #           than JFEM_KG_QUAD4_ISO_REFERENCE_KDJJ_SKEW_MIN_DEG (rectangular
-    #           elements keep the legacy operator bit-identically)
-    #   all  -> every uncoupled flat isotropic CQUAD4 (default: the legacy
-    #           operator's element-MEAN stress destroys the per-GP field
-    #           variation that gradient-load states live on — KDJJ entry
-    #           mismatch 66/69/38% on load_uy/load_shear/aspect_2 vs
-    #           0.03% for this kernel; eigen load_uy +54.9%->0.000%,
-    #           load_shear -30.4%->0.000%, all previously-exact atomics
-    #           unchanged)
     raw = lowercase(strip(get(ENV, "JFEM_KG_QUAD4_ISO_REFERENCE_KDJJ", "all")))
     if raw in ("off", "false", "0", "none")
         return :off
@@ -930,22 +909,6 @@ end
 end
 
 @inline function sol105_pcomp_skew_membrane_min_deg()
-    # Corner-angle deviation (deg from 90) below which the composite skew-
-    # membrane OPERATOR SWAPS (bilinear+hourglass membrane replacing the Wilson
-    # incompatible membrane; KDJJ composite Kg replacing the legacy operator)
-    # stay OFF and the element keeps the legacy operators bit-identically.
-    # These kernels are SKEW corrections calibrated at deviation 20-45 deg;
-    # ungated they fired on EVERY flat composite element (93% rectangles on the
-    # box guardrail), replacing the element-validated Wilson membrane and the
-    # gradient-capable legacy Kg fleet-wide (2026-07-16 canary: -13% on a
-    # mild-skew box that the skewed-element fixes never targeted).  Measured
-    # threshold sweep on that canary (iter_291, baseline +0.36%): unscoped
-    # -13.0%, gate 2 deg -5.1%, gate 10 deg -2.2% -- monotone recovery as the
-    # swap is restricted to the deviation range the calibration covers.
-    # Default 10.0 = the first nonzero calibration knot band (zb law identity
-    # below ~10 deg; hourglass split calibrated at 0/20/45 deg).  The
-    # analytic Cm/Bmb frame rotation needs no gate (it vanishes continuously
-    # on rectangles: side 1-2 || v1 -> phi = 0).
     return max(solver_env_float("JFEM_SOL105_PCOMP_SKEW_MEMBRANE_MIN_DEG", 10.0), 0.0)
 end
 
@@ -1816,23 +1779,7 @@ end
 """
     reference_k6rot_default(model)
 
-The drilling-DOF stabilisation coefficient a deck gets when it declares no
-`PARAM,K6ROT`, matching the reference solver.
-
-Reference 70.5 has no single global default -- its own delivery source says so
-outright (reference solver delivery file `del/param.ddl:142-143`: *"K6ROT MUST NOT BE DEFINED HERE
-BECAUSE ITS DEFAULT VALUE IS DIFFERENT ACROSS SOLUTION SEQUENCES"*). The value is
-declared per subDMAP: `K6ROT=0.` in every linear sequence (`sestatic.dat:44` for
-SOL 101, `semodes.dat:46` for 103, `sebuckl.dat:42` for 105, and likewise for
-107-112, 114-118, 144-146, 200), and `K6ROT=100.` only in the nonlinear ones
-(`nlstatic.dat:67` for SOL 106, `nltran.dat:69` for 129).
-
-OpenJFEM previously defaulted to a flat 100.0 everywhere. On a deck that declares
-nothing that silently ran a different problem from the reference -- worth up to
-3.5% on the MacNeal hemisphere, where it was mistaken for a formulation gap until
-2026-08-04. Matching the reference per sequence removes the discrepancy at its
-source. A deck that declares `PARAM,K6ROT` is unaffected, as is the
-`JFEM_PARAM_K6ROT*` environment override.
+Returns the default shell drilling regularization, 100. An explicit PARAM,K6ROT, including zero, takes precedence. Solver environment settings can override the configured value.
 """
 @inline function reference_k6rot_default(model)
     # The shell drilling regularization defaults to 100 in both linear and
@@ -3812,53 +3759,11 @@ end
             max_dev_ei = 0.0
         end
         L_diag_ei  = max(norm(d13_geom), norm(d24_geom))  # diagonal length (≈ √2 × edge)
-        # JFEM_Q4_FLAT_TOL_REL: relative flatness classification tolerance.
-        # Real aerodynamic meshes carry microscopic facet warp (tail-box-346: warp/L
-        # p50 1.5e-5, max 1.6e-3) that the reference CQUAD4 treats as flat
-        # (mean-plane projection with warp corrections); the old strict 1e-6
-        # test disabled the identified flat-element stack (cross membrane
-        # weights, recovery consistency) on such elements.
-        #
-        # 2026-07-27: default RAISED 1e-6 -> 1e-2. Measured against Reference on a
-        # purpose-built warp rig (single PCOMP cell, warp/L swept 0 -> 3e-3):
-        # Reference's out-of-plane stiffness is warp-INSENSITIVE (476.39 ->
-        # 476.48 over the whole sweep) while JFEM dropped 459 -> 295 (-36 %) the
-        # instant warp became nonzero and then stayed flat — a branch
-        # discontinuity, because !elem_is_flat flips elem_shear_center_only and
-        # skips the MacNeal RBF shear block. With the tolerance relaxed the
-        # warped cell reproduces the flat cell exactly at every warp level.
-        # 2026-08-03: with the MacNeal warp multiplier in place (JFEM_Q4_WARP_TRANSFORM), the
-        # flat/warped KERNEL branch is superseded. MacNeal's construction IS "flat element, then
-        # pre/post-multiplier", so once the multiplier exists the flat kernel is correct at every
-        # warp and this classifier should not gate it. Leaving it gated left a genuine BRANCH
-        # DISCONTINUITY: the membrane block of K drops by 1097 in a single step between warp 0.0570
-        # and 0.0575 -- exactly where warp_ratio crosses this 1e-2 -- against a smooth trend of ~30,
-        # while the reference is warp-insensitive there. That step was the whole of the remaining
-        # membrane error: mem-mem at warp 0.20 falls 1.017e-2 -> 9.02e-5 when it is removed.
-        # The comment above records the same class of bug being pushed from 1e-6 to 1e-2 in April,
-        # which MOVED the discontinuity rather than removing it. This removes it.
-        # Measured: warp 1.089953e-02 -> 3.414193e-03, combined 1.494114e-01 -> 1.014564e-01, every
-        # other element-parity axis bit-unchanged.
         flat_tol_rel_default = fem_env_bool_solver_warp_transform() ? 1e30 : 1e-2
         elem_is_flat = max_dev_ei <
             max(solver_env_float("JFEM_Q4_FLAT_TOL_REL", flat_tol_rel_default), 1e-12) *
             max(L_diag_ei, 1e-12)
         warp_ratio_ei = max_dev_ei / max(L_diag_ei, 1e-12)
-        # MacNeal-permissive planarity (2026-04-30): the flat MacNeal RBF kernel
-        # works correctly on mildly-warped quads as long as warp_ratio is small.
-        # The strict `elem_is_flat` test (1e-6 of L) classifies almost all real
-        # aerodynamic-mesh elements as non-flat, sending them onto the inferior
-        # legacy MITC path. Setting the MacNeal eligibility threshold to 1e-4
-        # (0.01% warp) recovers tail-box bending case 511002 from 85.9% rel error to
-        # 1.87% with no regression on tail-box model (2.86% unchanged). Strongly-
-        # curved meshes like curved-shell still need a real curved-aware MacNeal kernel.
-        #
-        # 2026-07-27: default RAISED 1e-4 -> 1e-2. MacNeal eligibility is tested
-        # BEFORE the curvature branch, so cells above this bound never reach it.
-        # tail-box model's mode-hosting cells sit at warp/L = 1.5e-4, just over the
-        # old line (elem_kernel_planar = 0 for the mode hosts, 1 for the rest of
-        # the deck): JFEM's energy on Reference's own tail-box eigenvector was 2.24x
-        # too stiff and drops to 0.906x once they stay on MacNeal.
         macneal_warp_tol = max(solver_env_float("JFEM_Q4_MACNEAL_WARP_TOL", 1e-2), 1e-12)
         # Aspect-ratio gate (2026-05-01): research switch, default off (1e30).
         # Distribution analysis on the validation meshes showed tail-box model p90 aspect
@@ -3869,17 +3774,6 @@ end
         # trade-off — aspect ratio alone is insufficient. Left as an explicit
         # switch for further per-element classifier work.
         macneal_aspect_max = max(solver_env_float("JFEM_Q4_MACNEAL_ASPECT_MAX", 1e30), 1.0)
-        # Isotropic-only MacNeal warp tolerance (2026-07-12). Element-level KGG
-        # extraction on the warp atomics (single warped iso PSHELL/MAT1 CQUAD4)
-        # showed the 1e-4 `macneal_warp_tol` gate flips mildly-warped ISOTROPIC
-        # elements off MacNeal onto the legacy MITC path, which over-stiffens
-        # them: atomic_warp_0p05/0p5 mode-1 lambda jumps +19.7% over Reference at
-        # warp_ratio > 1e-4, while Reference is warp-insensitive (~34.29 at all
-        # warp levels). Keeping isotropic elements on MacNeal restores -5.29%
-        # (matching the flat/tiny-warp cases). The original 1e-4 threshold was
-        # tuned for PCOMP curved routing (tail-box bending case), so raise the bound ONLY
-        # for genuinely isotropic (non-PCOMP-laminate) elements — PCOMP element
-        # eligibility (and hence the tail-box/box routing) is byte-identical.
         macneal_warp_tol_iso =
             max(solver_env_float("JFEM_Q4_MACNEAL_WARP_TOL_ISO", 1.0), macneal_warp_tol)
         is_pcomp_ei = q4_is_pcomp[ei]
@@ -4159,14 +4053,6 @@ end
                 on_macneal_by_thickness
             elem_kernel_planar = elem_macneal_static_kernel
         end
-        # JFEM_Q4_MACNEAL_RIGID_SHEAR_FORCE: research switch (default false)
-        # introduced 2026-05-12 after Reference reverse-engineering showed that
-        # disabling the residual-bending-flexibility on transverse shear
-        # (i.e., applying rigid_shear) recovers ~92-108% of Reference's
-        # bending+shear block on the single-element probe ladder. Set this
-        # env to bypass the PCOMP-only / MAT8-blank gate and apply
-        # macneal_rigid_shear on every macneal-eligible Q4. Tested on
-        # validation with TBD outcome.
         elem_macneal_rigid_shear =
             (mat8_blank_ts_rigid_limit &&
              ((elem_is_flat && elem_kernel_planar) ||
@@ -4289,18 +4175,6 @@ end
                 q4_el_mcid[ei],
                 model["CORDs"],
             )
-            # Frame-consistency correction for skewed composites (elastic-K membrane
-            # defect): the membrane B-matrix is built in the element-local (lc = v1,v2)
-            # frame, but the laminate A/Cm is expressed in the material frame.  For an
-            # axis-aligned rectangle v1 == global x so they coincide, but on a SKEWED
-            # element the lc frame (v1) is rotated from global by the element-frame
-            # angle, so A must be rotated by that same angle to stay consistent with the
-            # lc-frame B -- otherwise the bilinear Bm_lc' * A_material * Bm_lc is
-            # equivalent to using A rotated by the skew angle, giving a spurious A16/A26
-            # and an ~80%-off membrane block vs Reference KGG (which keeps B and A in one
-            # consistent frame).  Add the element-frame angle to beta.  Gate
-            # JFEM_SOL105_PCOMP_SKEW_MEMBRANE (default ON since 2026-07-28: deterministic 42-deck screen
-            # per-case accounting); non-skew (v1 ~ global x) elements are unaffected.
             elem_material_shear_rotation = beta
             analytic_membrane_rotation = analytic_bending_rotation = beta
             if abs(beta) > 1e-10
@@ -4320,34 +4194,6 @@ end
                     _rotate_constitutive_3x3!(Bmb_local, T11, T12, T13, T21, T22, T23, T31, T32, T33)
                 end
             end
-            # Frame-consistency correction for skewed composites (elastic-K MEMBRANE
-            # defect): the membrane B-matrix is built in the element-local (lc = v1,v2)
-            # frame, but with the raw-THETA axis modes (:element, and :warp_switch on
-            # flat quads) the laminate Cm is referenced to the PROJECTED SIDE 1-2 (the
-            # CQUAD4 THETA convention), not to v1.  On an axis-aligned rectangle side
-            # 1-2 || v1 so they coincide; on a SKEWED element they differ by the
-            # in-plane side-1-2 -> v1 angle, so Bm_lc' * Cm * Bm_lc is equivalent to
-            # using Cm rotated by that angle -- spurious A16/A26 and an ~80%-off
-            # membrane block vs Reference KGG.  Rotate Cm by the OBJECTIVE in-plane angle
-            # (shell_material_rotation_from_g12: projected edge 1-2 measured from v1),
-            # NOT a global-axis proxy -- the earlier phi = -atan(v1_y, v1_x) was only
-            # valid for elements in the global XY plane with side 1-2 along +X, and
-            # mis-rotated vertical/inclined panels (A11<->A22 swap on webs) and
-            # violated frame-invariance (2026-07-16 review, confirmed numerically).
-            # Apply ONLY when beta came from a raw-THETA path: MCID and :g12/:global_x
-            # modes already contain the full element-frame angle (adding more would
-            # double-rotate).  Rotate Cm AND Bmb (same membrane-strain frame; matches
-            # how the beta block treats them).  Cb/Cs belong to the committed
-            # skew-BENDING law.  Gate JFEM_SOL105_PCOMP_SKEW_MEMBRANE (default ON 2026-07-28,
-            # guardrail-live).
-            # The MEMBRANE (Cm/Bmb) and BENDING (Cb/Cs) halves of this frame
-            # correction are gated INDEPENDENTLY.  They share the same phi and the
-            # same applicability guards, but must be separable: SKEW_MEMBRANE
-            # degrades the Kg w-w block (11.56% -> 30.33% on the 21.8 deg skew
-            # ground-truth patch) while CB_FRAME removes the entire material-
-            # orientation dependence of the bending block, so the bending fix has to
-            # be landable without dragging the membrane rotation along with it.
-            # Enabling both reproduces the previous nested behaviour exactly.
             skew_membrane_frame = solver_env_bool("JFEM_SOL105_PCOMP_SKEW_MEMBRANE", true)
             skew_cb_frame = solver_env_bool("JFEM_SOL105_PCOMP_SKEW_CB_FRAME", true)
             if (skew_membrane_frame || skew_cb_frame) &&
@@ -4536,8 +4382,6 @@ end
             shear_center_only &&
             is_pcomp_ei &&
             auto_pcomp_membrane_incomp_model
-        # iso_no_incomp: disable Wilson incompatible modes for isotropic elements
-        # (matches Reference CQUAD4 standard bilinear formulation for eigenvalue K_eig)
         elem_bending_incomp = bending_incomp && !(iso_no_incomp && q4_is_isotropic[ei])
         # pcomp_membrane_incomp=true: add Wilson membrane modes for PCOMP elements in K_eig
         # (softens curved PCOMP K_eig → reduces overestimate; does not affect PSHELL elements)
@@ -5429,8 +5273,6 @@ end
             end
         end
 
-        # PCOMP laminate-axis rotation for TRIA3 follows the element x-axis
-        # plus the shell THETA angle, matching Reference shell convention.
         Cm_t3 = t3_Cm[ei]; Cb_t3 = t3_Cb[ei]; Cs_t3 = t3_Cs[ei]; Bmb_t3 = t3_Bmb[ei]
         analytic_material_rotation_t3=0.0
         if t3_is_pcomp[ei] || t3_el_mcid[ei] >= 0
@@ -7083,37 +6925,6 @@ end
                  abs(90.0 - edge_skew_kg) >= kg_iso_reference_kdjj_skew_min_deg_v)
             kg_reference_kdjj_iso_branch =
                 kg_reference_kdjj_iso_candidate && elem_is_flat_kg
-            # Reference-KDJJ-exact Kg for FLAT COMPOSITE (PCOMP, non-isotropic)
-            # CQUAD4.  Same bisector-frame component-string operator as the iso
-            # branch, but the membrane stress resultant is JFEM's ALREADY-
-            # RECOVERED element field (N_res, the resultant) fed in directly --
-            # NOT recomputed inside the kernel.  Offline the resultant broadcast
-            # to all GPs (no frame rotation -- the recovered N is already in the
-            # lc = bisector frame) hits the KDJJ in-plane block at 6.7% (skew20)
-            # / 15.1% (skew45), vs 10.7/21.2% for the per-GP N_gp -- the
-            # resultant averages out recovery noise the per-GP field carries.
-            # Default OFF (JFEM_SOL105_PCOMP_SKEW_MEMBRANE, the composite-skew
-            # investigation flag); pairs with the elastic-K skew fixes.
-            # SKEW-SCOPED (2026-07-16): the KDJJ composite kernel consumes the
-            # element-mean N_res broadcast to all GPs -- correct where the legacy
-            # operator's skew SHAPE error dominates (dev >= threshold), but a
-            # gradient-state regression on rectangles where the legacy Kg was
-            # already ratio-1.00 vs KDJJ.  Rects keep the legacy operator.
-            # JFEM_SOL105_PCOMP_SKEW_MEMBRANE_KG=false disables just this branch
-            # (attribution sub-gate; default follows the master flag).
-            # JFEM_SOL105_PCOMP_KDJJ_MODE=all extends the KDJJ operator to
-            # EVERY flat composite (rects included) -- the composite analog of
-            # the iso kernel's skew->all promotion: with the SELC-consistent
-            # per-GP recovered field, the legacy element-mean operator's
-            # gradient-state defect is the thing being replaced (2026-07-17).
-            # JFEM_SOL105_PCOMP_KDJJ_ALLOW_BMB (default OFF): admit UNSYMMETRIC
-            # (Bmb != nothing) laminates to the Reference-KDJJ kernel.  The kernel
-            # consumes only the recovered membrane resultant field, so the
-            # membrane-bending coupling enters through the STATIC solve (already
-            # coupled), not the differential-stiffness operator itself.  DOE
-            # 2026-07-22: symmetric strongly-orthotropic stacks match Reference
-            # (A=B 0.34%, C exact) while unsymmetric stacks on the LEGACY path
-            # miss by 10-33% -- the gate, not the physics, was the gap.
             kg_reference_kdjj_pcomp_branch =
                 solver_env_bool("JFEM_SOL105_PCOMP_SKEW_MEMBRANE", true) &&
                 solver_env_bool("JFEM_SOL105_PCOMP_SKEW_MEMBRANE_KG", false) &&
@@ -7254,18 +7065,6 @@ end
                             c2, s2, cs, s2, c2, -cs, -2cs, 2cs, c2-s2)
                     end
                 end
-                # Frame-consistency on the Kg STRESS-RECOVERY side, mirroring the
-                # elastic-K membrane fix (0e38bd1).  quad4_membrane_force_field
-                # builds the recovery B-matrix in the element-LOCAL (lc = v1,v2
-                # bisector) frame; the recovered resultant N = Cm*eps must use a Cm
-                # in that SAME frame.  Without this, the skew recovery collapses the
-                # membrane shear resultant (skew45: nxy -0.71 -> -0.07) and the
-                # KDJJ Kg operator -- which needs nxy ~ -0.82 -- lands at 67% not
-                # the ~15% floor.  Same OBJECTIVE in-plane angle and raw-THETA-path
-                # scoping as the elastic-K side (g12 projected-edge angle; the earlier
-                # -atan(v1_y,v1_x) proxy mis-rotated non-XY-plane panels; MCID and
-                # :g12/:global_x betas already contain the frame angle).  Rotate
-                # Cm_override AND Bmb_kg (same membrane-strain frame).
                 if solver_env_bool("JFEM_SOL105_PCOMP_SKEW_MEMBRANE", true) &&
                    !pcomp_is_isotropic && (elem_is_flat_kg || kg_projected_pcomp || kg_projected_pcomp_frame)
                     mcid_kg_phi = shell_material_coordinate_id(el)

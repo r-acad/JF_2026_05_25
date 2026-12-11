@@ -21,14 +21,14 @@
  // Shared descriptions keep the Study table, detached table and exports aligned.
  // Numerical ownership and assessment remain in the stress-report data modules.
  const MODE_INFO={
-  euler_column:{kind:'column',entity:'Stringer column',plural:'stringer columns',scope:'Physical stringer column',settings:'Properties → Stringers'},
+  euler_column:{kind:'column',entity:'Stringer column',plural:'stringer columns',scope:'Physical stringer column',settings:'Solve / Analysis / Compute RFs'},
   stringer_blade:{kind:'blade',entity:'Stringer blade',plural:'stringer blades',scope:'Physical stringer blade'},
-  skin_buckling:{kind:'plate',entity:'Skin panel',plural:'skin panels',scope:'Physical skin panel',settings:'Properties → Skin',axes:'x: spanwise, y: transverse'},
-  spar_web_buckling:{kind:'plate',component:true,entity:'Spar web panel',plural:'spar web panels',scope:'Physical spar web panel',settings:'Properties → Spars',axes:'x: along spar, y: web height'},
-  rib_web_buckling:{kind:'plate',component:true,entity:'Rib web panel',plural:'rib web panels',scope:'Physical rib web panel',settings:'Properties → Ribs',axes:'x: across rib, y: web height'},
-  spar_cap_buckling:{kind:'column',component:true,entity:'Spar cap column',plural:'spar cap columns',scope:'Physical spar cap column',settings:'Properties → Spars'},
-  rib_stiffener_buckling:{kind:'column',component:true,entity:'Rib stiffener column',plural:'rib stiffener columns',scope:'Physical rib stiffener column',settings:'Properties → Ribs'},
-  rib_stiffener_blade:{kind:'blade',component:true,entity:'Rib stiffener blade',plural:'rib stiffener blades',scope:'Physical rib stiffener blade',settings:'Properties → Ribs'}
+  skin_buckling:{kind:'plate',entity:'Skin panel',plural:'skin panels',scope:'Physical skin panel',settings:'Solve / Analysis / Compute RFs',axes:'x: spanwise, y: transverse'},
+  spar_web_buckling:{kind:'plate',component:true,entity:'Spar web panel',plural:'spar web panels',scope:'Physical spar web panel',settings:'Solve / Analysis / Compute RFs',axes:'x: along spar, y: web height'},
+  rib_web_buckling:{kind:'plate',component:true,entity:'Rib web panel',plural:'rib web panels',scope:'Physical rib web panel',settings:'Solve / Analysis / Compute RFs',axes:'x: across rib, y: web height'},
+  spar_cap_buckling:{kind:'column',component:true,entity:'Spar cap column',plural:'spar cap columns',scope:'Physical spar cap column',settings:'Solve / Analysis / Compute RFs'},
+  rib_stiffener_buckling:{kind:'column',component:true,entity:'Rib stiffener column',plural:'rib stiffener columns',scope:'Physical rib stiffener column',settings:'Solve / Analysis / Compute RFs'},
+  rib_stiffener_blade:{kind:'blade',component:true,entity:'Rib stiffener blade',plural:'rib stiffener blades',scope:'Physical rib stiffener blade',settings:'Solve / Analysis / Compute RFs'}
  };
  function modeInfo(mode){return{label:FAILURE_MODES[mode]||'Von Mises stress',kind:'property',entity:'Property',plural:'properties',scope:'Property region',...MODE_INFO[mode]};}
  function componentNote(mode){const info=modeInfo(mode);if(!info.component)return '';

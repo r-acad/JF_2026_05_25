@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "MH_curved_beam_refined",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Published shell benchmark",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "efd4f15eec56a121b35ee8534a9c49171243270b6e17ab6206a1f90a27d09727",
-      "bytes": 2526
+      "sha256": "2f0159cd9d1e0008cc6df37d6b40ac95569f373723fe54a72cc3042d7fea9cf8",
+      "bytes": 2567
     },
     "case_card.pdf": {
-      "sha256": "775810d0cf45c5d86038bf7325a6a22316f88b29d6b8e327a12674b5ffc8f7a7",
-      "bytes": 288964
+      "sha256": "730bf21e38878527281429108de11c0bbda7d8d158acbce5d036cee90aee858c",
+      "bytes": 288942
     },
     "case_card_receipt.json": {
-      "sha256": "10af99acf66297318a0df3091b7b097ecd8e97fd6f84d9a2d88776d9dced58dd",
-      "bytes": 1113
+      "sha256": "c48ffff970c9683d1189244a59a82f8e560ca07628a115c389468ddc24719b5c",
+      "bytes": 1095
     },
     "figures/deformation.png": {
       "sha256": "46a56846551dc64e4783674cd83b388cba596da9de75346f417e30c6fc09e3cc",
@@ -39,8 +39,8 @@
       "bytes": 163
     },
     "model.bdf": {
-      "sha256": "4364c7ae5379089fe5d61e87dd9c09d1911a66d078bfb3715f80c369deb1fdee",
-      "bytes": 13167
+      "sha256": "4e9f8394873fd1e153616c3fb5f71a991fd57e49bbc184599ef247f345c5366e",
+      "bytes": 12717
     },
     "results/curved_beam_refined.jfem": {
       "sha256": "407f6351185b89915b2046999df1a1dfd45333339ab2d2a2c52a0885c112dd98",
@@ -55,8 +55,8 @@
       "bytes": 16463
     },
     "results/provenance.json": {
-      "sha256": "938998ad86139bbfd5bceb848fccdf226997a6716de4bc832681f3a859759c9b",
-      "bytes": 1151
+      "sha256": "d1c13e7154a8ad47c2ddc3cb10139ddf633f44a5ea1ee178ac375c0ee82de902",
+      "bytes": 1411
     },
     "results/results.json": {
       "sha256": "db14d6e9ae8d92a8ad131be895c7a509ece41b417d576a4e9f945f05d3a981f4",

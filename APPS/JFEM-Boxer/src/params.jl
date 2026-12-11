@@ -32,7 +32,7 @@ function ParamSpec(key, label, kind, default, group; unit = "", help = "",
     return ParamSpec(key, label, kind, default, group, unit, help, choices)
 end
 
-const LOAD_MULTIPLIER_NOTE = "Dimensionless physical case multiplier applied once to prescribed lift, VLM forces and moments, prescribed torque, engine thrust and enabled inertia forces. Default 1 retains the defined LIMIT load case. This is separate from the strength safety factor and buckling policy in Analysis / Sizing load policy; do not include either assessment factor here. It is not an additional n-g conversion."
+const LOAD_MULTIPLIER_NOTE = "Dimensionless physical case multiplier applied once to prescribed lift, VLM forces and moments, prescribed torque, engine thrust and enabled inertia forces. Default 1 retains the defined LIMIT load case. This is separate from the strength safety factor and buckling policy in Solve / Analysis / Compute RFs; do not include either assessment factor here. It is not an additional n-g conversion."
 
 const ASSESSMENT_FACTOR_KEYS = ("assessment.strength_safety_factor", "assessment.buckling_policy_factor")
 const LOAD_POLICY_MIGRATION_NOTE = "Older Study load-case multipliers have been retained. If a multiplier already includes an ultimate safety factor, remove that safety factor from the case loads before using the new separate strength safety factor. Reserve factors now treat the authored case loads as LIMIT loads; no saved physical loads have been divided or rescaled automatically."
@@ -76,7 +76,7 @@ end
 
 # Aircraft lift matching is independent of the physical case multiplier and sizing policy.
 const AIRCRAFT_LIFT_GRAVITY = 9.80665
-const AIRCRAFT_LIFT_NOTE = "Symmetric full-aircraft equilibrium: aerodynamic half-wing lift is n*m*g/2, with g = 9.80665 m/s2 and total aircraft mass already including the wing, engines and fuel. Matched cases automatically include dry structural and engine inertia and use BASIC Z inertia acceleration -n g for structure and actual fuel mass; entered X/Y inertia components remain active. Wing inertia is subtracted through these body forces, not added a second time to the aerodynamic lift target. The separate Load multiplier scales all contributions once. Fuel fill is unchanged; tail lift, asymmetric loading and thrust components are not subtracted."
+const AIRCRAFT_LIFT_NOTE = "For symmetric flight with the main wing carrying the aircraft lift, full-aircraft aerodynamic lift = n*m*g and half-wing lift = n*m*g/2 (g = 9.80665 m/s2). Use the complete aircraft mass, including its wing, engines and fuel. BASIC Z inertia at -n g acts on the modeled dry structure, engines and actual fuel mass. Their signed forces and the aerodynamic BASIC Fz give the net half-wing vertical force. For root-only support the reaction has the opposite sign. The physical case scale multiplies all applied loads once. Entered X/Y accelerations and fuel fill are retained."
 aircraft_lift_matching(p::AbstractDict) = get(p, "loads.match_aircraft_lift", false)
 aircraft_half_lift(p::AbstractDict) = 0.5 * Float64(p["loads.aircraft_mass"]) * AIRCRAFT_LIFT_GRAVITY * Float64(p["loads.maneuver_factor"])
 effective_prescribed_lift(p::AbstractDict) = aircraft_lift_matching(p) ? aircraft_half_lift(p) : Float64(p["loads.lift_total"])
@@ -217,20 +217,20 @@ const SCHEMA = ParamSpec[
     ParamSpec("ribs.chords_plane_angle", "Chords plane inclination", :float, 0.0, "Ribs";
               unit="deg", help="Rotate the horizontal reference plane about BASIC +X. Positive angles raise its outboard +Y direction. Zero is horizontal; enter the wing dihedral for a straight dihedral wing. Used by Normal to chords plane. Local midplane computes its own reference from the loft. Angles must be strictly between -89 and 89 degrees."),
     ParamSpec("ribs.masters", "Intermediate master ribs", :masterribs, Any[], "Ribs";
-              help = "Intermediate masters: ETA at the rear spar, orientation, angle in degrees from the immediately inboard rear-spar segment's outboard tangent toward the nose (90 is perpendicular), and outgoing pitch in metres. Plane inherits Default rib normal reference unless overridden as Vertical, Normal to chords plane or Normal to local midplane. Secondary plane normals interpolate between masters. Root/final closures stay vertical. Snap rib stores a persistent spar-point link; Unlink or deleting the point releases it. Pitch follows the 3D rear-spar reference path"),
+              help = "Intermediate masters: ETA at the rear spar, orientation (flight_direction, rear_spar_angle or front_spar_angle), angle in degrees from the outboard tangent of the reference spar toward the nose (90 is perpendicular), and outgoing pitch in metres. The rear-spar reference is the segment immediately inboard of the master; the front-spar reference is the front-spar segment that the rib meets. Plane inherits Default rib normal reference unless overridden as Vertical, Normal to chords plane or Normal to local midplane. Secondary plane normals interpolate between masters. Root/final closures stay vertical. Snap rib stores a persistent spar-point link; Unlink or deleting the point releases it. Pitch follows the 3D rear-spar reference path"),
 
     # --- optional leading-edge structure ----------------------------------
     ParamSpec("leading_edge.enabled", "Create leading-edge structure", :bool, false, "Leading edge";
               help = "Structural skins from the nose to the front spar, between the selected physical ribs. Shares front-spar nodes and includes a closing rib at both ends"),
     ParamSpec("leading_edge.rib_orientation", "Leading-edge rib orientation", :choice, "flight_direction", "Leading edge";
-              choices = ["flight_direction", "front_spar_angle"],
-              help = "Line of flight keeps the existing constant-span ribs. Front-spar angle uses the local front-spar segment at each rib attachment. At a spar kink, select the inboard or outboard segment"),
-    ParamSpec("leading_edge.rib_angle", "Rib angle to local front spar", :float, 90.0, "Leading edge"; unit = "deg",
-              help = "Plan-view angle from the local front-spar segment at the rib attachment, measured from its outboard tangent toward the nose; 90 degrees is perpendicular. The kink-side selection resolves an attachment exactly at a spar breakpoint. Rib planes hinge on the existing front-spar nodes. Angled closure ribs must reach the nose inside the lifting surface; choose interior first/last ribs or adjust the angle if a closure would leave the lifting surface"),
+              choices = ["flight_direction", "front_spar_angle", "rear_spar_angle"],
+              help = "Line of flight keeps the existing constant-span ribs. Front-spar angle uses the local front-spar segment at each rib attachment. Rear-spar angle uses the local rear-spar segment at the rear datum of the same rib. At a spar kink, select the inboard or outboard segment"),
+    ParamSpec("leading_edge.rib_angle", "Rib angle to the reference spar", :float, 90.0, "Leading edge"; unit = "deg",
+              help = "Plan-view angle from the local segment of the reference spar, front or rear as selected in the orientation, measured from its outboard tangent toward the nose; 90 degrees is perpendicular. The kink-side selection resolves an attachment exactly at a spar breakpoint. Rib planes hinge on the existing front-spar nodes. Angled closure ribs must reach the nose inside the lifting surface; choose interior first/last ribs or adjust the angle if a closure would leave the lifting surface"),
     ParamSpec("leading_edge.rib_kink_side", "Spar segment at a kink", :choice, "inboard", "Leading edge";
               choices=["inboard","outboard"], help="When a leading-edge rib attaches exactly at a front-spar kink, use the inboard or outboard segment as its angle reference. Away from a kink the local segment is unambiguous. Individual rib overrides can select a different side."),
     ParamSpec("leading_edge.rib_orientations", "Individual leading-edge rib orientations", :riborientations, Any[], "Leading edge";
-              help = "Optional overrides by physical rib number: flight_direction or front_spar_angle and angle in degrees. Unlisted ribs inherit the global leading-edge setting. The local front-spar segment at each attachment is the angle reference; optional kink_side selects inboard or outboard at a kink, otherwise the global side is inherited"),
+              help = "Optional overrides by physical rib number: flight_direction, front_spar_angle or rear_spar_angle and angle in degrees. Unlisted ribs inherit the global leading-edge setting. The local segment of the chosen spar is the angle reference; optional kink_side selects inboard or outboard at a kink, otherwise the global side is inherited"),
     ParamSpec("leading_edge.start_rib", "First leading-edge rib", :int, 1, "Leading edge";
               help = "Physical rib number at the inboard end; rib 1 is the root. Shell mesh subdivisions do not change the numbering"),
     ParamSpec("leading_edge.end_rib", "Last leading-edge rib", :int, 0, "Leading edge";
@@ -295,13 +295,13 @@ const SCHEMA = ParamSpec[
     ParamSpec("loads.lift_total", "Lift, semi-span", :float, 6000.0, "Loads";
               unit = "N",
               help = "Unscaled LIMIT lift carried by the modelled half lifting surface before applying the physical case multiplier. Strength safety and buckling policy factors are separate assessment inputs"),
-    ParamSpec("loads.match_aircraft_lift", "Match lift to aircraft mass and load factor", :bool, false, "Loads";
+    ParamSpec("loads.match_aircraft_lift", "Match lift to aircraft mass and load factor", :bool, true, "Loads";
               help = "When enabled, prescribed loading uses n*m*g/2 instead of entered semi-span lift; VLM solves angle of attack to match that wind-axis lift at the entered speed and atmosphere. When disabled, all supplied lift and flight inputs are used as entered. " * AIRCRAFT_LIFT_NOTE),
     ParamSpec("loads.aircraft_mass", "Complete aircraft mass", :float, 1000.0, "Loads";
               unit = "kg", help = "Total aircraft mass at this load case's mass status, including structure, payload and fuel. Enter mass, not weight, and not half-wing mass. Used only when Match lift is enabled. " * AIRCRAFT_LIFT_NOTE),
     ParamSpec("loads.maneuver_factor", "Aircraft load factor n", :float, 1.0, "Loads";
               unit = "g", help = "LIMIT lift divided by complete-aircraft weight: 1 is level-flight lift, 3 requests three times weight, and negative values request downward lift. Distinct from the physical case multiplier, strength safety factor and buckling policy. When matching lift, also sets BASIC Z wing/engine/fuel inertia acceleration to -n g and enables structural inertia."),
-    ParamSpec("loads.load_factor", "Limit load multiplier", :float, 1.0, "Loads";
+    ParamSpec("loads.load_factor", "Physical case scale", :float, 1.0, "Loads";
               unit = "dimensionless", help = LOAD_MULTIPLIER_NOTE * " Negative values reverse forces and moments."),
     ParamSpec("loads.distribution", "Spanwise distribution", :choice, "elliptical",
               "Loads"; choices = ["elliptical", "schrenk", "chord", "uniform"],
@@ -446,7 +446,7 @@ const SCHEMA = ParamSpec[
               help = "SOL106 cutback attempts before reporting incomplete convergence. If full load fails, the last verified accepted state is compared with SOL101 scaled to the same load, with a red warning"),
 
     # These assessment factors do not alter FE loads, stiffness or solution identity.
-    ParamSpec("assessment.strength_safety_factor", "Strength safety factor", :float, 1.5, "Sizing load policy";
+    ParamSpec("assessment.strength_safety_factor", "LIMIT to ULTIMATE strength factor", :float, 1.5, "Sizing load policy";
               unit="dimensionless", help="ULTIMATE strength demand is this factor times the authored LIMIT case demand. Default 1.5. Applied to material stress and strain checks, separately from all buckling policies; does not change the analyzed load case or aircraft maneuver factor."),
     ParamSpec("assessment.buckling_policy_factor", "Buckling policy factor", :float, 1.0, "Sizing load policy";
               unit="dimensionless", help="Required buckling load is this factor times the authored LIMIT load. Buckling RF = critical buckling load / (this factor * LIMIT load). Default 1 permits buckling at LIMIT load; a panel buckling at 1.5 times LIMIT therefore has RF 1.5. This is independent of the strength safety factor and end-fixity coefficients."),
@@ -667,8 +667,8 @@ function normalize_rib_tables(value, key::AbstractString; end_eta::Real=1.0)
                 row["spar_link"]=Dict{String,Any}(String(k)=>v for (k,v) in link)
             end
         end
-        modes=master ? ("flight_direction","rear_spar_angle") : ("flight_direction","front_spar_angle")
-        row["mode"] in modes || throw(ArgumentError("$key row $index mode must be $(join(modes," or "))"))
+        modes=("flight_direction","front_spar_angle","rear_spar_angle")
+        row["mode"] in modes || throw(ArgumentError("$key row $index mode must be flight_direction, front_spar_angle or rear_spar_angle"))
         for number in (master ? (field,"angle","pitch") : (field,"angle"))
             v=row[number];v isa Real&&!(v isa Bool)&&isfinite(v)&&isfinite(Float64(v)) ||
                 throw(ArgumentError("$key row $index $number must be a finite number"))
@@ -827,6 +827,8 @@ function normalize_params(flat::AbstractDict; validate::Bool = true)
         flat["jfem.repo"]=pop!(flat,"jfem.path")
     end
     p = default_params()
+    # Older definitions without lift matching used the entered lift or incidence.
+    !isempty(flat) && !haskey(flat,"loads.match_aircraft_lift") && (p["loads.match_aircraft_lift"]=false)
     # Sparse old TOMLs inherited 1.5 implicitly. Keep their physical loads;
     # fresh defaults and definitions carrying the new sizing policy use 1.
     legacy_assessment&&!haskey(flat,"loads.load_factor")&&(p["loads.load_factor"]=1.5)
@@ -1052,8 +1054,8 @@ function validate_params(p::AbstractDict; check_cases::Bool = true)
     fuel_fill_efficiency(p)
     p["leading_edge.start_rib"] >= 1 || throw(ArgumentError("leading_edge.start_rib must be at least 1 (the root rib)"))
     p["leading_edge.end_rib"] >= 0 || throw(ArgumentError("leading_edge.end_rib must be 0 (the final rib) or a positive rib number"))
-    get(p,"leading_edge.rib_orientation","flight_direction") in ("flight_direction","front_spar_angle") ||
-        throw(ArgumentError("leading_edge.rib_orientation must be flight_direction or front_spar_angle"))
+    get(p,"leading_edge.rib_orientation","flight_direction") in ("flight_direction","front_spar_angle","rear_spar_angle") ||
+        throw(ArgumentError("leading_edge.rib_orientation must be flight_direction, front_spar_angle or rear_spar_angle"))
     get(p,"leading_edge.rib_kink_side","inboard") in ("inboard","outboard") ||
         throw(ArgumentError("leading_edge.rib_kink_side must be inboard or outboard"))
     0.0 < p["leading_edge.rib_angle"] < 180.0 ||

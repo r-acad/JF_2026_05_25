@@ -578,6 +578,21 @@ chord(w::Wing, eta::Real) = w.perturbed ? base_chord(w, eta) +
 """All leading/trailing-edge breakpoints, including the root and tip."""
 planform_breakpoints(w::Wing) = sort!(unique(vcat(w.leading_etas, w.trailing_etas)))
 
+"""Whole-loft corners that require a local cut through an oblique mesh row."""
+function loft_kink_etas(w::Wing)
+    breaks = planform_breakpoints(w)
+    shifts = w.vertical_shift_etas
+    # Cosine segments meet with zero slope. Their stations still guide the
+    # regular span rows, but a second cut across an inclined row adds no crease.
+    (w.vertical_shift_interpolation === :linear && length(shifts) >= 2) || return breaks
+    # Include the constant extensions of a schedule that starts or ends inside
+    # the span, so collinear handles disappear and true end corners survive.
+    etas = sort!(unique([0.0; shifts; 1.0]))
+    values = [loft_scalar(shifts, w.vertical_shift_values, :linear, eta) for eta in etas]
+    corners, _ = physical_polyline(etas, values)
+    return sort!(unique(vcat(breaks, corners)))
+end
+
 """Global x of an untwisted refined leading/trailing edge (:leading or :trailing)."""
 function planform_edge_x(w::Wing, eta::Real, edge::Symbol)
     edge in (:leading, :trailing) || throw(ArgumentError("edge must be :leading or :trailing"))

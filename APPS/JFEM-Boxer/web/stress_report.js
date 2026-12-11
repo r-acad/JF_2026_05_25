@@ -1,11 +1,14 @@
 /* Results / Stress Report: property statistics across physical load cases. */
 (function(root){
  'use strict';
- function install({document,host,readContext,onEditProperty,onShowField,onClearField,readFieldState,onRefresh,onEditLoadPolicy,onFieldRequestChange}){
+ function install({document,host,readContext,onEditProperty,onShowField,onClearField,readFieldState,onRefresh,allowCompute=()=>true,onAssessed,onEditLoadPolicy,onFieldRequestChange}){
   const data=root.WingStressReportData,tableData=root.WingReserveFactorTableData,finite=Number.isFinite;
   const modeInfo=mode=>tableData.modeInfo(mode),rfFormat=value=>tableData.formatRF(value),rfDisplay=row=>rfFormat(row.reserveFactor)+(row.governingApproximation?' (100-term approx.)':row.approximation?' (includes approx.)':'');
-  const evaluator=root.WingRFCompute?.create();let lastBuildInput=null;
-  let report=null,cache=null,table='reserve',page=0,lastContext=null,liveContext=null,sourceContext=null,validationError='',reportEpoch=0,draftSuspended=false;
+  const evaluator=root.WingRFCompute?.create();let lastSource=null,lastBuildInput=null,lastAssessment=null,minimumReport=null;
+  // A retained snapshot identifies one set of FE recovery and assessment properties.
+  // Solved and fixed-load estimates have separate keys. Presentation reads their rows.
+  const assessments=new WeakMap();
+  let report=null,table='reserve',page=0,lastContext=null,liveContext=null,sourceContext=null,validationError='',reportEpoch=0,draftSuspended=false;
   let pending=null,refreshAgain=false,destroyed=false,lastRequest=null,requested=null,assessmentActivity=null;
   const snapshots=root.WingStressReportSnapshot.create();const palettes={stress:'viridis',reserve:'signed'};
   const pageSize=100;
@@ -38,8 +41,10 @@
   const search=el('input');search.id='stress-report-search';search.type='search';search.placeholder='Property ID, name or material';
   controls.append(field('Assessment',failureMode),field('Load cases',scope),field('Stress envelope',method),percentileField);
   const switcher=el('div',undefined,'stress-report-tabs');switcher.hidden=true;switcher.setAttribute('role','group');switcher.setAttribute('aria-label','Stress report tables');
+  let stressBasis='LIMIT';
+  const ultimateButton=el('button','ULTIMATE stress values');ultimateButton.id='stress-report-ultimate';
   const stressButton=el('button','LIMIT stress values'),reserveButton=el('button','RF values');stressButton.id='stress-report-stress';reserveButton.id='stress-report-reserve';
-  stressButton.title='Show the recovered physical LIMIT stress envelope in MPa. Strength reserve factors use this demand multiplied by the strength safety factor.';reserveButton.title='Switch this table to reserve factors: allowable stress divided by the ULTIMATE stress envelope (strength safety factor times recovered LIMIT stress). This changes presentation only and does not run a solver. Choose Minimum RF in Assessment to combine all implemented failure checks.';for(const button of[stressButton,reserveButton])button.type='button';switcher.append(stressButton,reserveButton);
+  stressButton.title='Show the recovered physical LIMIT stress envelope in MPa. Strength reserve factors use this demand multiplied by the strength safety factor.';reserveButton.title='Switch this table to reserve factors: allowable stress divided by the ULTIMATE stress envelope (strength safety factor times recovered LIMIT stress). This changes presentation only and does not run a solver. Choose Minimum RF in Assessment to combine all implemented failure checks.';for(const button of[stressButton,ultimateButton,reserveButton])button.type='button';switcher.append(stressButton,ultimateButton,reserveButton);
   const actions=el('div',undefined,'stress-report-actions');
   for(const[format,title,mime]of[['csv','CSV','text/csv'],['markdown','Markdown','text/markdown'],['html','HTML','text/html']]){
    const button=el('button','Export '+title,'mini');button.type='button';button.id='stress-report-export-'+format;
@@ -64,7 +69,7 @@
   function alignAssessmentToField(){const value=fieldAssessment(),changed=failureMode.value!==value;failureMode.value=value;table='reserve';alignFieldToAssessment();return changed;}
   function alignFieldToAssessment(){const previous=fieldMode.value,value=failureMode.value==='minimum_rf'?'minimum_rf':'rf:'+failureMode.value;fieldMode.options[0].value=value;fieldMode.value=failureMode.value==='minimum_rf'&&['critical_case','critical_failure'].includes(previous)?previous:value;}
   function setOnlyBelowOne(value){onlyFailing.checked=value===true;page=0;notifyFieldRequest();render();requestField(true);}
-  function getFieldRequest(){const value=fieldMode.value;return{kind:value.startsWith('rf:')?'failure_rf':value,...(value.startsWith('rf:')?{failureMode:value.slice(3)}:{}),caseId:scope.value==='all'?'all':Number(scope.value),method:method.value,percentile:Number(percentile.value),palette:palettes.reserve,onlyBelowOne:onlyFailing.checked};}
+  function getFieldRequest(){const value=fieldMode.value,usesStatistic=['von_mises','minimum_rf'].includes(failureMode.value);return{kind:value.startsWith('rf:')?'failure_rf':value,...(value.startsWith('rf:')?{failureMode:value.slice(3)}:{}),caseId:scope.value==='all'?'all':Number(scope.value),method:usesStatistic?method.value:'maximum',percentile:usesStatistic&&method.value==='trimmed_mean'?Number(percentile.value):95,palette:palettes.reserve,onlyBelowOne:onlyFailing.checked};}
   function notifyFieldRequest(){onFieldRequestChange?.(getFieldRequest());}
   function fieldState(){return readFieldState?.()||localFieldState;}
   function fieldBlockReason(){return validationError||(pending?'Reserve factors are updating; wait for the current assessment.':!report?'Create a current Stress Report first.':report.stale||(liveContext?.modelDirty&&!report.estimated)||liveContext?.pendingDrafts?'The model and results are not in sync. Tables retain the last analysed model; run a current analysis before showing an RF field.':liveContext?.running?'An analysis is running. RF fields are withheld until current results are available.':!report.includedCases.length?'No eligible current SOL101 or full-load SOL106 result is available.':'');}
@@ -80,12 +85,12 @@
    try{Promise.resolve(onShowField(getFieldRequest(),{refresh,blockedReason})).then(next=>{if(epoch!==fieldEpoch)return;fieldPending=false;syncFieldState(next||{active:!blockedReason});},failed);}
    catch(error){failed(error);}
   }
-  showField.onclick=async()=>{const changed=alignAssessmentToField();await refresh(changed);render();requestField(false);};clearField.onclick=()=>{fieldEpoch++;fieldPending=false;fieldActionError='';const next=onClearField?.();syncFieldState(next||{active:false,message:'RF field cleared.'});};
-  fieldMode.onchange=()=>{const changed=alignAssessmentToField();notifyFieldRequest();if(changed)refresh(true);else{render();requestField(true);}};
+  showField.onclick=async()=>{alignAssessmentToField();await refresh();render();requestField(false);};clearField.onclick=()=>{fieldEpoch++;fieldPending=false;fieldActionError='';const next=onClearField?.();syncFieldState(next||{active:false,message:'RF field cleared.'});};
+  fieldMode.onchange=()=>{const changed=alignAssessmentToField();notifyFieldRequest();if(changed)refresh();else{render();requestField(true);}};
   onlyFailing.onchange=()=>setOnlyBelowOne(onlyFailing.checked);
   const status=el('p',undefined,'stress-report-status');status.id='stress-report-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const staleNotice=el('p',undefined,'stress-report-stale');staleNotice.id='stress-report-stale';staleNotice.hidden=true;staleNotice.setAttribute('role','status');
-  const detached=root.WingReserveFactorTables?.connect({readSnapshot:()=>({report:pending?null:report,requestedFailureMode:failureMode.value,onlyBelowOne:onlyFailing.checked,error:pending?'Updating reserve factors for the current assessment and load policy.':validationError,panels:lastContext?.panels||[],componentGroups:lastContext?.componentGroups||[],generated:!!lastContext?.generated,caseScopeLabel:scope.selectedOptions[0]?.textContent||'All eligible load cases'}),onEditProperty:(pid,doc,hooks)=>onEditProperty?.(pid,doc,{...hooks,sourceContext}),onOnlyBelowOne:setOnlyBelowOne,onFailureMode:async value=>{failureMode.value=value;alignFieldToAssessment();if(value!=='von_mises')table='reserve';notifyFieldRequest();await refresh(true);if(report?.failureMode!==value)throw new Error(validationError||'The selected assessment is unavailable.');},onError:message=>{status.textContent=message;status.dataset.complete='false';}});
+  const detached=root.WingReserveFactorTables?.connect({readSnapshot:()=>({report:pending?null:report,requestedFailureMode:failureMode.value,onlyBelowOne:onlyFailing.checked,error:pending?'Updating reserve factors for the current assessment and load policy.':validationError,panels:lastContext?.panels||[],componentGroups:lastContext?.componentGroups||[],generated:!!lastContext?.generated,caseScopeLabel:scope.selectedOptions[0]?.textContent||'All eligible load cases'}),onEditProperty:(pid,doc,hooks)=>onEditProperty?.(pid,doc,{...hooks,sourceContext}),onOnlyBelowOne:setOnlyBelowOne,onFailureMode:async value=>{failureMode.value=value;alignFieldToAssessment();if(value!=='von_mises')table='reserve';notifyFieldRequest();await refresh();if(report?.failureMode!==value)throw new Error(validationError||'The selected assessment is unavailable.');},onError:message=>{status.textContent=message;status.dataset.complete='false';}});
   detached?.installButton(actions);
   const legend=el('div',undefined,'stress-report-legend');
   const viewport=el('div',undefined,'stress-report-table-scroll');viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label','Property results table');
@@ -98,7 +103,8 @@
   const tableSection=el('section',undefined,'stress-report-table-section');tableSection.setAttribute('aria-label','Assessment table');tableSection.append(switcher,presentation,actions,legend,viewport,paging);
   host.replaceChildren(loadPolicy,assessment,staleNotice,status,fields3D,tableSection,details,help);
   help.insertBefore(introduction,helpText);
-  function filteredReport(){const term=search.value.trim().toLowerCase();return{...report,palette:palettes[table],rows:report.rows.filter(row=>(!onlyFailing.checked||tableData.isBelowOne(tableData.reserveValue(row).value))&&(!term||[row.label,row.pid,...(row.propertyIds||[]),...(row.names||[]),...(row.materialIds||[]).map(mid=>'MID '+mid)].join(' ').toLowerCase().includes(term)))};}
+  function displayStressFactor(){return report.stressFactor*(table==='stress'&&stressBasis==='ULTIMATE'?report.assessmentPolicy.strengthSafetyFactor:1);}
+  function filteredReport(){const term=search.value.trim().toLowerCase();return{...report,stressBasis:table==='stress'?stressBasis:'LIMIT',stressFactor:displayStressFactor(),palette:palettes[table],rows:report.rows.filter(row=>(!onlyFailing.checked||tableData.isBelowOne(tableData.reserveValue(row).value))&&(!term||[row.label,row.pid,...(row.propertyIds||[]),...(row.names||[]),...(row.materialIds||[]).map(mid=>'MID '+mid)].join(' ').toLowerCase().includes(term)))};}
   function recoveryMethods(row){const found=new Map();for(const item of[...(row.recoveryMethods||[]),...(row.combined?.assessments||[]).flatMap(a=>a.recoveryMethods||[])]){const description=item.description||item.method;if(description)found.set((item.method||'')+'|'+description,{...item,description});}return[...found.values()];}
   function showCoverage(){
    coverage.replaceChildren();
@@ -121,21 +127,21 @@
    }
   }
   const millimeters=value=>finite(value)?data.format(value*1000):'Unavailable';
-  function stress(value){return finite(value)?data.format(value*report.stressFactor):'Unavailable';}
+  function stress(value){return finite(value)?data.format(value*displayStressFactor()):'Unavailable';}
   function withholdReport(message){
-   report=null;cache=null;validationError=message;page=0;staleNotice.hidden=true;
-   introduction.textContent='Correct the report input to calculate current reserve factors.';status.textContent=message;status.dataset.complete='false';legend.replaceChildren();coverage.replaceChildren();helpText.textContent=message;paging.hidden=true;pageNote.textContent='';
+   report=null;minimumReport=null;validationError=message;page=0;staleNotice.hidden=true;
+   introduction.textContent=message;status.textContent=message;status.dataset.complete='false';legend.replaceChildren();coverage.replaceChildren();helpText.textContent=message;paging.hidden=true;pageNote.textContent='';
    const body=el('tbody'),row=el('tr');row.append(el('td',message));body.append(row);grid.replaceChildren(el('caption','Stress Report unavailable'),body);
-   stressButton.disabled=reserveButton.disabled=true;for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=true;
+   ultimateButton.disabled=stressButton.disabled=reserveButton.disabled=true;for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=true;
    detached?.refresh(true);syncFieldState();requestField(true);return null;
   }
   function render(){
    if(!report)return;
    staleNotice.hidden=!report.stale&&!report.estimated;staleNotice.textContent=report.estimateMessage||report.staleMessage||'';staleNotice.dataset.estimated=String(!!report.estimated);
    const shown=filteredReport(),rows=shown.rows,unit=report.stressUnit,info=modeInfo(report.failureMode),minimum=report.failureMode==='minimum_rf',principal=report.failureMode==='principal_strain',euler=info.kind==='column',blade=info.kind==='blade',skin=info.kind==='plate',instability=euler||blade||skin||minimum||principal,isReserve=table==='reserve';
-   palette.value=palettes[table];palette.options[0].textContent=isReserve?'Red below 1 / blue above 1':'Signed red (-) / blue (+)';switcher.hidden=instability;stressButton.disabled=instability;stressButton.hidden=instability;reserveButton.disabled=false;
-   method.closest('label').hidden=instability&&!minimum;introduction.textContent=info.component?tableData.componentNote(report.failureMode):minimum?'Compare each property across all applicable failure checks and selected load cases. The minimum complete RF governs; plate and column contributors retain their full physical scope. Yellow marks RF above 1 with every relevant dimension at minimum gauge.':skin?'Assess skin panels under combined biaxial membrane stress and shear. Each case uses the panel-average signed stress state; the lowest elastic plate buckling reserve factor governs. Set the skin buckling fixity coefficient under Properties → Skin.':blade?'Assess local free-web instability of beam stringers between ribs. Each case uses the signed arithmetic average axial bar stress; the lowest critical-stress / average-compression ratio governs.':euler?'Assess each physical stringer column across current SOL101 and converged, full-load SOL106 cases. The lowest section/case reserve factor governs. Set the end-fixity coefficient c under Properties → Stringers.':'Compare property regions across current SOL101 and converged, full-load SOL106 cases. Use Maximize for wider tables.';
-   stressButton.setAttribute('aria-pressed',String(!isReserve));reserveButton.setAttribute('aria-pressed',String(isReserve));
+   palette.value=palettes[table];palette.options[0].textContent=isReserve?'Red below 1 / blue above 1':'Signed red (-) / blue (+)';switcher.hidden=instability;ultimateButton.disabled=stressButton.disabled=instability;stressButton.hidden=instability;reserveButton.disabled=false;
+   method.closest('label').hidden=instability&&!minimum;introduction.textContent=info.component?tableData.componentNote(report.failureMode):minimum?'Compare each property across all applicable failure checks and selected load cases. The minimum complete RF governs; plate and column contributors retain their full physical scope. Yellow marks RF above 1 with every relevant dimension at minimum gauge.':skin?'Assess skin panels under combined biaxial membrane stress and shear. Each case uses the panel-average signed stress state; the lowest elastic plate buckling reserve factor governs. Set the skin buckling fixity coefficient in Solve / Analysis / Compute RFs.':blade?'Assess local free-web instability of beam stringers between ribs. Each case uses the signed arithmetic average axial bar stress; the lowest critical-stress / average-compression ratio governs.':euler?'Assess each physical stringer column across current SOL101 and converged, full-load SOL106 cases. The lowest section/case reserve factor governs. Set the end-fixity coefficient c in Solve / Analysis / Compute RFs.':'Compare property regions across current SOL101 and converged, full-load SOL106 cases. Use Maximize for wider tables.';
+   stressButton.setAttribute('aria-pressed',String(!isReserve&&stressBasis==='LIMIT'));ultimateButton.setAttribute('aria-pressed',String(!isReserve&&stressBasis==='ULTIMATE'));reserveButton.setAttribute('aria-pressed',String(isReserve));
    const pending=report.missingCases.length+report.excludedCases.filter(c=>c.relevant).length;
    status.dataset.complete=String(report.complete);
    status.textContent=rows.length+' / '+report.rows.length+(' '+info.plural+' · ')+report.includedCases.length+' physical solutions · Model-wide coverage '+report.coverage.recovered+' / '+report.coverage.total+(minimum?' assessed applicable failure checks':euler?' recovered section-cut/case samples':blade?' recovered bar-element/case samples':' recovered element/case samples')+(report.complete?'':pending?' · Missing or incomplete cases: '+pending+'. Reserve factors withheld.':rows.length&&rows.every(row=>row.complete)?' · Displayed regions are assessed; other model regions remain unassessed.':' · Incomplete recovery or unsupported assessment; affected regions are not assessed.');
@@ -144,7 +150,7 @@
    if(isReserve){const bar=el('span',undefined,'stress-report-colorbar'),stops=rf.colorStops(scale,palettes.reserve);bar.style.background='linear-gradient(90deg,'+stops.map(s=>s.color+' '+s.position*100+'%').join(',')+')';legend.append(bar,el('span','RF: 0 — 1 — 2 · fixed color limits; > 2 saturates and has dark-orange numbers. '+(['signed','coolwarm'].includes(palettes.reserve)?'Red below 1; blue above 1; neutral at 1. ':'')+'Gray: unassessed. Yellow: RF > 1 and all relevant dimensions at minimum gauge.'));}
    else if(finite(scale.min)){const bar=el('span',undefined,'stress-report-colorbar');bar.style.background=root.WingColorScales.gradient(palettes.stress,scale.min,scale.max);legend.append(bar,el('span',data.format(scale.min*scale.factor)+' – '+data.format(scale.max*scale.factor)+' '+unit+' · displayed envelope range'));}
    const headers=principal?['Property / material','Principal-strain limit','Principal-strain demand','Reserve Factor','Governing load case','Coverage / assessment']:minimum?['Property / material','Minimum RF','Critical case','Failure mode','Governing physical scope','Minimum gauge / assessment']:skin?[info.entity+' / property','Average σx ('+unit+')','Average σy ('+unit+')','Average τxy ('+unit+')','Reserve Factor','Governing load case','Length / width / fixity / coverage']:blade?[info.entity+' / free web','Critical buckling stress ('+unit+')','Average compression ('+unit+')','Reserve Factor','Governing load case','Clear height / thickness / coverage']:euler?[info.entity+' / section','Critical load ('+(report.forceUnit||'source force units')+')','Governing compression ('+(report.forceUnit||'source force units')+')','Reserve Factor','Governing load case','Length / c / coverage']:isReserve?['Property / material','Allowable','Envelope','Reserve Factor','Governing load case','Coverage / assessment']:['Property / type','Absolute maximum','Peak element / case','Envelope','Governing load case','Recovery'];
-   const caption=el('caption',principal?'Laminate principal-strain reserve factors \u00b7 dimensionless strain':minimum?'Minimum reserve factors across applicable failure modes and selected load cases':skin?info.label+' reserve factors · stress in '+unit+' · '+info.axes+' · tension positive; compression negative':blade?info.label+' reserve factors · stress in '+unit:euler?info.label+' reserve factors · '+(report.forceUnit||'source force units'):(isReserve?'Reserve factors':'Von Mises stress')+' · '+data.methodLabel(report)+' · '+(isReserve?'stress in ':'')+unit);
+   const caption=el('caption',principal?'Laminate principal-strain reserve factors \u00b7 dimensionless strain':minimum?'Minimum reserve factors across applicable failure modes and selected load cases':skin?info.label+' reserve factors · stress in '+unit+' · '+info.axes+' · tension positive; compression negative':blade?info.label+' reserve factors · stress in '+unit:euler?info.label+' reserve factors · '+(report.forceUnit||'source force units'):(isReserve?'Reserve factors':stressBasis+' von Mises stress'+(stressBasis==='ULTIMATE'&&report.nonlinearDemandEstimate?' (proportional estimate)':''))+' · '+data.methodLabel(report)+' · '+(isReserve?'stress in ':'')+unit);
    const head=el('thead'),header=el('tr');for(const text of headers){const cell=el('th',text);cell.scope='col';header.append(cell);}head.append(header);const body=el('tbody');
    page=Math.max(0,Math.min(page,Math.ceil(rows.length/pageSize)-1));
    for(const row of rows.slice(page*pageSize,(page+1)*pageSize)){
@@ -174,55 +180,100 @@
    syncFieldState();
   }
   details.ontoggle=()=>{if(details.open&&report)showCoverage();};
-  async function refreshNow(force=false){
+  async function refreshNow(){
    const epoch=reportEpoch,buildStamp=requestStamp();liveContext=readContext();
    try{root.WingAssessmentLoadPolicy.read(liveContext);}catch(error){syncPolicy(liveContext);return withholdReport(error.message);}
    const retained=snapshots.select(liveContext);sourceContext=retained.context;
    const estimate=retained.stale&&root.WingRFSizingEstimate?root.WingRFSizingEstimate.project(sourceContext,liveContext):null;
    const estimated=!!estimate?.estimated,context=estimated?estimate.context:retained.context;lastContext=context;
-   // Results normally replace the whole map. Also detect individual case updates
-   // without serializing the potentially very large element stress dictionaries.
-   const records=[];
-   for(const[id,parent]of context.cases||[]){
-    records.push(id,parent,parent.analysis,parent.modeKind);
-    for(const[key,r]of parent.variants?.size?parent.variants:[['default',parent]])records.push(key,r,r.elementResults,r.static,r.signature,r.meshIdentity,r.matches,r.available,r.historical,r.status,r.analysis,r.loadScale,r.convergence?.converged,r.convergence?.full_load,r.convergence?.partial,JSON.stringify(r.validationIssues));
-   }
-   const deps=[JSON.stringify(context.assessmentPolicy),JSON.stringify(context.assessmentPolicyWarnings),estimated,estimate?.message,retained.stale,retained.message,context.studyEpoch,context.elements,context.cases,context.allowables,context.sourceUnits,context.signature,context.meshIdentity,context.modelDirty,context.pendingDrafts,context.running,context.panels,context.componentGroups,context.generated,context.eulerColumns,context.eulerFixityCoefficient,context.stringerBlades,context.skinBucklingPanels,context.skinFixityCoefficient,context.componentBuckling,JSON.stringify(context.componentFixities),JSON.stringify(context.expectedCases),JSON.stringify([...(context.caseLabels||[])]),failureMode.value,scope.value,method.value,percentile.value,...records];
-   if(!force&&cache&&deps.length===cache.length&&deps.every((v,i)=>v===cache[i])){syncPolicy(context);if(retained.stale&&!estimated)policySummary.textContent='Retained assessment policy. '+policySummary.textContent;return report;}
    const selected=scope.value;scope.replaceChildren();const all=el('option','All eligible load cases');all.value='all';scope.append(all);
    for(const c of context.expectedCases||[]){const option=el('option',c.label||'Load case '+c.id);option.value=String(c.id);scope.append(option);}
    // Imported result sets can carry cases not present in older Study metadata.
    for(const[id]of context.cases||[]){if([...scope.options].some(o=>o.value===String(id)))continue;const option=el('option',context.caseLabels?.get(id)||'Load case '+id);option.value=String(id);scope.append(option);}
    scope.value=[...scope.options].some(o=>o.value===selected)?selected:'all';
    const instability=!['von_mises','minimum_rf'].includes(failureMode.value);method.disabled=instability;percentile.disabled=instability;percentileField.hidden=instability||method.value!=='trimmed_mean';
-   const percentileValue=Number(percentile.value);
-   if(!instability&&method.value==='trimmed_mean'&&(!percentile.value.trim()||!finite(percentileValue)||percentileValue<0.1||percentileValue>100||!percentile.checkValidity()))return withholdReport('Set a percentile from 0.1 to 100 in the Study window. The report and exports are withheld until this input is valid.');
+   const reportMethod=instability?'maximum':method.value;
+   const percentileValue=reportMethod==='trimmed_mean'?Number(percentile.value):95;
+   if(reportMethod==='trimmed_mean'&&(!percentile.value.trim()||!finite(percentileValue)||percentileValue<0.1||percentileValue>100||!percentile.checkValidity()))return withholdReport('Set a percentile from 0.1 to 100 in the Study window. The report and exports are withheld until this input is valid.');
    validationError='';
-   try{const input={...context,failureMode:failureMode.value,caseId:scope.value==='all'?'all':Number(scope.value),method:method.value,percentile:percentileValue};
-     const built=evaluator?await evaluator.evaluate(input,report,lastBuildInput,{activityToken:assessmentActivity,onProgress:detail=>{if(!destroyed&&epoch===reportEpoch)status.textContent=detail?.message||'Evaluating reserve factors…';}}):root.WingRFIncremental&&estimated?root.WingRFIncremental.build(input,report,lastBuildInput):data.build(input);
+   try{const input={...context,failureMode:failureMode.value,caseId:scope.value==='all'?'all':Number(scope.value),method:reportMethod,percentile:percentileValue};
+     const owner=estimated?context:retained.source;
+     if(!owner)return withholdReport('Run a current analysis to assess these properties.');
+     let assessment=assessments.get(owner);
+     if(!assessment){
+      if(!allowCompute(liveContext))return withholdReport('Compute reserve factors in Solve / Analysis / Compute RFs for the current inputs.');
+      const all={...input,caseId:'all',failureMode:'minimum_rf',method:'maximum',percentile:95,retain_stress_samples:true};
+      const progress=detail=>{if(!destroyed&&epoch===reportEpoch)status.textContent=detail?.message||'Evaluating reserve factors…';};
+      status.textContent=estimated?'Updating edited-property reserve factors at fixed internal loads.':'Recovering stresses and calculating reserve factors.';
+      const token=assessmentActivity=root.WingActivity?.begin(estimated?'Updating edited-property reserve factors':'Calculating reserve factors',{category:'numerical',blocking:false,detail:status.textContent});
+      // Reuse section checks only against the same solved recovery.
+      const previous=lastSource===retained.source?lastAssessment:null;
+      const previousInput=previous?lastBuildInput:null;
+      let combined;
+      try{
+       combined=evaluator?await evaluator.evaluate(all,previous,previousInput,{retainCases:true,activityToken:token,onProgress:progress}):
+        root.WingRFIncremental&&estimated?root.WingRFIncremental.build(all,previous,previousInput):data.build(all);
+      }finally{if(token)root.WingActivity?.end(token);if(assessmentActivity===token)assessmentActivity=null;}
+      if(destroyed||epoch!==reportEpoch)return report;
+      assessment={combined,view:null,viewKey:null};assessments.set(owner,assessment);
+      lastSource=retained.source;lastBuildInput=all;lastAssessment=combined;
+     }
+     let combined=assessment.combined;
+     if(input.caseId!=='all'||input.method!=='maximum'){
+      const viewKey=JSON.stringify([input.caseId,input.method,input.method==='trimmed_mean'?percentileValue:null]);
+      let scoped=assessment.viewKey===viewKey?assessment.view:null;
+      if(!scoped){
+       const selectedInput={...input,failureMode:'minimum_rf'};
+       scoped=evaluator?.caseReport(selectedInput,combined);
+       if(!scoped){
+        // A single eligible physical case can share the full envelope only
+        // when no other selected or missing case affected that envelope.
+        const only=[...combined.includedCases,...combined.excludedCases,...combined.missingCases].every(c=>String(c.caseId)===String(input.caseId));
+        if(only&&input.method==='maximum')scoped=combined;
+        else if(!evaluator)scoped=data.build(selectedInput);
+        else throw Error('No retained assessment is available for the selected case.');
+       }
+       assessment.viewKey=viewKey;assessment.view=scoped;
+      }
+      combined=scoped;
+     }
+     const criteria=data.criteria(combined);
+     const selectedReport=input.failureMode==='minimum_rf'?combined:criteria?.[input.failureMode];
+     if(!selectedReport)throw Error('The selected failure check is unavailable.');
+     const built={...selectedReport,nativeBackend:combined.nativeBackend,browserCompatibility:combined.browserCompatibility,
+      materialRegions:combined.materialRegions||[]};
+     data.rememberCriteria(built,criteria);data.bindContext(built,input);
      const currentStamp=requestStamp();
      if(epoch!==reportEpoch)return report;
      if(destroyed||refreshAgain||!sameRequest(buildStamp,currentStamp)){
       if(!destroyed&&!sameRequest(buildStamp,currentStamp)){requested=currentStamp;refreshAgain=true;}
       return report;
-     }lastBuildInput=input;
+     }
     const source=retained.source?Object.fromEntries(['studyEpoch','signature','meshIdentity','capturedAt'].map(key=>[key,retained.source[key]])):null;
     const notice=estimated?estimate.message:retained.message+(estimate?.message?' '+estimate.message:'');
-    report=Object.assign(built,{stale:retained.stale&&!estimated,staleMessage:retained.stale&&!estimated?notice:'',estimated,estimateMessage:estimated?notice:'',source,note:(retained.stale?notice+' ':'')+built.note});}
+    report=Object.assign(built,{stale:retained.stale&&!estimated,staleMessage:retained.stale&&!estimated?notice:'',estimated,estimateMessage:estimated?notice:'',source,note:(retained.stale?notice+' ':'')+built.note});
+    minimumReport=input.failureMode==='minimum_rf'?report:data.bindContext({...combined,source,estimated,stale:report.stale,staleMessage:report.staleMessage,estimateMessage:report.estimateMessage},input);
+    if(minimumReport!==report)data.rememberCriteria(minimumReport,criteria);
+    if(!report.estimated&&!report.stale)onAssessed?.(liveContext);
+   }
    catch(error){if(epoch!==reportEpoch||error?.name==='AbortError')return report;return withholdReport('Cannot calculate the Stress Report: '+(error?.message||String(error)));}
    syncPolicy(context);if(retained.stale&&!estimated)policySummary.textContent='Retained assessment policy. '+policySummary.textContent;
-   cache=deps;page=0;render();requestField(true);return report;
+   page=0;render();return report;
   }
   const sameRequest=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
   function requestStamp(){
-   const c=readContext(),stamp=[c.studyEpoch,c.analysisEpoch,c.signature,c.definitionSignature,c.meshIdentity,c.sectionUpdateCertificate,c.elements,c.cases,c.panels,c.eulerColumns,c.stringerBlades,c.skinBucklingPanels,c.componentBuckling,
+   const c=readContext({regions:false}),stamp=[c.studyEpoch,c.analysisEpoch,c.signature,c.definitionSignature,c.meshIdentity,c.sectionUpdateCertificate,c.elements,c.cases,c.panels,c.eulerColumns,c.stringerBlades,c.skinBucklingPanels,c.componentBuckling,
     c.modelDirty,c.pendingDrafts,c.running,JSON.stringify([c.assessmentPolicy,c.assessmentPolicyWarnings,c.allowables,c.componentFixities,c.eulerFixityCoefficient,c.skinFixityCoefficient,c.expectedCases]),failureMode.value,scope.value,method.value,percentile.value];
    for(const[id,r]of c.cases||[])stamp.push(id,r,r.elementResults,r.matches,r.available,r.status,r.signature,r.meshIdentity,r.variants,JSON.stringify(r.convergence));
    return stamp;
   }
   function prime(){const current=readContext(),retained=snapshots.select(current);sourceContext=retained.context;return sourceContext;}
-  function refresh(force=false){
-   const live=readContext();
+  function refresh(){
+   const live=readContext({regions:false});
+   if(!allowCompute(live)&&!report&&!pending){
+    status.textContent='Compute reserve factors in Solve / Analysis / Compute RFs for the current inputs.';
+    return Promise.resolve(null);
+   }
    // A modal has its own isolated local evaluator. Merely starting a draft
    // must not rebind the accepted report to a cloned retained snapshot and
    // launch a second full-model assessment. Keep accepted RFs/fields until
@@ -239,34 +290,31 @@
     return Promise.resolve(null);
    }
    const next=requestStamp();
-   if(pending){if(!sameRequest(requested,next)){requested=next;refreshAgain=true;evaluator?.cancel();}return pending;}
-   if(!force&&report&&sameRequest(lastRequest,next))return Promise.resolve(report);
+   if(pending){if(!sameRequest(requested,next)){requested=next;refreshAgain=true;}return pending;}
+   if((report||validationError)&&sameRequest(lastRequest,next))return Promise.resolve(report);
    requested=next;
-   const sizing=!!readContext().sectionUpdateCertificate;
-   const token=assessmentActivity=root.WingActivity?.begin(sizing?'Updating edited-property reserve factors':'Calculating reserve factors', {category:'numerical',blocking:false,detail:sizing?'Re-estimating affected failure checks at fixed internal loads. The model remains available.':'Recovering property stresses and checking plate, column and stringer capacities. The first assessment can take longer; please wait.'});
-   status.textContent=sizing?'Updating edited-property RFs at frozen internal loads. The model remains available.':'Calculating reserve factors - recovering internal loads and evaluating failure checks. Please wait...';status.dataset.complete='false';
    const epoch=reportEpoch;let task;
    task=(async()=>{
     try{
      do{
       refreshAgain=false;const stamp=requested;
       await (root.WingActivity?.yieldFrame()||new Promise(resolve=>setTimeout(resolve,0)));
-      if(!destroyed&&epoch===reportEpoch){await refreshNow(force);if(epoch===reportEpoch)lastRequest=stamp;}
+      if(!destroyed&&epoch===reportEpoch){await refreshNow();if(epoch===reportEpoch)lastRequest=stamp;}
      }while(refreshAgain&&!destroyed&&epoch===reportEpoch);
      return report;
-    }finally{if(token)root.WingActivity?.end(token);if(assessmentActivity===token)assessmentActivity=null;if(pending===task)pending=null;if(!destroyed&&epoch===reportEpoch){for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=!report||!!validationError||!report.includedCases?.length||!filteredReport().rows.length;detached?.refresh(true);syncFieldState();requestField(true);onRefresh?.();}}
+    }finally{if(pending===task)pending=null;if(!destroyed&&epoch===reportEpoch){for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=!report||!!validationError||!report.includedCases?.length||!filteredReport().rows.length;detached?.refresh(true);syncFieldState();requestField(true);onRefresh?.();}}
    })();
    pending=task;
    for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=true;
    detached?.refresh(true);syncFieldState();return pending;
   }
-  scope.onchange=method.onchange=percentile.onchange=()=>{notifyFieldRequest();refresh(true);};search.oninput=()=>{page=0;render();};
-  failureMode.onchange=()=>{alignFieldToAssessment();if(failureMode.value!=='von_mises')table='reserve';notifyFieldRequest();refresh(true);};palette.onchange=()=>{palettes[table]=palette.value;notifyFieldRequest();render();if(table==='reserve')requestField(true);};
-  stressButton.onclick=()=>{table='stress';render();};reserveButton.onclick=()=>{table='reserve';render();};previous.onclick=()=>{page--;render();};next.onclick=()=>{page++;render();};
+  scope.onchange=method.onchange=percentile.onchange=()=>{notifyFieldRequest();refresh();};search.oninput=()=>{page=0;render();};
+  failureMode.onchange=()=>{alignFieldToAssessment();if(failureMode.value!=='von_mises')table='reserve';notifyFieldRequest();refresh();};palette.onchange=()=>{palettes[table]=palette.value;notifyFieldRequest();render();if(table==='reserve')requestField(true);};
+  stressButton.onclick=()=>{table='stress';stressBasis='LIMIT';render();};ultimateButton.onclick=()=>{table='stress';stressBasis='ULTIMATE';render();};reserveButton.onclick=()=>{table='reserve';render();};previous.onclick=()=>{page--;render();};next.onclick=()=>{page++;render();};
   function clearResults({reason='A new analysis is running. Current reserve factors will appear when its results are available.'}={}){
    if(assessmentActivity)root.WingActivity?.end(assessmentActivity);assessmentActivity=null;
    reportEpoch++;evaluator?.cancel();fieldEpoch++;fieldPending=false;fieldActionError='';
-   pending=null;refreshAgain=false;report=null;cache=null;lastRequest=null;requested=null;lastBuildInput=null;
+   pending=null;refreshAgain=false;report=null;minimumReport=null;lastRequest=null;requested=null;lastSource=null;lastBuildInput=null;lastAssessment=null;
    lastContext=liveContext=sourceContext=null;validationError='';draftSuspended=false;snapshots.reset();page=0;
    localFieldState={active:false,message:''};staleNotice.hidden=true;staleNotice.textContent='';
    legend.replaceChildren();coverage.replaceChildren();grid.replaceChildren();pageNote.textContent='';paging.hidden=true;
@@ -274,7 +322,15 @@
    for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=true;
    detached?.clearResults({reason});syncFieldState();
   }
-  return{refresh,prime,clearResults,get pending(){return!!pending;},getFieldRequest,syncFieldState,invalidate(){cache=null;lastRequest=null;},destroy(){destroyed=true;if(assessmentActivity)root.WingActivity?.end(assessmentActivity);assessmentActivity=null;evaluator?.destroy();fieldEpoch++;snapshots.reset();detached?.destroy();},get report(){return report;},get assessmentContext(){return lastContext;},get sourceContext(){return sourceContext;}};
+  // Validity badges, busy flags and tab navigation are presentation events.
+  // Only a transition to/from a stale definition needs the retained report rebound.
+  function syncValidity(c){
+   if(!liveContext||!report||pending)return;
+   if(c.running||!c.cases?.size||c.studyEpoch!==liveContext.studyEpoch)return;
+   if(c.pendingDrafts!==liveContext.pendingDrafts||c.modelDirty!==liveContext.modelDirty||
+      c.meshIdentity!==liveContext.meshIdentity||c.signature!==liveContext.signature)refresh();
+  }
+  return{refresh,prime,syncValidity,clearResults,get minimumReport(){return minimumReport;},get pending(){return!!pending;},get error(){return validationError;},getFieldRequest,syncFieldState,invalidate(){lastRequest=null;},destroy(){destroyed=true;if(assessmentActivity)root.WingActivity?.end(assessmentActivity);assessmentActivity=null;evaluator?.destroy();fieldEpoch++;snapshots.reset();detached?.destroy();},get report(){return report;},get assessmentContext(){return lastContext;},get sourceContext(){return sourceContext;}};
  }
  root.WingStressReport={install};
 })(globalThis);

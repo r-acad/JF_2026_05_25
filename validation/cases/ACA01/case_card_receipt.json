@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "ACA01",
-  "built_utc": "2026-10-19T10:11:08.205994+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "e6b84c51586c574ce34295396c7f507d9084bae2ba6b90384dbc393ddbfc37ef",
+  "case_metadata_sha256": "de302e75a068a432f302a0167c6f5a3937d991b882e12faf8f59dcd6d9ac1d76",
   "visual_data_sha256": "5e5475424bc9eb78ac077b73b18282e84693bf93564141e0b5290468609e3b07",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "1a7c838d072fd620473bc0bb2654c8c00aeb2b5fa39c16d35240ba9cf7f65f0f",
+    "case_card.pdf": "7ed3c987d7f170e3eefb41a10569ae66176ddddac585015521da4e3439d35381",
     "metrics.csv": "2381d7ed4c09f140f6b1e077d00f608012d3eb2d06594e2023ed432e8d89dbd5",
     "figures/deformation.png": "97e20dbf656f8eebd7fd7ba053ad5b1d424b363baa1b56b502cf2ea23b950985",
     "figures/deformation.svg": "2616bfa9449fe40e4d32a66b3cd8064c697c1dc50219b93f142ecc7eccd3e0b7",

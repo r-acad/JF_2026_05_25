@@ -1,0 +1,58 @@
+name: Release smoke tests
+on:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    env:
+      OPENJFEM_NO_PAUSE: "1"
+      JULIA_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+      JULIA_PKG_PRECOMPILE_AUTO: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9
+        with:
+          version: "1.13.1"
+      - name: Install using Windows setup
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: setup.cmd --no-sysimage --no-precompile
+      - name: Install using the platform launcher
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            ./setup.command --no-sysimage --no-precompile
+          else
+            ./setup.sh --no-sysimage --no-precompile
+          fi
+      - name: Supply a virtual Linux desktop
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb xauth xdotool zenity
+      - name: Exercise platform path dialogs
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            XDG_CURRENT_DESKTOP=GNOME xvfb-run -a julia --startup-file=no APPS/JFEM-Boxer/test/desktop_dialog_smoke.jl
+          else
+            julia --startup-file=no APPS/JFEM-Boxer/test/desktop_dialog_smoke.jl
+          fi
+      - name: Check study paths, saves and model generation
+        shell: bash
+        run: |
+          julia --project=. APPS/JFEM-Boxer/test/portable_paths_test.jl
+          julia --project=. APPS/JFEM-Boxer/test/study_save_server_test.jl
+          julia --project=. APPS/JFEM-Boxer/test/portable_smoke_test.jl
+          node APPS/JFEM-Boxer/test/portable_frontend_test.cjs

@@ -602,11 +602,17 @@ function write_deck(io::IO, m::Model; frozen_load_cases=nothing, comparison=fals
             comment!(io,"Aircraft lift match: complete mass " * eng(matching["aircraft_mass_kg"]) *
                 " kg; n = " * eng(matching["maneuver_factor"]) *
                 "; base half-wing lift " * eng(matching["target_unscaled_half_lift_N"]) * " N")
+            balance=applied.diagnostics["vertical_balance"]
+            comment!(io,"Full-aircraft aerodynamic lift (" * balance["lift_axis"] * ") " *
+                eng(balance["full_aircraft_lift_N"]) * " N; target " * eng(balance["full_aircraft_target_N"]) * " N")
+            comment!(io,"Half-wing applied Fz (BASIC N): aero " * eng(balance["half_wing_aero_Fz_N"]) *
+                ", structure " * eng(balance["structure_Fz_N"]) * ", fuel " * eng(balance["fuel_Fz_N"]) *
+                ", engine " * eng(balance["engine_Fz_N"]) * ", net " * eng(balance["net_Fz_N"]))
             comment!(io,AIRCRAFT_LIFT_NOTE)
             haskey(matching,"alpha_solved_deg") && comment!(io,
                 "VLM solved alpha " * eng(matching["alpha_solved_deg"]) * " deg; unscaled half-wing lift residual " * eng(matching["residual_N"]) * " N")
         end
-        comment!(io, "Total force (N): " * join(eng.(loads.summary["force_N"]), ", "))
+        comment!(io, "Total aerodynamic force (N): " * join(eng.(loads.summary["force_N"]), ", "))
         comment!(io, "Moment about origin (Nm): " * join(eng.(loads.summary["moment_Nm"]), ", "))
         for s in applied.aerodynamic
             comment!(io, "eta " * fmt(s.eta, 4) * "  Fz " * eng(s.force[3]) * " N")

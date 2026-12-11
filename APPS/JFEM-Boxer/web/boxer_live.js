@@ -112,25 +112,26 @@
     if(options.transcripts){setup.outputAudioTranscription={};setup.inputAudioTranscription={};}
     return{setup};
   }
-  /* ---- Looking things up on the web ------------------------------------------------
-   * Measured with a real free-tier key on 2026-11-19: Google Search is refused with
-   * "You exceeded your current quota" (in a quarter of a second) on every current
-   * model, both on the ordinary request path and on the Live models that Boxer talks
-   * to. It is included only on gemini-2.5-flash-native-audio-latest. So a lookup first
-   * asks the ordinary path, which answers in text and works for keys with a paid
-   * allowance, and otherwise opens a short separate Live session on that one model,
-   * with Google Search as its only tool, and reads the written copy of its spoken
-   * answer (13 to 27 s). That model sometimes answers with nothing; it is asked twice. */
+  // Try Google's text and Live search transports before the public reference fallback.
   const SEARCH_LIVE_MODEL='models/gemini-2.5-flash-native-audio-latest',SEARCH_TEXT_MODELS=['gemini-flash-lite-latest','gemini-flash-latest'];
   const SEARCH_REST='https://'+HOST+'/v1beta/models/';
   const SEARCH_RULES='You are a lookup service inside an engineering program. Search the web for what is asked and answer with the facts only: numbers with units, at most 70 words, no greeting, no question back. If sources disagree, give the range.';
   const grounded=meta=>({queries:(meta?.webSearchQueries||[]).map(String).slice(0,4),
     sources:(meta?.groundingChunks||[]).map(chunk=>({title:String(chunk.web?.title||''),uri:String(chunk.web?.uri||'')})).filter(item=>/^https:\/\//.test(item.uri)).slice(0,6)});
+  function searchResult(answer,metadata,via){
+    const queries=[...new Set(metadata.flatMap(meta=>grounded(meta).queries))].slice(0,4);
+    const sources=[...new Map(metadata.flatMap(meta=>grounded(meta).sources).map(item=>[item.uri,item])).values()].slice(0,6);
+    const supported=metadata.flatMap(meta=>(meta?.groundingSupports||[]).map(item=>item.segment?.text||'')).join(' ').trim();
+    if(!queries.length&&!sources.length)return{ok:false,error:'Google returned no search evidence'};
+    const summary=answer.trim()||supported;
+    if(!summary&&!sources.length)return{ok:false,error:'Google returned no answer or sources'};
+    return{ok:true,answer:summary||'Google returned source links without a written answer.',queries,sources,via};
+  }
   const stopped=()=>({ok:false,stopped:true,error:'Stopped.'});
   // The ordinary request path. `blocked` means the key has no allowance for searches here.
   async function searchText(o){
     const fetcher=o.fetch||root.fetch?.bind(root);if(!fetcher)return{ok:false,error:'This browser cannot send the request.'};
-    let last={ok:false,error:'no model answered'};
+    const failures=[];
     for(const model of o.textModels||SEARCH_TEXT_MODELS){
       if(o.signal?.aborted)return stopped();
       const limit=new AbortController(),timer=setTimeout(()=>limit.abort(),o.textTimeout||12000),halt=()=>limit.abort();o.signal?.addEventListener?.('abort',halt);
@@ -140,28 +141,34 @@
         const data=await response.json().catch(()=>({}));
         if(!response.ok){
           const message=String(data?.error?.message||'HTTP '+response.status).split(o.key).join('[key]').slice(0,200);
-          last={ok:false,error:message,blocked:[401,403,429].includes(response.status)};
-          if(last.blocked)return last;continue;
+          const failure={ok:false,error:message,blocked:[401,403,429].includes(response.status)};
+          if(response.status===401)return failure;
+          failures.push(failure);continue;
         }
         const candidate=data.candidates?.[0],answer=(candidate?.content?.parts||[]).filter(part=>typeof part.text==='string'&&!part.thought).map(part=>part.text).join('').trim();
-        if(answer)return{ok:true,answer,...grounded(candidate.groundingMetadata),via:model};
-        last={ok:false,error:'empty answer'};
-      }catch(error){last=o.signal?.aborted?stopped():{ok:false,error:'no answer in '+Math.round((o.textTimeout||12000)/1000)+' s'};if(last.stopped)return last;}
+        const result=searchResult(answer,[candidate?.groundingMetadata],model);
+        if(result.ok)return result;
+        failures.push(result);
+      }catch{
+        if(o.signal?.aborted)return stopped();
+        failures.push({error:limit.signal.aborted?'Google text search timed out':'Google text search was unavailable'});
+      }
       finally{clearTimeout(timer);o.signal?.removeEventListener?.('abort',halt);}
     }
-    return last;
+    return{ok:false,error:[...new Set(failures.map(item=>item.error))].join(' / ')||'No Google text model answered',
+      blocked:failures.length>0&&failures.every(item=>item.blocked)};
   }
   // One short Live session with Google Search as its only tool.
   function searchLive(o){
     return new Promise(resolve=>{
-      const WS=o.WebSocket||root.WebSocket;let socket,said='',meta=null,settled=false,timer=null;
+      const WS=o.WebSocket||root.WebSocket;let socket,said='',written='',metadata=[],settled=false,timer=null;
       const halt=()=>end(stopped());
       const end=result=>{if(settled)return;settled=true;clearTimeout(timer);o.signal?.removeEventListener?.('abort',halt);
         if(socket){socket.onclose=socket.onmessage=socket.onerror=null;try{socket.close(1000,'lookup finished');}catch{}}resolve(result);};
       if(o.signal?.aborted)return end(stopped());
       try{socket=new WS((o.url||'wss://'+HOST+PATH)+'?key='+encodeURIComponent(o.key));}catch(error){return end({ok:false,error:'The browser refused to open the connection.'});}
       o.signal?.addEventListener?.('abort',halt);
-      timer=setTimeout(()=>end(said.trim()?{ok:true,answer:said.trim(),...grounded(meta),via:SEARCH_LIVE_MODEL}:{ok:false,error:'no answer in '+Math.round((o.liveTimeout||45000)/1000)+' s'}),o.liveTimeout||45000);
+      timer=setTimeout(()=>end({ok:false,error:'Google Live search timed out'}),o.liveTimeout||45000);
       socket.onopen=()=>socket.send(JSON.stringify({setup:{model:o.liveModel||SEARCH_LIVE_MODEL,
         generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:VOICE}}}},
         systemInstruction:{parts:[{text:SEARCH_RULES}]},tools:[{googleSearch:{}}],outputAudioTranscription:{}}}));
@@ -171,12 +178,32 @@
         if(message.setupComplete){socket.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:o.query}]}],turnComplete:true}}));return;}
         const content=message.serverContent;if(!content)return;
         if(content.outputTranscription?.text)said+=String(content.outputTranscription.text);
-        if(content.groundingMetadata)meta=content.groundingMetadata;
-        if(content.turnComplete)end(said.trim()?{ok:true,answer:said.trim(),...grounded(meta),via:SEARCH_LIVE_MODEL}:{ok:false,error:'empty answer'});
+        for(const part of content.modelTurn?.parts||[])if(!part.thought&&typeof part.text==='string')written+=part.text;
+        if(content.groundingMetadata)metadata.push(content.groundingMetadata);
+        if(content.turnComplete)end(searchResult(said.trim()||written,metadata,SEARCH_LIVE_MODEL));
       });};
       socket.onerror=()=>{};
       socket.onclose=event=>{queue=queue.then(()=>end({ok:false,error:'close code '+event.code+(event.reason?', “'+String(event.reason).split(o.key).join('[key]').slice(0,160)+'”':'')}));};
     });
+  }
+  // A public, keyless lookup when neither Google transport produces a grounded answer.
+  async function searchReference(o){
+    const url=new URL('https://en.wikipedia.org/w/api.php');
+    url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:o.query,gsrlimit:'3',
+      prop:'extracts',exintro:'1',explaintext:'1',exsentences:'3',exlimit:'3',format:'json',formatversion:'2',origin:'*'});
+    const limit=new AbortController(),halt=()=>limit.abort(),timer=setTimeout(halt,10000);
+    o.signal?.addEventListener?.('abort',halt);
+    try{
+      if(o.signal?.aborted)return stopped();
+      const response=await (o.fetch||root.fetch.bind(root))(url,{signal:limit.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+      if(!response.ok)return{ok:false,error:'Wikipedia HTTP '+response.status};
+      const data=await response.json();
+      const pages=(data.query?.pages||[]).filter(page=>page.title&&page.extract?.trim()).sort((a,b)=>a.index-b.index);
+      if(!pages.length)return{ok:false,error:'Wikipedia returned no matching excerpts'};
+      return{ok:true,answer:pages.map(page=>page.title+' — '+page.extract.slice(0,700)).join('\n\n'),queries:[o.query],
+        sources:pages.map(page=>({title:page.title,uri:'https://en.wikipedia.org/wiki/'+encodeURIComponent(page.title.replace(/ /g,'_'))})),via:'Wikipedia'};
+    }catch{return o.signal?.aborted?stopped():{ok:false,error:'Wikipedia search was unavailable'};}
+    finally{clearTimeout(timer);o.signal?.removeEventListener?.('abort',halt);}
   }
   /* Look something up. Resolves {ok:true,answer,queries,sources,via} or {ok:false,error}; never throws.
    * `o.state` is kept by the caller so that a refused path is not asked again for ten minutes. */
@@ -185,17 +212,24 @@
     if(!query)return{ok:false,error:'Nothing to look up was given.'};
     if(!key)return{ok:false,error:'There is no Gemini key.'};
     const request={...o,query,key},errors=[];
-    if(!(state.textBlocked>Date.now())){
+    if(state.textBlocked>Date.now())errors.push(state.textError);
+    else{
       const text=await searchText(request);
       if(text.ok||text.stopped)return text;
-      errors.push(text.error);if(text.blocked)state.textBlocked=Date.now()+600000;
+      errors.push(text.error);if(text.blocked){state.textBlocked=Date.now()+600000;state.textError=text.error;}
     }
     for(let attempt=0;attempt<2;attempt++){
       const live=await searchLive(request);
       if(live.ok||live.stopped)return live;
       errors.push(live.error);
     }
-    return{ok:false,error:'The web search did not answer ('+errors.at(-1)+').',errors};
+    if(o.allowReferenceFallback!==false){
+      const reference=await searchReference(request);
+      if(reference.ok||reference.stopped)return reference;
+      errors.push(reference.error);
+    }
+    const causes=[...new Set(errors.filter(Boolean))];
+    return{ok:false,error:'Web search failed. '+causes.join(' / '),errors:causes};
   }
 
   function toBase64(buffer){

@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "MH_scordelis_lo",
-  "built_utc": "2026-10-19T10:12:27.096420+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "8a328cd1950af00b314acdee491bdac878b529927fb119000bad66ba5e94033d",
+  "case_metadata_sha256": "17ba0220add129dd287dd57382bc091fa7db7dde388c7a2a92596d8b3bd75429",
   "visual_data_sha256": "fcab76206947b3065f8ac9e5bde455719265e3ea064c8d70a81965e77838b271",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "98ca0db79daea43c29c4bb0bc6d905265d1cdd6bd72dd6ed49ca5394ae566b95",
+    "case_card.pdf": "79434ce78c118d0e5fcf83326ea1119a81fb58f8f603b5c897fc11bc9d116a71",
     "metrics.csv": "167f9f766d4e46b47605744723e3986f3a36b8daba56a60112d816e749ccbcd5",
     "figures/deformation.png": "df0eb11f95e271cd99c0356473e17d15f4a66dae5c7c002e816f931d0644c1a9",
     "figures/deformation.svg": "5d12046c2048680bcc6289af2f4b83a082b8a02dabf283e5f37f43319b3ae742",

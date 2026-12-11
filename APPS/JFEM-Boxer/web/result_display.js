@@ -4,22 +4,39 @@
  function stressUnit(unit=''){const match=/^(GPa|MPa|kPa|Pa)(?=$|\s*\/|\s*;)/.exec(unit),factors={GPa:1e3,MPa:1,kPa:1e-3,Pa:1e-6};return match?{unit:unit.replace(match[1],'MPa'),factor:factors[match[1]]}:{unit,factor:1};}
  function stressValue(value,unit){return typeof value==='number'?value*stressUnit(unit).factor:value;}
  function stressText(value,unit,format=String){return format(stressValue(value,unit))+(unit?' '+stressUnit(unit).unit:'');}
- function stressSummary(value,format=String){
+ function stressSummary(value,format=String,factor=1){
   if(typeof value!=='string')return value;
-  const match=value.match(/^\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)(?:\s+to\s+([+-]?[\d.]+(?:[eE][+-]?\d+)?))?\s+(GPa|MPa|kPa|Pa)$/);
-  const display=match&&stressUnit(match[3]);return match&&Number.isFinite(Number(match[1]))?format(Number(match[1])*display.factor)+(match[2]?' to '+format(Number(match[2])*display.factor):'')+' MPa':value;
+  const match=value.match(/^\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)(?:\s+to\s+([+-]?[\d.]+(?:[eE][+-]?\d+)?))?\s+(GPa|MPa|kPa|Pa|source stress units)$/i);
+  const display=match&&stressUnit(match[3]);return match&&Number.isFinite(Number(match[1]))?format(Number(match[1])*display.factor*factor)+(match[2]?' to '+format(Number(match[2])*display.factor*factor):'')+' '+display.unit:value;
  }
- const stressFields=new Set(['normal_x','normal_y','shear_xy','s1','s2','t12','von_mises','major','minor','axial','axial_end_a','axial_end_b','torsional',...Array.from({length:8},(_,i)=>'p'+(i+1))]);
- function stressRecord(record,{sourceUnit=''}={}){
+ const stressFields=new Set(['normal_x','normal_y','normal_z','shear_xy','sxx','syy','szz','txy','tyz','tzx','normal_bound','transverse_shear_bound','torsional_shear_bound','combined_shear_bound','s1','s2','t12','von_mises','major','minor','axial','axial_end_a','axial_end_b','torsional',...Array.from({length:8},(_,i)=>'p'+(i+1))]);
+ function stressRecord(record,{sourceUnit='',factor=1}={}){
   // An imported deck can use any consistent units. Missing metadata must not
   // silently acquire SI units; callers may explicitly supply known SI context.
   sourceUnit=record?.stress_units||sourceUnit;
   function visit(value,inStress=false){
    if(Array.isArray(value))return value.map(item=>visit(item,inStress));
    if(!value||typeof value!=='object')return value;
-   return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,key==='stress_units'&&typeof item==='string'?stressUnit(item).unit:inStress&&stressFields.has(key)&&typeof item==='number'?stressValue(item,sourceUnit):visit(item,inStress||key==='stress')]));
+   return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,key==='stress_units'&&typeof item==='string'?stressUnit(item).unit:inStress&&stressFields.has(key)&&typeof item==='number'?stressValue(item,sourceUnit)*factor:visit(item,inStress||key==='stress')]));
   }
   return visit(record);
+ }
+ const scaledShapes=new WeakMap(),scaledContours=new WeakMap();
+ function staticShape(solution,factor=1){
+  if(factor===1)return {shape:solution.disp,rotation:solution.rotation,maxDisp:solution.maxDisp};
+  const cached=scaledShapes.get(solution);
+  if(cached?.factor===factor)return cached.shape;
+  const shape={shape:solution.disp.map(v=>v*factor),rotation:solution.rotation?.map(v=>v*factor),maxDisp:solution.maxDisp*factor};
+  scaledShapes.set(solution,{factor,shape});return shape;
+ }
+ function stressContour(contour,factor=1){
+  if(factor===1)return contour;
+  const cached=scaledContours.get(contour);
+  if(cached?.factor===factor)return cached.contour;
+  const values=contour.values.map(v=>v*factor);
+  const scaled={...contour,values,min:contour.min*factor,max:contour.max*factor,
+   byId:contour.byId&&new Map(Array.from(contour.ids,(id,i)=>[id,values[i]]))};
+  scaledContours.set(contour,{factor,contour:scaled});return scaled;
  }
  function peakProperties(shape,nodeIds,elements){
   let maximum=-Infinity;const magnitudes=[];
@@ -49,5 +66,5 @@
     'λ multiplies the solved preload. The displayed factor is λ × the case load multiplier, relative to the base case at multiplier 1. It includes the combined aerodynamic or prescribed loads and inertial loads present in that case; it is not aircraft g.'};
  }
  function bucklingHelp(){return 'λ is the linear buckling eigenvalue multiplying the solved static preload: (K + λ Kg) φ = 0. For generated cases, × base-case preload = λ × the case load multiplier; the base case has multiplier 1. Example: λ = 2.7367 and case multiplier 1.5 give 4.10505 × base-case preload. This scales the complete selected load pattern, including aerodynamic/prescribed forces, moments and inertial loads present in the preload, not aerodynamic loads alone or aircraft g. Imported decks use × source-deck preload = λ, because their deck already defines the load scaling. Each mode shape is normalized and has arbitrary amplitude; its displacement is not the physical deflection at buckling. Linear buckling predicts an idealized instability and does not include postbuckling or imperfection effects.';}
- return{stressUnit,stressValue,stressText,stressSummary,stressRecord,peakProperties,peakDescription,buckling,bucklingHelp};
+ return{staticShape,stressContour,stressUnit,stressValue,stressText,stressSummary,stressRecord,peakProperties,peakDescription,buckling,bucklingHelp};
 });

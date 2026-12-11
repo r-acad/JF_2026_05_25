@@ -1,9 +1,6 @@
 # Eight-node shell (CQUAD8) stiffness for flat parallelogram elements.
 #
-# The integration rules below were measured on single-element stiffness
-# matrices of the reference solver (squares, rectangles 2:1 and 5:1, a
-# 60 degree rhombus, thin and thick, Poisson ratio 0 and 0.33) and reproduce
-# those matrices to the printed digits:
+# Integration on flat parallelograms uses the following local operators.
 #
 # * element axes: x bisects the two natural directions and is turned back by
 #   45 degrees (the doubly bisected frame of CQUAD8);
@@ -19,7 +16,7 @@
 # * no stiffness about the normal.
 #
 # Elements that are not flat parallelograms with centred midside nodes are not
-# covered by these measurements; `quad8_shell_parallelogram` tells them apart.
+# included in this formulation; `quad8_shell_parallelogram` tells them apart.
 
 const _Q8S_G2 = ((-1/sqrt(3), 1/sqrt(3)), (1.0, 1.0))
 const _Q8S_G3 = ((-sqrt(0.6), 0.0, sqrt(0.6)), (5/9, 8/9, 5/9))

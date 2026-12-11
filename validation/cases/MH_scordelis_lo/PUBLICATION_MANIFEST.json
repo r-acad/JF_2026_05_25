@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "MH_scordelis_lo",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Published shell benchmark",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "8a328cd1950af00b314acdee491bdac878b529927fb119000bad66ba5e94033d",
-      "bytes": 3792
+      "sha256": "17ba0220add129dd287dd57382bc091fa7db7dde388c7a2a92596d8b3bd75429",
+      "bytes": 3833
     },
     "case_card.pdf": {
-      "sha256": "98ca0db79daea43c29c4bb0bc6d905265d1cdd6bd72dd6ed49ca5394ae566b95",
-      "bytes": 268418
+      "sha256": "79434ce78c118d0e5fcf83326ea1119a81fb58f8f603b5c897fc11bc9d116a71",
+      "bytes": 268398
     },
     "case_card_receipt.json": {
-      "sha256": "85a7d1b4c752e56a24d4ad4a1c57141592d97e427671bc8ea6d5a67e901e6f61",
-      "bytes": 1106
+      "sha256": "838f52dabbf0d00d1cf04838cd55ec603aaad1ebd358fac3ab285cc51cd1b8ff",
+      "bytes": 1088
     },
     "convergence/N08/model.bdf": {
       "sha256": "af4b53606314866925b6f85a229cb769ba10aa7c873889c438bf63354a9cd4f8",
@@ -35,8 +35,8 @@
       "bytes": 17202
     },
     "convergence/N08/results/provenance.json": {
-      "sha256": "b09373adb4d181cb1110b3610e150cc1750669214254b95eb98a4d06ec1cbf7a",
-      "bytes": 1159
+      "sha256": "36a6d60d83c86a7c08d7accbba9f9ee7f317f0c77a13cb7c8589523aac1a80fd",
+      "bytes": 1167
     },
     "convergence/N08/results/results.json": {
       "sha256": "19a202fe8d3c3937bba52cf66dd37b93846c6bfdfa6b4a56f9c9477441925fdd",
@@ -63,8 +63,8 @@
       "bytes": 16346
     },
     "convergence/N16/results/provenance.json": {
-      "sha256": "292011fe7264610c68cfb243d0ce5b2b87d7896bb1c7bc7d2373e5a7b799b24a",
-      "bytes": 1157
+      "sha256": "7a367dd5fb62e3c9c245afde4a81dce8858c73ebdf032436bf88da667f175399",
+      "bytes": 1165
     },
     "convergence/N16/results/results.json": {
       "sha256": "7d25821f473c51080823e36634eb564878814db1e9f4a359399b9cbc27d6efef",
@@ -95,16 +95,16 @@
       "bytes": 368
     },
     "model.bdf": {
-      "sha256": "0d21fd899773345f52f70ac192c4748530df75a82668dd0e9c828d9beed89f5b",
-      "bytes": 3430
+      "sha256": "a44c7cb0e00230f4e34123e958568c116c43c287d3c099885054050c9b3c1d03",
+      "bytes": 3218
     },
     "results/plot_source.json": {
       "sha256": "f07a9b1e45344f0d3e39bc70d10063da6b8fc917912b06043fe8cfec3d0b6657",
       "bytes": 230
     },
     "results/provenance.json": {
-      "sha256": "d03da295ad7d986323a13904dedd51f07a7cd7430fd634698463012101e25e3a",
-      "bytes": 1209
+      "sha256": "37ef1e1beb6ce2ffe0a3c495e66e1e4678f99142da8c1f80504a3ea5c298eaa2",
+      "bytes": 1468
     },
     "results/results.json": {
       "sha256": "13d4fb4e10b310450e0b1ae8605fc912013a7ba32cd657582650384dd3e2080e",

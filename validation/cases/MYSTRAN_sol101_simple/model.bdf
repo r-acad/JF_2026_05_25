@@ -47,10 +47,7 @@ $
 $ inline "$ fixed"/"$ free" comments stripped: some classical
 $ BDF parsers treat them as extra data and fail.
 $
-$ Drilling-DOF stabilisation is not part of this cross-check's definition and
-$ solvers default it differently (Reference 70.5 SOL 101 and MYSTRAN: 0.0;
-$ Reference 2004+ and OpenJFEM: 100.0). Pinned so the same-deck parity
-$ comparison is parameter-exact. See validation/README.md, "PARAM,K6ROT".
+$ Explicit drilling stabilization fixes this model parameter for reproducible results.
 PARAM   K6ROT   0.
 GRID    1011              0.      0.      0.
 GRID    1012             50.      0.      0.

@@ -1,6 +1,5 @@
 {
   "schema": "jfem.recorded_source_git_binding.v1",
-  "base_revision": "b74dcdff3fee727f93400f328dc44691bd9ad9e3",
   "note": "Run receipts retain actual Windows source bytes. Git normalizes text line endings; every listed staged source has identical content after CRLF-to-LF normalization. Scientific model/results files retain their exact bytes.",
   "files": {
     "src/BucklingOutput.jl": {

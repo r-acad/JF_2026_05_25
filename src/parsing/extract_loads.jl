@@ -1,16 +1,7 @@
 # extract_loads.jl — FORCE, MOMENT, PLOAD4, PLOAD2, PLOAD1, GRAV, LOAD combos
 
 """
-Single-precision value of a FORCE/MOMENT magnitude or direction component.
-
-The input format stores these real fields in single precision. Usually that is
-invisible, but a load direction typed with seven digits is not exactly in the
-plane of a rotated flat panel: its out-of-plane part is a cancellation residue
-of order 1e-8, and it drives the (very flexible) bending response. Rounding the
-components as the reference does reproduces that residue. Verified on
-reference results: two out-of-plane response ratios, 1.32895 and 1.06896,
-equal (double residue)/(single residue) to all printed digits.
-Grid coordinates are not rounded; the references use them in double precision.
+JFEM rounds finite force and moment input components to single precision before promoting them for assembly. Near a panel plane, rounding a direction cosine can affect the small transverse component. Grid coordinates retain their input precision.
 """
 function load_single_precision(x)
     x isa Real || return x

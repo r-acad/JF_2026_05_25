@@ -712,35 +712,7 @@ include("coincident_shell_drilling.jl")
 """
     _grid_point_singularity_autospc!(fixed_dofs, spc_dofs, K, ndof, model, id_map, protected_trans_dofs)
 
-Reference-equivalent grid point singularity processing.
-
-The pre-existing `_diagonal_autospc!` tests one DOF at a time against its own
-diagonal. That cannot see a singular *direction* which is not aligned with a DOF
-axis -- and on a shell whose normal is oblique to the global axes, the
-drilling direction never is. The reference solver instead tests, at each grid,
-the 3x3 translational and 3x3 rotational stiffness blocks as a whole: it
-eigen-decomposes each block, forms the ratio of each eigenvalue to that block's
-largest, and any direction whose ratio falls below `EPZERO` is singular and is
-moved from the free set to the SPC set. Its `GRID POINT SINGULARITY TABLE`
-reports the failed direction as the DOF the singular eigenvector lies closest
-to.
-
-Worked example that pins the semantics -- the MacNeal twisted beam at
-`PARAM,K6ROT,0.`, whose section rotates 90 degrees from root to tip. The
-reference AUTOSPCs 24 directions, and the reported DOF migrates from 6 to 5 as
-the shell normal swings from global Z to global Y:
-
-    grids  3..12  ->  failed direction 6, ratios 3.29e-11 .. 3.76e-11
-    grids 13..26  ->  failed direction 5, ratios 0.00e+00 .. 3.76e-11
-
-A diagonal test finds almost none of these, which is why an earlier
-investigation concluded the mechanisms were OpenJFEM's own. They are not; they
-are inherent to any quad without a genuine drilling formulation once the
-drilling spring is removed, and the reference simply processes them.
-
-Runs *after* `_diagonal_autospc!` and only over DOFs still free, so it is purely
-additive. Fully constrained grids are skipped, matching the reference (the
-clamped root grids are absent from its table).
+Grid-point singularity processing. Diagonalize the translational and rotational 3-by-3 stiffness blocks separately. A direction whose eigenvalue ratio falls below EPZERO is singular. Report its closest coordinate degree of freedom. This also detects an oblique shell drilling direction.
 """
 function _grid_point_singularity_autospc!(fixed_dofs::Set{Int}, spc_dofs::Union{Nothing,Set{Int}},
                                           K, ndof, model, id_map,
@@ -792,21 +764,6 @@ function _grid_point_singularity_autospc!(fixed_dofs::Set{Int}, spc_dofs::Union{
             for k in 1:m
                 ratio = abs(vals[k]) / lam_max
                 ratio < eps_zero || continue
-                # Constrain the DOF the singular eigenvector lies closest to,
-                # which is what the reference's table records. Ties, and the
-                # ordering within a degenerate null space, are broken by lowest
-                # DOF index so that OpenJFEM is at least deterministic.
-                #
-                # A caveat that the reference's own output forces, and that no
-                # implementation can remove: when the null space has dimension
-                # > 1 its eigenvector basis is arbitrary, so WHICH DOFs get
-                # constrained is not a property of the method. The reference
-                # picks {1,3} for a rod along (1,1,1) in one deck and {2,3} for
-                # the identical rod direction in another. Both leave the axial
-                # load path intact -- and both return a displacement along the
-                # single surviving DOF rather than along the rod. Only the COUNT
-                # of constrained directions, and the choice when the null space
-                # is one-dimensional, are reproducible.
                 best_a, best_w = 0, -1.0
                 for ii in 1:m
                     w = abs(vecs[ii, k])

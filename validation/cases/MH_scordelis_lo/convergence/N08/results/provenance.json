@@ -10,7 +10,7 @@
   "julia_version": "1.13.1",
   "wall_seconds_including_compilation": 111.8273442,
   "source_receipt_sha256": "146d73475d142c9c54352c5e5716878ebba3df6e5df4cf992698fe40787e3326",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "published_files": {
     "MH_scordelis_lo_N08.jfem": "8604b8fab75ad29f8c91b55df72dc34796c1bddf0f29af671038bc78e74da9cf",
     "MH_scordelis_lo_N08.JU.JSON": "6ed1aad0bf0049f2803f567f57e5b2808549a4742336f6f862cdb9016770be1c",

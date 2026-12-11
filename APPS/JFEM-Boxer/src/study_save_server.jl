@@ -36,37 +36,7 @@ function study_destination(st,raw)
     path
 end
 
-function native_study_dialog(name,initial)
-    command=nothing
-    if Sys.iswindows()
-        return native_windows_file_dialog(:save;name,initial)
-    elseif Sys.isapple()
-        # argv is data, never interpolated into AppleScript source.
-        script="on run argv\nreturn POSIX path of (choose file name with prompt \"Save JFEM-Boxer Study\" default name (item 1 of argv))\nend run"
-        command=`osascript -e $script $name`
-    elseif Sys.which("zenity")!==nothing
-        command=`zenity --file-selection --save --confirm-overwrite --title=Save\ JFEM-Boxer\ Study --filename=$(joinpath(initial,name))`
-    elseif Sys.which("kdialog")!==nothing
-        command=`kdialog --getsavefilename $(joinpath(initial,name)) --title Save\ JFEM-Boxer\ Study`
-    else
-        return Dict("ok"=>true,"available"=>false,"reason"=>"No system Save dialog is installed (zenity or kdialog).")
-    end
-    mktemp() do _,io
-        errors=IOBuffer();process=run(pipeline(command;stdout=io,stderr=errors);wait=false)
-        started=time()
-        while process_running(process)&&time()-started<300;sleep(.1);end
-        if process_running(process)
-            kill(process);wait(process)
-            throw(ArgumentError("Save dialog timed out after five minutes. Choose Save Study again."))
-        end
-        flush(io);seekstart(io);output=strip(read(io,String));detail=String(take!(errors))
-        if !success(process)
-            (process.exitcode==1||Sys.isapple()&&occursin("-128",detail))&&return Dict("ok"=>true,"cancelled"=>true)
-            throw(ErrorException("System Save dialog failed: "*detail))
-        end
-        isempty(output) ? Dict("ok"=>true,"cancelled"=>true) : Dict("ok"=>true,"path"=>output)
-    end
-end
+native_study_dialog(name,initial)=desktop_path_dialog(:save;name,initial)
 
 function handle_study_pick(st,req;pick=native_study_dialog)
     try

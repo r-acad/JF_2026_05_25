@@ -79,7 +79,7 @@ function check_box_bay_coverage(p,plan)
 end
 
 @testset "SolidCraft authored geometry" begin
-    p=W.read_input(joinpath(@__DIR__,"..","input","wing_input.toml"))
+    p=W.default_params()
     p["properties.panels"]=Any[]
     p["planform.area"]=4.;p["planform.aspect_ratio"]=4.
     p["box.rib_pitch"]=.8;p["box.stringer_pitch"]=.2

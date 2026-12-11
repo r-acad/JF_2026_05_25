@@ -7,8 +7,7 @@ function solver_candidates(root)
     candidates=String[];folder=abspath(root)
     while true
         # Test the ancestor itself: a checkout may have any directory name.
-        append!(candidates,(folder,joinpath(folder,"JFEM"),
-            joinpath(folder,"01_PUBLIC_PROJECT_REPOSITORY","JFEM")))
+        append!(candidates,(folder,joinpath(folder,"JFEM")))
         parent=dirname(folder);parent==folder&&break;folder=parent
     end
     unique(candidates)

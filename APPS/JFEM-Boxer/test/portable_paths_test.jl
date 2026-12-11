@@ -30,11 +30,9 @@ tests=@testset "Portable checkout discovery and defaults" begin
         p,unknown=W.normalize_params(Dict("jfem.path"=>".."))
         @test isempty(unknown)&&p["jfem.repo"]==".."
         @test_throws ArgumentError W.normalize_params(Dict("jfem.path"=>"a","jfem.repo"=>"b"))
-        mkpath(joinpath(app,"examples"));write(joinpath(app,"examples","wing_default.toml"),"factory")
         path=W.ensure_default_input(app)
-        @test path==joinpath(app,"input","wing_input.toml")&&read(path,String)=="factory"
+        @test path==joinpath(app,"input","wing_input.toml")&&W.read_input(path)==W.default_params()
         write(path,"user data");@test W.ensure_default_input(app)==path&&read(path,String)=="user data"
-        @test read(joinpath(app,"examples","wing_default.toml"),String)=="factory"
         # Juliaup directory detection does not need JSON or package installation.
         depot=joinpath(root,"depot with spaces");version=joinpath(depot,"juliaup","julia-1.12.3-test","bin")
         mkpath(version);exe=joinpath(version,Sys.iswindows() ? "julia.exe" : "julia");write(exe,"")
@@ -44,9 +42,7 @@ tests=@testset "Portable checkout discovery and defaults" begin
     end
     repo,launcher=W.find_jfem(dirname(@__DIR__))
     @test repo!==nothing&&isfile(launcher)
-    @test isfile(joinpath(dirname(@__DIR__),"examples","wing_default.toml"))
-    p=W.read_input(joinpath(dirname(@__DIR__),"examples","wing_default.toml"))
-    @test p==W.default_params()
+    @test isfile(joinpath(dirname(@__DIR__),"examples","CASA_212","CASA_212.wingfem.json"))
 end
 counts=Test.get_test_counts(tests)
 if !isempty(ARGS)

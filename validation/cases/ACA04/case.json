@@ -315,7 +315,7 @@
     }
   ],
   "visual_file": "results/visual_data.json",
-  "solver_revision": "a70f997cce40",
+  "solver_revision": "Archived solver build used for this recorded run",
   "run_date": "2026-10-19",
   "equations": [
     "D_ij=sum_k Qbar_ij(k)*(z_k^3-z_(k-1)^3)/3",

@@ -1,7 +1,6 @@
 using Test, LinearAlgebra, StaticArrays
-const solver_source=let base=normpath(joinpath(@__DIR__,"..",".."))
-    candidates=[joinpath(base,"src","solver","follower_loads.jl"),
-        joinpath(base,"01_PUBLIC_PROJECT_REPOSITORY","JFEM","src","solver","follower_loads.jl")]
+const solver_source=let base=normpath(joinpath(@__DIR__,"..","..",".."))
+    candidates=[joinpath(base,"src","solver","follower_loads.jl")]
     source=findfirst(isfile,candidates)
     isnothing(source) && error("Cannot locate the sibling JFEM solver source")
     candidates[source]

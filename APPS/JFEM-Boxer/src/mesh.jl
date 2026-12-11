@@ -1228,7 +1228,7 @@ function model_info(m::Model, n_str_bays::Int, n_rib_bays::Int)
     if p["leading_edge.enabled"]
         layout=leading_edge_layout(p,length(g.ribs))
         orientation=get(p,"leading_edge.rib_orientation","flight_direction")=="flight_direction" ?
-            "Line of flight" : "$(p["leading_edge.rib_angle"]) deg to local front-spar segment"
+            "Line of flight" : "$(p["leading_edge.rib_angle"]) deg to local $(p["leading_edge.rib_orientation"]=="rear_spar_angle" ? "rear" : "front")-spar segment"
         push!(info,("Leading-edge rib orientation",orientation))
         push!(info,("Leading-edge physical ribs","$(layout.first_rib) to $(layout.last_rib)"))
         push!(info,("Leading-edge active bays",isempty(layout.active_bays) ? "None (all selected bays disabled)" : join(layout.active_bays,", ")))

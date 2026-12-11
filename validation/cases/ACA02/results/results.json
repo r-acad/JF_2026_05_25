@@ -157,6 +157,6 @@
     "scope": "Exact response of the one-dimensional Timoshenko model with user-selected effective shear area; not a three-dimensional elasticity reference."
   },
   "scope": "Exact response of the one-dimensional Timoshenko model with user-selected effective shear area; not a three-dimensional elasticity reference.",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
+  "solver_revision": "Archived solver build used for this recorded run",
   "source_snapshot_file": "results/solver_source_sha256.json"
 }

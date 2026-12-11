@@ -59,5 +59,13 @@
   const result=input.failureMode==='minimum_rf'?policy.annotate(minimum.build(input,reports),input):reports[input.failureMode];
   result.incremental=counts;data.rememberCriteria(result,reports);return data.bindContext(result,input);
  }
- return{build,changedProperties,members,equivalent,propertyDefinitions};
+ function compatibilityCases(input){
+  const cases=data.caseList(input),ids=[...new Set([...cases.included,...cases.excluded,...cases.missing].map(c=>String(c.caseId)))];
+  if(ids.length<2)return null;
+  return new Map(ids.map(id=>{
+   const report=data.build({...input,caseId:Number(id)});
+   return [id,{report,criteria:data.criteria(report)}];
+  }));
+ }
+ return{build,compatibilityCases,changedProperties,members,equivalent,propertyDefinitions};
 });

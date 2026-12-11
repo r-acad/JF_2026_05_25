@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "BA_cylinder_axial_buckling",
-  "built_utc": "2026-10-19T10:11:30.139425+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "232ebc59e3a234510b9d57cd3319f242bdaf5b6104c6d46c5b9b07a21a6bc79e",
+  "case_metadata_sha256": "bc6ae63b71a075c8a7fe2b7f8d3ccf5fa59fedd7fdb577b48243925a37a8b216",
   "visual_data_sha256": "53175f4175f2e3ea12ffdcb59d5e32e3e93bc0e86af76ab72805d58211dbd4d8",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "bf7b67ec0d8098ea3bd8beb5bd8bf96488ec8f25d78d6f616838da47e063d2ce",
+    "case_card.pdf": "5f777e08be0bd04fa55c36e6cd04971302e48d3aec4a3d1378102e3a5966fd60",
     "metrics.csv": "e7468fdbf85b96e7dc43518e5c00a0382ba0d7db11df2f29d8b0e1c353bd2915",
     "figures/deformation.png": "57a68776490e8d5c29d34d83f20a1d111bb86eeb506c4bea7cfbfe5b914cd5f4",
     "figures/deformation.svg": "542f928776dd7ce2e7626fd5848381f0d6526eff85cb639b66ea2ac1d4bbb9ae",

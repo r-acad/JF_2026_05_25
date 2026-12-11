@@ -2,6 +2,8 @@
 (function(root,factory){const common=typeof module==="object"&&module.exports,api=factory(root,common?require("./spar_view.js"):root.WingSparView,common?require("./planform_view.js"):root.WingPlanformView);if(common)module.exports=api;else root.WingRibLayout=api;})(globalThis,function(root,Spar,Planform){
  "use strict";
  const KEY="ribs.masters",LE_KEY="leading_edge.rib_orientations",RAD=Math.PI/180;
+// A rib angle is measured from the outboard tangent of the spar the user chose, front or rear.
+const MODES=["flight_direction","front_spar_angle","rear_spar_angle"];
  const PARAM_KEYS=[...new Set([...Spar.PARAM_KEYS,"box.rib_pitch","ribs.plane","ribs.chords_plane_angle",KEY,LE_KEY,"leading_edge.enabled","leading_edge.start_rib","leading_edge.end_rib","leading_edge.disabled_bays","leading_edge.rib_orientation","leading_edge.rib_angle","leading_edge.rib_kink_side"])];
  const number=v=>Number.isFinite(v)?root.WingNumbers?.coordinate?root.WingNumbers.coordinate(v):Number(v.toPrecision(4)).toString():"";
  const roundEven=v=>{const n=Math.floor(v);return v-n===.5?(n%2===0?n:n+1):Math.round(v);};
@@ -12,7 +14,7 @@
   const rows=raw.map(row=>{
    if(!row||typeof row!=="object"||Array.isArray(row)||['eta','mode','angle','pitch'].some(k=>!Object.hasOwn(row,k))||Object.keys(row).some(k=>!['eta','mode','angle','pitch','plane','plane_angle','spar_link'].includes(k)))throw Error("Each master rib needs eta, mode, angle and pitch.");
    if(typeof row.eta!=="number"||!Number.isFinite(row.eta)||row.eta<=0||row.eta>=endEta)throw Error("Intermediate master eta must lie between root 0 and the box End ETA.");
-   if(!["flight_direction","rear_spar_angle"].includes(row.mode))throw Error("Choose flight direction or rear-spar angle for each master.");
+   if(!MODES.includes(row.mode))throw Error("Choose flight direction, front-spar angle or rear-spar angle for each master.");
    if(typeof row.angle!=="number"||!Number.isFinite(row.angle)||row.angle<=0||row.angle>=180||typeof row.pitch!=="number"||!Number.isFinite(row.pitch)||row.pitch<=0)throw Error("Master angles must be between 0 and 180 degrees, and outgoing rib pitches positive.");
    if(row.plane!==undefined&&!['inherit','vertical','normal_to_chords_plane','normal_to_midplane'].includes(row.plane))throw Error('Choose Inherit, Vertical, Normal to chords plane or Normal to local midplane.');
    if(row.plane_angle!==undefined&&(typeof row.plane_angle!=='number'||!Number.isFinite(row.plane_angle)||Math.abs(row.plane_angle)>=89))throw Error('Chords plane inclination must be finite and strictly between -89 and 89 degrees.');
@@ -23,7 +25,7 @@
  }
  function normalizeOrientations(raw){
   if(raw===undefined)raw=[];if(!Array.isArray(raw)||raw.length>100)throw Error("Use no more than 100 leading-edge rib overrides.");
-  const rows=raw.map(row=>{if(!row||typeof row!=="object"||!["angle,mode,rib","angle,kink_side,mode,rib"].includes(Object.keys(row).sort().join(","))||!Number.isSafeInteger(row.rib)||row.rib<1||row.rib>100001||!["flight_direction","front_spar_angle"].includes(row.mode)||typeof row.angle!=="number"||!Number.isFinite(row.angle)||row.angle<=0||row.angle>=180||row.kink_side!==undefined&&!["inboard","outboard"].includes(row.kink_side))throw Error("Each leading-edge override needs a rib number between 1 and 100001, a direction and an angle between 0 and 180 degrees.");return{rib:row.rib,mode:row.mode,angle:row.angle,...(row.kink_side?{kink_side:row.kink_side}:{})};}).sort((a,b)=>a.rib-b.rib);
+  const rows=raw.map(row=>{if(!row||typeof row!=="object"||!["angle,mode,rib","angle,kink_side,mode,rib"].includes(Object.keys(row).sort().join(","))||!Number.isSafeInteger(row.rib)||row.rib<1||row.rib>100001||!MODES.includes(row.mode)||typeof row.angle!=="number"||!Number.isFinite(row.angle)||row.angle<=0||row.angle>=180||row.kink_side!==undefined&&!["inboard","outboard"].includes(row.kink_side))throw Error("Each leading-edge override needs a rib number between 1 and 100001, a direction and an angle between 0 and 180 degrees.");return{rib:row.rib,mode:row.mode,angle:row.angle,...(row.kink_side?{kink_side:row.kink_side}:{})};}).sort((a,b)=>a.rib-b.rib);
   if(rows.some((r,i)=>i&&r.rib===rows[i-1].rib))throw Error("A physical rib can have only one leading-edge direction override.");return rows;
  }
  function geometry(params){const p={...params,"box.stringer_angle":0};if(Array.isArray(p["box.rear_spar_points"]))p["box.rear_spar_points"]=p["box.rear_spar_points"].map(row=>({...row,stringer_angle:0}));return Spar.derive(p);}
@@ -31,9 +33,26 @@
   const points=data.edgeVertices[Spar.POINT_KEYS[edge]],tolerance=64*Number.EPSILON*Math.max(1,Math.abs(eta));let i=1;while(i<points.length-1&&(points[i].eta<eta-tolerance||side==="outboard"&&Math.abs(points[i].eta-eta)<=tolerance))i++;
   const a=points[i-1].position,b=points[i].position,dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);return[dx/length,dy/length];
  }
+ // Rib direction from a rear-spar point, with its angle measured at the front spar: the reference is
+ // the front-spar segment that the rib meets, the first one from the root; where the rib passes between
+ // the directions of two segments at a kink, the nearer segment is used. Same rule as the mesh generator.
+ function frontReferencedDirection(data,origin,angle){
+  const points=data.edgeVertices[Spar.POINT_KEYS[0]],a=angle*RAD,cos=Math.cos(a),sin=Math.sin(a);let best=null,miss=Infinity;
+  for(let i=1;i<points.length;i++){
+   const p=points[i-1].position,q=points[i].position,ex=q[0]-p[0],ey=q[1]-p[1],length=Math.hypot(ex,ey);if(!(length>0))continue;
+   const tx=ex/length,ty=ey/length,d=[cos*tx-sin*ty,sin*tx+cos*ty],den=d[0]*ey-d[1]*ex;if(Math.abs(den)<=1e-14)continue;
+   const px=p[0]-origin[0],py=p[1]-origin[1],t=(px*ey-py*ex)/den,u=(px*d[1]-py*d[0])/den;if(!(t>0))continue;
+   const gap=Math.max(0,-u,u-1)*length;if(gap<=1e-9*Math.max(length,1))return d;
+   if(gap<miss){best=d;miss=gap;}
+  }
+  if(!best)throw Error("The master rib angle to the front spar points away from the front spar. Adjust its angle.");return best;
+ }
  function masterDelta(data,master){
   if(master.mode==="flight_direction")return 0;
-  const [tx,ty]=tangent(data,1,master.eta),a=master.angle*RAD,dx=tx*Math.cos(a)-ty*Math.sin(a),dy=tx*Math.sin(a)+ty*Math.cos(a),delta=Math.atan2(dy,-dx);
+  let dx,dy;
+  if(master.mode==="front_spar_angle")[dx,dy]=frontReferencedDirection(data,Spar.sample(data,1,master.eta).position,master.angle);
+  else{const [tx,ty]=tangent(data,1,master.eta),a=master.angle*RAD;dx=tx*Math.cos(a)-ty*Math.sin(a);dy=tx*Math.sin(a)+ty*Math.cos(a);}
+  const delta=Math.atan2(dy,-dx);
   if(!(dx<0&&Math.abs(delta)<85*RAD))throw Error("Master rib angles must point toward the front spar and stay within 85 degrees of flight direction.");return delta;
  }
  function arc(data,a,b){
@@ -52,8 +71,10 @@
    if(!(target.eta>0&&target.eta<params['box.end_eta']))throw Error('The linked spar point must stay inside the box. Unlink the master before moving the point to a closure.');
    if(edge===1){row.eta=target.eta;continue;}
    const position=Spar.sample(data,edge,target.eta).position,vertices=data.edgeVertices[Spar.POINT_KEYS[1]],candidates=[];
+// An angle measured at the front spar uses the front segment that ends at the linked point.
+let fixed=null;if(row.mode==='front_spar_angle'){const [fx,fy]=tangent(data,0,target.eta),fa=row.angle*RAD;fixed=[fx*Math.cos(fa)-fy*Math.sin(fa),fx*Math.sin(fa)+fy*Math.cos(fa)];}
    for(let i=1;i<vertices.length;i++){
-    const a=vertices[i-1],b=vertices[i],segment=b.position.map((v,k)=>v-a.position[k]),length=Math.hypot(segment[0],segment[1]),tx=segment[0]/length,ty=segment[1]/length,angle=row.angle*RAD,d=row.mode==='flight_direction'?[-1,0]:[tx*Math.cos(angle)-ty*Math.sin(angle),tx*Math.sin(angle)+ty*Math.cos(angle)],offset=position.map((v,k)=>v-a.position[k]),den=cross(segment,d);
+    const a=vertices[i-1],b=vertices[i],segment=b.position.map((v,k)=>v-a.position[k]),length=Math.hypot(segment[0],segment[1]),tx=segment[0]/length,ty=segment[1]/length,angle=row.angle*RAD,d=row.mode==='flight_direction'?[-1,0]:fixed||[tx*Math.cos(angle)-ty*Math.sin(angle),tx*Math.sin(angle)+ty*Math.cos(angle)],offset=position.map((v,k)=>v-a.position[k]),den=cross(segment,d);
     if(Math.abs(den)<1e-14)continue;const u=cross(offset,d)/den,distance=cross(segment,offset)/den,eta=a.eta+u*(b.eta-a.eta);
     if(u>=-1e-12&&u<=1+1e-12&&distance>=-1e-10&&eta>0&&eta<params['box.end_eta'])candidates.push(Math.abs(d[1])<1e-14?target.eta:eta);
    }
@@ -119,7 +140,7 @@
   if(params["leading_edge.enabled"]===true&&overrides.some(r=>r.rib>layout.ribCount)){result.valid=false;result.error||=`Leading-edge override numbers must be within ribs 1 to ${layout.ribCount}.`;}
   for(const rib of result.ribs){
    if(layout.generated&&rib.leading)continue;
-   const row=overrides.find(r=>r.rib===rib.number),mode=row?.mode||globalMode,angle=row?.angle??globalAngle,a=angle*RAD,side=row?.kink_side||params["leading_edge.rib_kink_side"]||"inboard",[tx,ty]=tangent(data,0,rib.frontEta,side),direction=mode==="flight_direction"?[-1,0,0]:[tx*Math.cos(a)-ty*Math.sin(a),tx*Math.sin(a)+ty*Math.cos(a),0],vertices=data.surfaceVertices[Planform.POINT_KEYS[0]],hits=intersection(rib.front,direction,vertices,layout.endEta);
+   const row=overrides.find(r=>r.rib===rib.number),mode=row?.mode||globalMode,angle=row?.angle??globalAngle,a=angle*RAD,side=row?.kink_side||params["leading_edge.rib_kink_side"]||"inboard",[tx,ty]=mode==="rear_spar_angle"?tangent(data,1,rib.eta,side):tangent(data,0,rib.frontEta,side),direction=mode==="flight_direction"?[-1,0,0]:[tx*Math.cos(a)-ty*Math.sin(a),tx*Math.sin(a)+ty*Math.cos(a),0],vertices=data.surfaceVertices[Planform.POINT_KEYS[0]],hits=intersection(rib.front,direction,vertices,layout.endEta);
    const fallback=hits.length===0,flight=fallback?intersection(rib.front,[-1,0,0],vertices,layout.endEta):hits,hit=flight.length===1?flight[0]:null;
    if(flight.length>1)result.warning||=`Untwisted leading-edge rib ${rib.number} has multiple reference intersections. Create FEM checks the actual surfaces.`;
    rib.leading=hit?.position||rib.front;rib.leadingEta=hit?.eta??rib.frontEta;rib.leOverride=!!row;rib.leMode=mode;rib.leAngle=angle;rib.leFallback=fallback;rib.leStatus=fallback?"No surface intersection: flight direction used":hit?"Reference intersection found":"No unique surface intersection";
@@ -207,7 +228,7 @@
   const doc=host.ownerDocument,key=isLE?LE_KEY:KEY,canonical=doc.getElementById("p-"+key);if(!canonical)return null;
   const section=doc.createElement("section");section.className="rib-layout-editor"+(isLE?" le-rib-editor":"");
   section.innerHTML=`<div class="rl-title"><h3>${isLE?"Individual leading-edge ribs":"Master rib layout"}</h3><button type="button" data-rl="help" aria-expanded="false" aria-label="Rib layout instructions">? Help</button></div>`+
-   `<p class="rl-help" hidden>${isLE?"An override applies to one physical rib number. Unlisted ribs inherit the global direction below. Front-spar angles use the local segment touched by the rib; 90 degrees is perpendicular. At an exact kink, choose Inboard or Outboard; Inherit uses the global selection. A direction that misses the surface falls back to flight direction and is marked red. This live drawing is an untwisted reference preview; Create FEM confirms the actual airfoil intersections.":"Root and final master ribs stay at the box boundaries in flight direction. Add intermediate masters at their rear-spar eta. Each pitch sets the outgoing interval; secondary ribs divide its rear-spar distance evenly and interpolate the master directions. Drag a rear anchor to move a master. Drag the rib line or its round front handle to rotate it. Arrow keys provide small adjustments; Shift makes larger steps. Escape cancels a drag. Angles are measured from the local rear-spar segment immediately inboard of the master toward the nose; 90 degrees is perpendicular. Default rib normal reference applies to all interior ribs. Vertical uses BASIC-Z rib planes. Normal to chords plane puts rib normals in XY rotated about BASIC +X by Chords plane inclination (positive raises outboard +Y); use the wing dihedral for straight covers. Normal to local midplane follows the mean upper/lower cover tangent at the rear-spar anchor, including camber, dihedral, twist and vertical shift. Each master can inherit or override the reference. Secondary normals blend between masters; root and final closures stay vertical to close the defined span. Green ribs have persistent spar-point links. Moving a rib manually releases its link. This is an untwisted reference preview; the mesh generator uses actual airfoil intersections."}</p>`+
+   `<p class="rl-help" hidden>${isLE?"An override applies to one physical rib number. Unlisted ribs inherit the global direction below. Front spar measures the angle from the local front-spar segment touched by the rib; Rear spar measures it from the local rear-spar segment at the rear datum of the same rib. 90 degrees is perpendicular. At an exact kink, choose Inboard or Outboard; Inherit uses the global selection. A direction that misses the surface falls back to flight direction and is marked red. This live drawing is an untwisted reference preview; Create FEM confirms the actual airfoil intersections.":"Root and final master ribs stay at the box boundaries in flight direction. Add intermediate masters at their rear-spar eta. Each pitch sets the outgoing interval; secondary ribs divide its rear-spar distance evenly and interpolate the master directions. Drag a rear anchor to move a master. Drag the rib line or its round front handle to rotate it. Arrow keys provide small adjustments; Shift makes larger steps. Escape cancels a drag. Direction selects the reference of the angle. Rear spar measures it from the local rear-spar segment immediately inboard of the master; Front spar measures it from the front-spar segment that the rib meets. Both are measured from the outboard direction of the spar toward the nose; 90 degrees is perpendicular. Dragging a rib keeps its reference spar. Default rib normal reference applies to all interior ribs. Vertical uses BASIC-Z rib planes. Normal to chords plane puts rib normals in XY rotated about BASIC +X by Chords plane inclination (positive raises outboard +Y); use the wing dihedral for straight covers. Normal to local midplane follows the mean upper/lower cover tangent at the rear-spar anchor, including camber, dihedral, twist and vertical shift. Each master can inherit or override the reference. Secondary normals blend between masters; root and final closures stay vertical to close the defined span. Green ribs have persistent spar-point links. Moving a rib manually releases its link. This is an untwisted reference preview; the mesh generator uses actual airfoil intersections."}</p>`+
    `<div class="rl-preview"><svg id="${isLE?"leading-rib-editor-svg":"rib-layout-svg"}" viewBox="0 0 800 340" role="img" aria-label="${isLE?"Leading edge rib":"Master rib"} reference plan view"></svg><p class="rl-status" role="status"></p><p class="rl-error" role="alert" hidden></p></div><div class="rl-table-wrap"><table><thead><tr>${isLE?"<th>Rib</th>":"<th>Rib</th><th>Rear η</th>"}<th>Direction</th><th>Angle °</th>${isLE?"<th>Kink side</th><th>Status</th>":"<th>Pitch m</th>"}<th></th></tr></thead><tbody></tbody></table></div><button type="button" data-rl="add">+ ${isLE?"Override rib":"Add master rib"}</button>`;
   host.appendChild(section);const tbody=section.querySelector("tbody"),svg=section.querySelector("svg"),error=section.querySelector(".rl-error"),status=section.querySelector(".rl-status"),add=section.querySelector('[data-rl="add"]');
   const legend=doc.createElement("p");legend.className="structural-plan-legend";legend.innerHTML='<i class="surface"></i>Lifting surface <i class="base"></i>Base trapezoid <i class="front"></i>Front spar <i class="rear"></i>Rear spar <i class="rib"></i>Ribs <span class="rl-cross-legend">×</span>Spar points (F front / B rear)';svg.after(legend);
@@ -226,7 +247,7 @@
   function field(value,name,index,type="number",disabled=false){
    const input=doc.createElement(type==="select"?"select":"input");input.dataset.field=name;input.dataset.row=String(index);input.setAttribute("aria-label",`${isLE?"Leading-edge":"Master"} row ${index+1} ${name}`);
    if(type==="select"){
-    const choices=name==="plane"?[["inherit","Inherit default"],["vertical","Vertical"],["normal_to_chords_plane","Normal to chords plane"],["normal_to_midplane","Normal to local midplane"]]:name==="kink_side"?[["","Inherit"],["inboard","Inboard"],["outboard","Outboard"]]:[["flight_direction","Flight"],[isLE?"front_spar_angle":"rear_spar_angle",isLE?"Front angle":"Spar angle"]];
+    const choices=name==="plane"?[["inherit","Inherit default"],["vertical","Vertical"],["normal_to_chords_plane","Normal to chords plane"],["normal_to_midplane","Normal to local midplane"]]:name==="kink_side"?[["","Inherit"],["inboard","Inboard"],["outboard","Outboard"]]:[["flight_direction","Flight"],["front_spar_angle","Front spar"],["rear_spar_angle","Rear spar"]];
     for(const [v,label]of choices){const option=doc.createElement("option");option.value=v;option.textContent=label;input.appendChild(option);}
    }else{input.type="number";input.step=name==="rib"?"1":["eta","pitch"].includes(name)?"0.1":"any";}
    if(name==="plane")input.title="Inherit uses Default rib normal reference. Vertical retains a BASIC-Z plane. Chords plane uses an explicit inclination. Local midplane follows the mean upper/lower cover tangent at the rear-spar anchor, including camber, dihedral, twist and vertical shift. Secondary normals blend between masters; root and final closures stay vertical.";
@@ -286,7 +307,7 @@
     let delta=Math.atan2(y,x)-drag.pointerAngle;delta=Math.atan2(Math.sin(delta),Math.cos(delta));
     const step=Number((delta/RAD).toFixed(3));
     if(step===0){row.mode=original.mode;row.angle=original.angle;}
-    else{row.mode="rear_spar_angle";row.angle=((drag.parameterAngle+step)%360+360)%360;}
+    else{if(row.mode!=="front_spar_angle")row.mode="rear_spar_angle";row.angle=((drag.parameterAngle+step)%360+360)%360;}
    }
    selected=row.eta;
   }
@@ -294,7 +315,7 @@
   svg.onpointermove=event=>{if(!drag||event.pointerId!==drag.pointer)return;modify(drag.part,drag.index,local(event),drag.transform,drag.data);refresh(false);};
   function endDrag(cancel=false){if(!drag)return;const old=drag;drag=null;const changed=JSON.stringify(rows)!==JSON.stringify(old.original);if(cancel)rows=old.original;try{svg.releasePointerCapture(old.pointer);}catch(_){}table();const data=refresh(false);if(!cancel){commit(data);if(changed)notify();}}
   svg.onpointerup=()=>endDrag();svg.onpointercancel=()=>endDrag(true);
-  svg.onkeydown=event=>{if(event.key==="Escape"){endDrag(true);return;}const cross=event.target.closest("[data-rib-spar-point]");if(cross&&!isLE&&!locked()&&cross.getAttribute("aria-disabled")!=="true"&&["Enter"," "].includes(event.key)){event.preventDefault();selectedSnapPoint=cross.dataset.ribSparPoint;refresh(false);snapRib.focus();return;}const hit=event.target.closest("[data-rib-part]");if(!hit||locked()||isLE||hit.getAttribute("aria-disabled")==="true")return;const index=rows.findIndex(r=>r.eta===Number(hit.dataset.ribEta));if(index<0)return;if(event.key==="Enter"){event.preventDefault();tbody.querySelector(`tr[data-row="${index}"] input`)?.focus();return;}if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;event.preventDefault();const direction=event.key==="ArrowLeft"||event.key==="ArrowUp"?-1:1;delete rows[index].spar_link;if(hit.dataset.ribPart==="anchor")rows[index].eta+=(event.shiftKey?.01:.001)*direction;else{rows[index].mode="rear_spar_angle";rows[index].angle+=(event.shiftKey?5:.5)*direction;}selected=rows[index].eta;table();const data=refresh(false);commit(data);notify();svg.querySelector(`[data-rib-eta="${selected}"][data-rib-part="${hit.dataset.ribPart}"]`)?.focus();};
+  svg.onkeydown=event=>{if(event.key==="Escape"){endDrag(true);return;}const cross=event.target.closest("[data-rib-spar-point]");if(cross&&!isLE&&!locked()&&cross.getAttribute("aria-disabled")!=="true"&&["Enter"," "].includes(event.key)){event.preventDefault();selectedSnapPoint=cross.dataset.ribSparPoint;refresh(false);snapRib.focus();return;}const hit=event.target.closest("[data-rib-part]");if(!hit||locked()||isLE||hit.getAttribute("aria-disabled")==="true")return;const index=rows.findIndex(r=>r.eta===Number(hit.dataset.ribEta));if(index<0)return;if(event.key==="Enter"){event.preventDefault();tbody.querySelector(`tr[data-row="${index}"] input`)?.focus();return;}if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;event.preventDefault();const direction=event.key==="ArrowLeft"||event.key==="ArrowUp"?-1:1;delete rows[index].spar_link;if(hit.dataset.ribPart==="anchor")rows[index].eta+=(event.shiftKey?.01:.001)*direction;else{if(rows[index].mode!=="front_spar_angle")rows[index].mode="rear_spar_angle";rows[index].angle+=(event.shiftKey?5:.5)*direction;}selected=rows[index].eta;table();const data=refresh(false);commit(data);notify();svg.querySelector(`[data-rib-eta="${selected}"][data-rib-part="${hit.dataset.ribPart}"]`)?.focus();};
   section.querySelector('[data-rl="help"]').onclick=event=>{const help=section.querySelector(".rl-help");help.hidden=!help.hidden;event.currentTarget.setAttribute("aria-expanded",String(!help.hidden));};
   const onExternal=event=>{if(PARAM_KEYS.some(k=>event.target?.id==="p-"+k)){if(event.target.id==="p-"+key){reload();table();}refresh();}},onLock=()=>{endDrag(true);table();refresh(false);},onEscape=event=>{if(event.key==="Escape"&&drag){event.preventDefault();endDrag(true);}};
   doc.addEventListener("input",onExternal);doc.addEventListener("change",onExternal);doc.addEventListener("keydown",onEscape);host.addEventListener("parameterlockchange",onLock);reload();table();refresh(false);

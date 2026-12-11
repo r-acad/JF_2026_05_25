@@ -1,68 +1,19 @@
-# Windows common dialogs called directly from Julia. No PowerShell, execution
-# policy changes, downloaded binaries or application packages are needed.
+# Windows Common Item Dialog. Executed by the isolated, single-threaded picker helper.
 module JFEMWindowsDialog
 
-# Stable OPENFILENAMEW ABI supported by Windows 7 and later (152 bytes on x64).
-# New optional SDK tail members are unnecessary for this interface.
-struct OpenFileNameW
-    size::UInt32
-    owner::Ptr{Cvoid}
-    instance::Ptr{Cvoid}
-    filter::Ptr{UInt16}
-    custom_filter::Ptr{UInt16}
-    max_custom_filter::UInt32
-    filter_index::UInt32
-    file::Ptr{UInt16}
-    max_file::UInt32
-    file_title::Ptr{UInt16}
-    max_file_title::UInt32
-    initial_directory::Ptr{UInt16}
-    title::Ptr{UInt16}
-    flags::UInt32
-    file_offset::UInt16
-    file_extension::UInt16
-    default_extension::Ptr{UInt16}
-    custom_data::Int
-    hook::Ptr{Cvoid}
-    template_name::Ptr{UInt16}
-    reserved::Ptr{Cvoid}
-    reserved_word::UInt32
-    extra_flags::UInt32
+wide(s) = transcode(UInt16, String(s) * "\0")
+const COMPtr = Ptr{Cvoid}
+function check(hr)
+    hr < 0 && error("Windows file selection failed (HRESULT 0x$(string(reinterpret(UInt32, hr),base=16)))")
 end
-
-wide(text)=transcode(UInt16,String(text)*"\0")
-
-# The dialog runs in a hidden Julia helper, so it has no browser HWND owner.
-# Promote the real Explorer dialog (the hook belongs to its child) once after
-# initialization. Only this dialog is topmost, and Windows removes that state
-# when it closes; no unrelated browser or application window is changed.
-struct NotifyHeader
-    window::Ptr{Cvoid}
-    id::UInt
-    code::UInt32
+function guid(s)
+    value = Ref{NTuple{16,UInt8}}()
+    check(ccall((:CLSIDFromString,"ole32"), Int32, (Cwstring,Ref{NTuple{16,UInt8}}), s,value))
+    value
 end
-function bring_dialog_forward(child::Ptr{Cvoid})
-    parent=ccall((:GetParent,"user32"),Ptr{Cvoid},(Ptr{Cvoid},),child)
-    window=parent==C_NULL ? child : parent
-    ccall((:SetWindowPos,"user32"),Cint,
-        (Ptr{Cvoid},Ptr{Cvoid},Cint,Cint,Cint,Cint,UInt32),
-        window,Ptr{Cvoid}(typemax(UInt)),0,0,0,0,UInt32(0x0001|0x0002|0x0040))
-    ccall((:SetForegroundWindow,"user32"),Cint,(Ptr{Cvoid},),window)
-    nothing
-end
-function foreground_hook(window::Ptr{Cvoid},message::UInt32,wparam::UInt,lparam::Int)::UInt
-    try
-        initialized=message==0x0110 # WM_INITDIALOG
-        if message==0x004e && lparam!=0 # WM_NOTIFY / CDN_INITDONE
-            initialized=unsafe_load(Ptr{NotifyHeader}(lparam)).code==0xfffffda7
-        end
-        initialized && bring_dialog_forward(window)
-    catch
-        # Exceptions must never unwind through the native Windows callback.
-        # Failure to activate must not prevent normal file selection/cancel.
-    end
-    return UInt(0)
-end
+# IUnknown, IModalWindow, IFileDialog and IShellItem slots are zero-based in the Windows SDK.
+method(p, slot) = unsafe_load(unsafe_load(Ptr{Ptr{COMPtr}}(p)), slot+1)
+release(p) = p == C_NULL || (ccall(method(p,2),UInt32,(COMPtr,),p); true)
 
 function choices(mode,name,format)
     if mode===:save
@@ -82,59 +33,72 @@ function choices(mode,name,format)
         "Model inputs (*.bdf;*.dat;*.nas;*.inp;*.inp.gz)\0*.bdf;*.dat;*.nas;*.bulk;*.blk;*.inp;*.inp.gz\0All files (*.*)\0*.*\0"
     (filter=filter,extension="",title="Open model deck - INCLUDE files are read automatically")
 end
-function request(mode::Symbol;name="Study.wingfem.json",initial="",format="auto")
-    mode in (:save,:open)||throw(ArgumentError("Choose open or save"))
-    !occursin('\0',name)&&!occursin('\0',initial)||throw(ArgumentError("Invalid filename"))
-    info=choices(mode,name,format)
-    folder=isdir(initial) ? abspath(initial) : isfile(initial) ? dirname(abspath(initial)) : ""
-    selected=mode===:open ? (isfile(initial) ? basename(initial) : "") : basename(name)
-    text=wide(selected);length(text)<=32768||throw(ArgumentError("Filename is too long"))
-    file=zeros(UInt16,32768);copyto!(file,1,text,1,length(text))
-    filter=wide(info.filter);directory=wide(folder);title=wide(info.title);extension=wide(info.extension)
-    # NOCHANGEDIR, HIDEREADONLY, EXPLORER, ENABLESIZING, PATHMUSTEXIST.
-    flags=UInt32(0x00000008|0x00000004|0x00080000|0x00800000|0x00000800|0x00000020)
-    # Save selection never creates/truncates a file. App serialization and its
-    # atomic write happen only after the user has chosen the destination.
-    flags|=mode===:save ? UInt32(0x00000002|0x00010000) : UInt32(0x00001000)
-    hook=@cfunction(foreground_hook,UInt,(Ptr{Cvoid},UInt32,UInt,Int))
-    ref=Ref(OpenFileNameW(UInt32(sizeof(OpenFileNameW)),C_NULL,C_NULL,pointer(filter),C_NULL,0,1,
-        pointer(file),UInt32(length(file)),C_NULL,0,pointer(directory),pointer(title),flags,0,0,
-        pointer(extension),0,hook,C_NULL,C_NULL,0,0))
-    (record=ref,file=file,filter=filter,directory=directory,title=title,extension=extension)
-end
-function choose(mode::Symbol;name="Study.wingfem.json",initial="",format="auto",invoke=nothing,extended_error=nothing)
-    Sys.iswindows()||invoke!==nothing||throw(ArgumentError("Windows dialog requested on another platform"))
-    buffers=request(mode;name,initial,format)
-    record,file,filter,directory,title,extension=buffers
-    answer=GC.@preserve record file filter directory title extension begin
-        if invoke!==nothing
-            invoke(mode,record)
-        elseif mode===:save
-            ccall((:GetSaveFileNameW,"comdlg32"),Cint,(Ref{OpenFileNameW},),record)
-        else
-            ccall((:GetOpenFileNameW,"comdlg32"),Cint,(Ref{OpenFileNameW},),record)
-        end
+
+function display_path(dialog)
+    item = Ref{COMPtr}(C_NULL); value = Ref{Ptr{UInt16}}(C_NULL)
+    check(ccall(method(dialog,20),Int32,(COMPtr,Ref{COMPtr}),dialog,item))
+    try
+        check(ccall(method(item[],5),Int32,(COMPtr,UInt32,Ref{Ptr{UInt16}}),item[],0x80058000,value))
+        n=ccall((:lstrlenW,"kernel32"),Cint,(Ptr{UInt16},),value[])
+        return transcode(String,unsafe_wrap(Vector{UInt16},value[],n))
+    finally
+        ccall((:CoTaskMemFree,"ole32"),Cvoid,(Ptr{Cvoid},),value[])
+        release(item[])
     end
-    if answer==0
-        code=extended_error===nothing ? ccall((:CommDlgExtendedError,"comdlg32"),UInt32,()) : UInt32(extended_error())
-        code==0&&return nothing
-        throw(ErrorException("Windows file dialog failed (code $(string(code;base=16))). Use the browser download alternative if this computer blocks native dialogs."))
-    end
-    stop=findfirst(iszero,file);stop===nothing&&throw(ErrorException("Windows returned an unterminated filename"))
-    path=transcode(String,file[1:stop-1]);isempty(path)&&throw(ErrorException("Windows returned an empty filename"))
-    path
-end
-function main(args)
-    length(args)==4||throw(ArgumentError("Expected mode, name, initial path and format"))
-    mode=Symbol(args[1]);path=choose(mode;name=args[2],initial=args[3],format=args[4])
-    println(path===nothing ? "CANCEL" : "PATH\t"*path)
-end
 end
 
+show_dialog(p, owner) = ccall(method(p,3),Int32,(COMPtr,COMPtr),p,owner)
+
+function choose(mode::Symbol; name="Study.wingfem.json",initial="",format="auto",present=show_dialog)
+    mode in (:open,:save,:folder) || throw(ArgumentError("Unknown selector mode"))
+    (occursin('\0',initial)||occursin('\0',name)) && throw(ArgumentError("Invalid path"))
+    info=mode===:folder ? (title="Choose a model folder",filter="",extension="") : choices(mode,name,format)
+    check(ccall((:CoInitializeEx,"ole32"),Int32,(COMPtr,UInt32),C_NULL,2))
+    dialog=Ref{COMPtr}(C_NULL); folder=Ref{COMPtr}(C_NULL)
+    try
+        clsid=guid(mode===:save ? "{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}" : "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}")
+        iid=guid("{42F85136-DB7E-439C-85F1-E4075D135FC8}")
+        check(ccall((:CoCreateInstance,"ole32"),Int32,(Ref{NTuple{16,UInt8}},COMPtr,UInt32,Ref{NTuple{16,UInt8}},Ref{COMPtr}),clsid,C_NULL,1,iid,dialog))
+        p=dialog[]; flags=Ref{UInt32}()
+        check(ccall(method(p,10),Int32,(COMPtr,Ref{UInt32}),p,flags))
+        # Filesystem and existing parent; do not change cwd or create test files.
+        opts=flags[] | UInt32(0x40|0x800|0x8|0x10000) | UInt32(mode===:folder ? 0x20 : mode===:save ? 0x2 : 0x1000)
+        check(ccall(method(p,9),Int32,(COMPtr,UInt32),p,opts))
+        dir=isdir(initial) ? abspath(initial) : isfile(initial) ? dirname(abspath(initial)) : ""
+        if !isempty(dir)
+            shelliid=guid("{43826D1E-E718-42EE-BC55-A1E261C37BFE}")
+            check(ccall((:SHCreateItemFromParsingName,"shell32"),Int32,(Cwstring,COMPtr,Ref{NTuple{16,UInt8}},Ref{COMPtr}),dir,C_NULL,shelliid,folder))
+            check(ccall(method(p,12),Int32,(COMPtr,COMPtr),p,folder[]))
+        end
+        check(ccall(method(p,17),Int32,(COMPtr,Cwstring),p,info.title))
+        labels=wide.(split(info.filter,'\0';keepempty=false))
+        specs=[(pointer(labels[i]),pointer(labels[i+1])) for i in 1:2:length(labels)]
+        GC.@preserve labels specs begin
+            isempty(specs) || check(ccall(method(p,4),Int32,(COMPtr,UInt32,Ptr{Cvoid}),p,length(specs),specs))
+            if mode===:save
+                check(ccall(method(p,15),Int32,(COMPtr,Cwstring),p,basename(name)))
+                check(ccall(method(p,22),Int32,(COMPtr,Cwstring),p,info.extension))
+            elseif mode===:open && isfile(initial)
+                check(ccall(method(p,15),Int32,(COMPtr,Cwstring),p,basename(initial)))
+            end
+            owner=ccall((:GetForegroundWindow,"user32"),COMPtr,())
+            hr=present(p,owner)
+            reinterpret(UInt32,hr)==0x800704c7 && return nothing
+            check(hr)
+            return display_path(p)
+        end
+    finally
+        release(folder[]);release(dialog[])
+        ccall((:CoUninitialize,"ole32"),Cvoid,())
+    end
+end
 if abspath(PROGRAM_FILE)==abspath(@__FILE__)
     try
-        JFEMWindowsDialog.main(ARGS)
-    catch err
-        showerror(stderr,err);println(stderr);exit(1)
+        mode,name,initial,format=ARGS
+        result=choose(Symbol(mode);name,initial,format)
+        println(isnothing(result) ? "CANCEL" : "PATH\t"*result)
+    catch e
+        showerror(stderr,e);exit(1)
     end
+end
 end

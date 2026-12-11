@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "TG_plate_uniaxial_buckling",
-  "built_utc": "2026-10-19T10:12:30.634310+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "683aac6f08d97eb864c68b37c5b0416c70e26a86efcacac23e193a9163893904",
+  "case_metadata_sha256": "8fb994a0a8403fcba04a4ad82661108c80ef9f4a1f72f4cc2ff5ae73814f819e",
   "visual_data_sha256": "a8736344b4713031fd52a52f4d7d8ca994bac26bff08609bc76595bdce70ec3a",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "74b720afa467aee2ce13f50187c0b0e407b36e5c0ad5e23edc5ae4483c4bb019",
+    "case_card.pdf": "1314da35a7a144108d32a9616ac9326a899675d25d0c6a32497ca6c7d6a31b16",
     "metrics.csv": "7d1a5b21fff015f54caacf8f89b3022b9884b04f70e8ad5acc13e9b68f733948",
     "figures/deformation.png": "12562c7931032afd9efb3ea710df00a4bae840a6558cb0cbaa51b5ece383af3f",
     "figures/deformation.svg": "ef399f66b09e256fd97b55d8988eccdc9f96d919f7e901ddbf0efe7ac3da3878",

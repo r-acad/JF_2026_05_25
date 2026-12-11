@@ -163,7 +163,16 @@
   function closeFolderBrowser(){directorySerial++;folderBrowsing=false;get('reference-file-browser').hidden=true;syncReadReady();}
   async function chooseFolder(){
    if(running||picking)return;
-   if(pickFolder){picking=true;syncReadReady();try{const data=await pickFolder({path:get('reference-folder-path').value.trim()});if(data?.ok===false)throw Error(data.error||'Cannot select a folder.');if(!data?.cancelled&&data?.path){get('reference-folder-path').value=data.path;invalidateFolder('');picking=false;await scanCurrentFolder();}}catch(problem){showError(problem);}finally{picking=false;syncReadReady();}return;}
+   if(pickFolder){
+    picking=true;syncReadReady();
+    try{
+     const data=await pickFolder({path:get('reference-folder-path').value.trim()});
+     if(data?.ok===false)throw Error(data.error||'Cannot select a folder.');
+     if(data?.cancelled)return;
+     if(data?.path){get('reference-folder-path').value=data.path;invalidateFolder('');picking=false;await scanCurrentFolder();return;}
+    }catch(problem){showError(problem);}
+    finally{picking=false;syncReadReady();}
+   }
    folderBrowsing=true;get('reference-file-browser').hidden=false;syncReadReady();await loadDirectory(get('reference-folder-path').value.trim());
   }
   get('reference-folder-path').addEventListener('input',()=>invalidateFolder());get('reference-folder-path').addEventListener('change',()=>{if(get('reference-folder-path').value.trim()!==folderScanPath)invalidateFolder();});
@@ -199,7 +208,7 @@
    try{
     if(!pickFile)throw Error('The system picker is unavailable. Paste the complete main-deck path.');
     const data=await pickFile({path:get('reference-local-path').value.trim(),...(formatSelect.value==='auto'?{}:{format:formatSelect.value})});
-    if(data.ok===false)throw Error(data.error||'Could not open the file dialog.');
+    if(data.ok===false||data.available===false)throw Error(data.error||data.reason||'Paste the full main-deck path.');
     if(!data.cancelled&&data.path){get('reference-local-path').value=data.path;if(/\.inp(?:\.gz)?$/i.test(data.path)){formatSelect.value='abaqus';syncSetup();}get('reference-read').focus();}
    }catch(problem){showError(problem);}
    finally{picking=false;status.hidden=true;get('reference-browse').disabled=false;get('reference-read').disabled=false;get('reference-close').disabled=false;syncReadReady();}

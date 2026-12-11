@@ -78,7 +78,15 @@ end
     # wake on the reference fixture. Keep the physical tolerance unchanged.
     longer=only(FW.run_aerodynamic_study(p,free_wake_settings(wake_length=3.,wake_rows=24,wake_iterations=200))["cases"])
     @test longer["coefficients"]["wind"]["force"][3] ≈ c["coefficients"]["wind"]["force"][3] rtol=.03
-    @test_throws ArgumentError FW.run_aerodynamic_study(p,free_wake_settings(wake_iterations=2,wake_tolerance=1e-5))
+    retained = Any[]
+    @test_throws ArgumentError FW.run_aerodynamic_study(p,free_wake_settings(wake_iterations=2,wake_tolerance=1e-5);
+        on_wake_failure=d->push!(retained,d))
+    diagnostic = only(retained)
+    @test !diagnostic["converged"] && length(diagnostic["history"])==2
+    @test last(diagnostic["history"])["residual"] > diagnostic["settings"]["wake_tolerance"]
+    @test last(diagnostic["history"])["worst_tangent"] !== nothing
+    @test all(all(all(pt->length(pt)==3 && all(isfinite,pt), line) for line in sheet["lines"]) for sheet in diagnostic["sheets"])
+    @test all(!haskey(sheet,"circulation_m2_s") for sheet in diagnostic["sheets"])
 end
 
 @testset "Frozen wake derivatives and independent sweep cases" begin

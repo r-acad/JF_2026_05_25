@@ -4,8 +4,8 @@ const W=WingFEGen
 length(ARGS)==2||error("Usage: julia --project=. test/imported_material_orientation_test.jl <evidence-directory> <fixture-directory>")
 const evidence=abspath(ARGS[1]);const fixtures=abspath(ARGS[2]);mkpath(evidence);mkpath(fixtures)
 function solver_parser_path()
-    explicit=strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""));container=abspath(joinpath(@__DIR__,"..",".."))
-    candidates=isempty(explicit) ? [container,joinpath(container,"01_PUBLIC_PROJECT_REPOSITORY","JFEM")] : [abspath(explicit)]
+    explicit=strip(get(ENV,"JFEM_SOLVER_SOURCE_ROOT",""));container=abspath(joinpath(@__DIR__,"..","..",".."))
+    candidates=isempty(explicit) ? [container] : [abspath(explicit)]
     for root in candidates
         path=joinpath(root,"src","parsing","ReferenceParser.jl");isfile(path)&&return path
     end

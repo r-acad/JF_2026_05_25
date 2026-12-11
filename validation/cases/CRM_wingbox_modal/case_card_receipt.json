@@ -1,14 +1,14 @@
 {
   "schema": "jfem.validation.case_card.v1",
   "case_id": "CRM_wingbox_modal",
-  "built_utc": "2026-10-19T10:53:59.756886+00:00",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "pdf_pages": 2,
-  "case_metadata_sha256": "a373fd204a9ab439a3e9ea1ceb827459fa042e17b7b97612ed94dda92582d325",
+  "case_metadata_sha256": "4f656b4178fd60256ae367fb8b7f4ea003b9a5a9bca9f6990b38c2ce6d79c1bb",
   "visual_data_sha256": "edf2cd06e44008a48a8b47cf360484e7ea2c4517958cabbf30e1e78ff0de9f40",
-  "builder_sha256": "776022314b284aee7e4ade99617497739e5e8bc30f818f4972fa3b8ee00977e7",
+  "builder_sha256": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
   "source": "Recorded JFEM numerical fields; no synthetic deformation fields",
   "artifacts": {
-    "case_card.pdf": "119a9c30ca9d99966dbb17710b7cf42946efc19829aac786f079ec96ae4d482e",
+    "case_card.pdf": "8fc304eb052973dc4c91312562d5b5fb6062783fb3e4554a66962bbd574c18ca",
     "metrics.csv": "f3255984e29f6ff64e0e7638ae4d453af2d06ed5f56337303acdfb0702aaa40b",
     "figures/deformation.png": "076cf2b99a77dbfa168cf6d8a4e5728ffde9cc147f6bae84a124562bf8a128c3",
     "figures/deformation.svg": "b2cbb6e188fbde8adf83d7f778025c3b95ac6d6f87ad8e642afc3dd03db320e0",

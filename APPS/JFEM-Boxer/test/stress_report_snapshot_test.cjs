@@ -85,6 +85,10 @@ check('Postprocessing-only changes recalculate a current model but freeze once p
  let selected=controller.select(raw);assert.equal(selected.stale,false);assert.equal(rf(selected),4.5);assert.notEqual(selected.source,first.source);
  raw.modelDirty=true;raw.allowables[0].stress=900e6;selected=controller.select(raw);assert.equal(rf(selected),4.5);
 });
+check('Rebuilding the same generated mesh reuses its assessment source and binds the live geometry',()=>{
+ const controller=Snapshot.create(),raw=context(),first=controller.select(raw),rebuilt={...raw,elements:new Map(raw.elements),panels:[...raw.panels]};
+ const next=controller.select(rebuilt);assert.equal(next.source,first.source);assert.equal(next.context.elements,rebuilt.elements);
+});
 check('An in-place eligible case replacement is detected even with a stable cases Map',()=>{
  const controller=Snapshot.create(),raw=context();controller.select(raw);raw.cases.get(1).elementResults=recovery(200e6);
  assert.equal(rf(controller.select(raw)),1.5);raw.modelDirty=true;assert.equal(rf(controller.select(raw)),1.5);

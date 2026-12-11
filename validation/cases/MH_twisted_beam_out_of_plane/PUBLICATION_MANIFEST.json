@@ -1,22 +1,22 @@
 {
   "schema": "jfem.validation.published_case.v1",
   "case_id": "MH_twisted_beam_out_of_plane",
-  "solver_revision": "a70f997cce401f274a88f6cb29a067ca7fa17f0f",
-  "built_utc": "2026-10-19T10:21:14.431133+00:00",
+  "solver_revision": "Archived solver build used for this recorded run",
+  "built_utc": "2026-12-08T17:11:30.647376+00:00",
   "evidence_class": "Published shell benchmark",
   "artifact_provenance": "Publicly curated input, native JFEM output and original figures; sources and limits in case.json and adjacent notices.",
   "files": {
     "case.json": {
-      "sha256": "83a9ce37268c2592699738d339f3f70451af2b7872867b8a33221417f45e1c6a",
-      "bytes": 2320
+      "sha256": "f6b505a00bea5ffd5effc32604ef403bf0a6bcd412836092ede473443ee46933",
+      "bytes": 2361
     },
     "case_card.pdf": {
-      "sha256": "e6f26375173347e98158f206a9d71f1b5c30fa0074cd7fbf3705c190d088580a",
-      "bytes": 220052
+      "sha256": "c1c58f469632c3554d192553a5e0c7040bb548e57a50b354c2c1e774ea0e04b4",
+      "bytes": 220031
     },
     "case_card_receipt.json": {
-      "sha256": "3430e5288bf659eafe0b2d67298910d99d13fea9b2a94980420f5bce6b8a733c",
-      "bytes": 1119
+      "sha256": "a0817cac48a02e666a7e7acfa6094a7bf7e5eeb64ad2b60a2ec961635743957b",
+      "bytes": 1101
     },
     "figures/deformation.png": {
       "sha256": "d733f02035a3967bd47d10321abaf34d0205a5a3acacd0cf88da8af85e1bcdca",
@@ -39,12 +39,12 @@
       "bytes": 170
     },
     "model.bdf": {
-      "sha256": "84901a7db2ef47ef90781c1e1a30c643b4285378f347c43ec30fa57ae86f5935",
-      "bytes": 3388
+      "sha256": "18b786a4092c6c4d6862fbac2734963e4c2cea59ab0d6a6118611f90df93d6a9",
+      "bytes": 3176
     },
     "results/provenance.json": {
-      "sha256": "443945f0e21b8ea1d581247908d93c3307c2b468f6999c0219f9f0b106d68484",
-      "bytes": 1181
+      "sha256": "f8379ee60a988336f613d8202fd474ea2999e3c86f47a477a26a83a822e21fa0",
+      "bytes": 1441
     },
     "results/results.json": {
       "sha256": "d5b397bd46a71adaaf24fc72c04fb3185abfe21751d0dbb30bbb94343e19ce5a",

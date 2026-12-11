@@ -342,6 +342,7 @@ function rf_material_response(input,item,pid,elements;derivatives=true,scope_key
                 peak=argmax(peaks);face=sample_groups[peak][argmax([s.value for s in sample_groups[peak]])].surface
                 envelope=method=="maximum" ? peaks[peak] : sum(peaks[i] for i in retained)/length(retained)
                 stats=Dict("maximum"=>peaks[peak],"envelope"=>envelope,"cutoff"=>cutoff,"retained"=>length(retained),"discarded"=>length(elements)-length(retained),"maxEid"=>elements[peak].eid,"maxFace"=>face,"allowable"=>nothing,"recovered"=>length(elements),"total"=>length(elements))
+                rf_get(input,"retain_stress_samples",false) && (stats["element_peaks"]=peaks)
                 return rf_unavailable(id,mode,scope,case_id,limit_reason;metadata=Dict("membership_pids"=>[pid],"membership_eids"=>[e.eid for e in elements],"stress_statistics"=>stats,"assessment_factor"=>policy.strength))
             end
             allow=rf_capacity!(b,lim["stress"],Dict("kind"=>"allowable_stress","material_id"=>only(ids)))
@@ -356,6 +357,7 @@ function rf_material_response(input,item,pid,elements;derivatives=true,scope_key
             peak=argmax(peaks);face=sample_groups[peak][argmax([s.value for s in sample_groups[peak]])].surface
             envelope=method=="maximum" ? peaks[peak] : sum(peaks[i] for i in retained)/length(retained)
             meta["stress_statistics"]=Dict("maximum"=>peaks[peak],"envelope"=>envelope,"cutoff"=>cutoff,"retained"=>length(retained),"discarded"=>length(elements)-length(retained),"maxEid"=>elements[peak].eid,"maxFace"=>face,"allowable"=>lim["stress"],"recovered"=>length(elements),"total"=>length(elements))
+            rf_get(input,"retain_stress_samples",false) && (meta["stress_statistics"]["element_peaks"]=peaks)
             methods=Dict{String,Any}()
             for (index,element) in enumerate(elements)
                 samples=sample_groups[index]

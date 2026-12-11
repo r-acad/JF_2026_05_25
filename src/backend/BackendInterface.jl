@@ -1,8 +1,6 @@
 # BackendInterface.jl -- solver backend selection and shared metadata.
 #
-# The default backend preserves the existing calibrated JFEM/Reference-parity
-# route.  The TACS-formulation backend is intentionally opt-in and grows as a
-# residual-first implementation behind the same public solver API.
+# The default structural backend and the opt-in TACS formulation share the solver API.
 
 abstract type AbstractJFEMBackend end
 

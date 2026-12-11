@@ -4,7 +4,7 @@ module ShellReferenceOffsetFixture
 using Test,OpenJFEM,LinearAlgebra,StaticArrays
 const S=OpenJFEM.Solver
 
-function fixture(dir,n,z;format=:free)
+function fixture(dir,n,z;format=:free,k6rot=nothing)
     connection=n==4 ? "CQUAD4,1,1,1,2,3,4,0.0,$z" : "CTRIA3,1,1,1,2,3,0.0,$z"
     if format==:large
         @assert n==4
@@ -18,6 +18,7 @@ function fixture(dir,n,z;format=:free)
     end
     file=joinpath(dir,"shell.bdf")
     write(file,"SOL 101\nCEND\nBEGIN BULK\nPARAM,SNORM,0.\nPARAM,COUPMASS,1\n"*
+        (isnothing(k6rot) ? "" : "PARAM,K6ROT,$k6rot\n")*
         "GRID,1,,0.,0.,0.\nGRID,2,,2.,0.,0.\nGRID,3,,2.,1.,0.\n"*
         (n==4 ? "GRID,4,,0.,1.,0.\n" : "")*connection*"\n"*
         "PSHELL,1,1,.02,1,,1\nMAT1,1,70000000.,,.3,2700.\nENDDATA\n")
@@ -43,6 +44,9 @@ function checks()
         for n in (3,4)
             model=fixture(dir,n,0.)
             K,ids,X,ndof,R,_,rbe3,snorm,_=S.assemble_stiffness(model)
+            # Flat CQUAD4 keeps the drilling regularization at the GRID plane.
+            # Isolate that penalty with an otherwise identical drilling-free deck.
+            grid_penalty=n==4 ? K-S.assemble_stiffness(fixture(dir,n,0.;k6rot=0.0))[1] : zero(K)
             M=S.assemble_modal_mass(model,ids,X,R,ndof)
             mapping=S.assemble_constraints(model,ids,X,R,Int[],Int[],Float64[])[1]
             surface=zeros(ndof)
@@ -61,8 +65,8 @@ function checks()
                 end
                 grid=O\surface
                 Kz=S.assemble_stiffness(offset)[1]
-                @test isapprox(Matrix(Kz),O'*K*O;rtol=2e-12,atol=1e-9)
-                @test isapprox(dot(grid,Kz*grid),dot(surface,K*surface);rtol=2e-12)
+                @test isapprox(Matrix(Kz),O'*(K-grid_penalty)*O+grid_penalty;rtol=2e-12,atol=1e-9)
+                @test isapprox(dot(grid,(Kz-grid_penalty)*grid),dot(surface,(K-grid_penalty)*surface);rtol=2e-12)
                 # ZOFFS has no mass relocation; explicit rigid links are a
                 # different model with a different inertia convention.
                 @test S.assemble_modal_mass(offset,ids,X,R,ndof)==M
