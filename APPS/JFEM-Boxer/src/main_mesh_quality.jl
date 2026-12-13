@@ -53,6 +53,7 @@ function main_mesh_region(group,reg,ids,g)
     base=component_base_pid(group.pid)
     base==PID_SKIN_UPPER&&return "Upper skin"
     base==PID_SKIN_LOWER&&return "Lower skin"
+    base==PID_SPAR_WEB&&startswith(group.name,"INTERNAL_SPAR_WEB")&&return "Internal spar web"
     base==PID_SPAR_WEB&&return all(reg.keys[id][1]==0 for id in ids) ? "Front spar web" : "Rear spar web"
     base==PID_RIB_WEB&&return "Rib web"
     base==PID_LE_RIB&&return "Leading-edge rib"

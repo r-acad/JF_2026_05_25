@@ -3,8 +3,20 @@
 const COMPONENT_TABLE_PARTS=("front_upper_cap","front_lower_cap","rear_upper_cap","rear_lower_cap",
     "leading_upper_skin","leading_lower_skin","leading_rib","rib_web","rib_stiffener","front_web","rear_web")
 const COMPONENT_SHELL_FIELDS=("thickness","kind","material","face_thickness","core_thickness","face_material","core_material")
-component_table_family(component)=findfirst(==(component),COMPONENT_TABLE_PARTS)+7
-component_table_part(pid)=pid==PID_STRINGER_RUNOUT ? "stringer_runout" : 8<=pid÷COMPONENT_PID_STRIDE<=18 ? COMPONENT_TABLE_PARTS[pid÷COMPONENT_PID_STRIDE-7] : nothing
+# Families 19 and 20 belong to shell stringers. Promoted spars share
+# dimensions within a bay, independently of the front and rear spars.
+const INTERNAL_SPAR_PARTS=("internal_web","internal_upper_cap","internal_lower_cap")
+function component_table_family(component)
+    internal=findfirst(==(component),INTERNAL_SPAR_PARTS)
+    internal===nothing ? findfirst(==(component),COMPONENT_TABLE_PARTS)+7 : internal+20
+end
+function component_table_part(pid)
+    pid==PID_STRINGER_RUNOUT && return "stringer_runout"
+    family=pid÷COMPONENT_PID_STRIDE
+    8<=family<=18 && return COMPONENT_TABLE_PARTS[family-7]
+    21<=family<=23 && return INTERNAL_SPAR_PARTS[family-20]
+    nothing
+end
 component_table_isrib(part)=part in ("leading_rib","rib_web","rib_stiffener")
 component_table_iscap(part)=endswith(part,"_cap")
 component_table_key(part,index)="$part:$index"
@@ -16,7 +28,7 @@ function normalize_component_table_properties(value)
         raw isa AbstractDict||throw(ArgumentError("Each component property row must be a table"))
         row=Dict{String,Any}(String(k)=>v for (k,v) in raw)
         key=get(row,"key",nothing);key isa AbstractString||throw(ArgumentError("A component property row needs its physical key"))
-        tokens=split(key,':');length(tokens)==2&&(tokens[1] in COMPONENT_TABLE_PARTS||tokens[1]=="stringer_runout")||throw(ArgumentError("Invalid component property key $key"))
+        tokens=split(key,':');length(tokens)==2&&(tokens[1] in COMPONENT_TABLE_PARTS||tokens[1] in INTERNAL_SPAR_PARTS||tokens[1]=="stringer_runout")||throw(ArgumentError("Invalid component property key $key"))
         index=tryparse(Int,tokens[2]);index!==nothing&&1<=index<=100001||throw(ArgumentError("Invalid physical index in $key"))
         key==component_table_key(tokens[1],index)||throw(ArgumentError("Non-canonical component key $key"))
         key in seen&&throw(ArgumentError("Duplicate component property key $key"));push!(seen,key)

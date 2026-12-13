@@ -1994,11 +1994,6 @@ end
 # Main adjoint solver
 # ============================================================================
 
-"""
-    solve_adjoint(results::Dict, adjoint_config_path::String) -> Dict
-
-Run adjoint sensitivity analysis on SOL 101 results.
-"""
 function _adjoint_reduce_rhs(rhs, constraint_map)
     isempty(constraint_map) && return rhs
     reduced = copy(rhs)
@@ -2105,8 +2100,13 @@ function _adjoint_check_forward_replay(results, replay, responses)
     return nothing
 end
 
-function _adjoint_response_from_forward(resp, results)
+function _adjoint_response_from_forward(resp, results, op=nothing)
     sc = _adjoint_static_case(results, get(resp, "subcase", 1))
+    if op!==nothing
+        eids = _sol101_stress_eids(resp,results["model"])
+        native = _sol101_stress_linearization(op,resp,eids,sc["u_analysis"];value_only=true)
+        native===nothing || return native.value
+    end
     return evaluate_response(resp, sc["u_analysis"], results["model"],
         get(sc, "id_map", results["id_map"]), results["ndof"],
         get(sc, "node_coords", results["node_coords"]), get(sc, "node_R", results["node_R"]))
@@ -2169,7 +2169,7 @@ end
 
 # Two solves per group for all responses and all static subcases. Only scalar
 # differences are retained: large stiffness/state arrays are released per group.
-function _adjoint_full_response_fd(dv, results, responses)
+function _adjoint_full_response_fd(dv, results, responses; native_stress=false)
     typ = dv["type"]
     ply_dv = typ in ("pcomp_ply_thickness", "pcomp_ply_angle")
     typ in ("shell_thickness", "material_E", "material_NU", "pcomp_ply_thickness", "pcomp_ply_angle") || error(
@@ -2229,7 +2229,8 @@ function _adjoint_full_response_fd(dv, results, responses)
             _adjoint_guard_pcomp_branch_crossing!(results,perturbed,dv)
             forward = _adjoint_forward_solve(perturbed)
             _adjoint_check_forward_partition(results,forward,responses)
-            push!(samples, [_adjoint_response_from_forward(resp, forward) for resp in responses])
+            op = native_stress ? _sol101_shell_operator(forward) : nothing
+            push!(samples, [_adjoint_response_from_forward(resp, forward, op) for resp in responses])
         end
         differences = (samples[1] - samples[2]) / (2delta)
         all(isfinite, differences) || error("[ADJOINT] Nonfinite full-response derivative for $label")
@@ -2239,13 +2240,24 @@ function _adjoint_full_response_fd(dv, results, responses)
     return derivatives
 end
 
-function solve_adjoint(results::Dict, adjoint_config_path::String)
+include("adjoint_shells.jl")
+
+"""
+    solve_adjoint(results::Dict, adjoint_config_path::String) -> Dict
+
+Run adjoint sensitivity analysis on SOL 101 results. For supported warped
+PSHELL thicknesses, differentiate the assembled shell operator and native
+stress recovery. Request `full_response_fd` for an independent solve check.
+"""
+solve_adjoint(results::Dict, adjoint_config_path::String) =
+    _solve_adjoint_config(results,parse_adjoint_config(adjoint_config_path))
+
+function _solve_adjoint_config(results,config)
     assert_no_corner_thickness_analytic(results["model"])
     if results["sol_type"] != 101
         error("[ADJOINT] Adjoint solver requires SOL 101 results (got SOL $(results["sol_type"]))")
     end
 
-    config = parse_adjoint_config(adjoint_config_path)
     responses = config["responses"]
     design_vars = config["design_variables"]
 
@@ -2270,10 +2282,18 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
     blank_candidates = [_sol101_blank_mid3_dv_candidate(dv, model) for dv in design_vars]
     pcomp_candidates = [!isempty(_pcomp_dv_properties(dv,model)) ||
         dv["type"] in ("pcomp_ply_thickness", "pcomp_ply_angle") for dv in design_vars]
-    displacement_only = all(r -> r["type"] in ("displacement", "ks_displacement"), responses)
-    warped_thickness = [displacement_only && _sol101_warped_thickness_dv(dv,model,id_map,X) for dv in design_vars]
-    candidates = blank_candidates .| pcomp_candidates .| warped_thickness
-    use_full_fd = (blank_candidates .& _sol101_blank_mid3_policy_active()) .| pcomp_candidates .| warped_thickness
+    warped_thickness = [_sol101_warped_thickness_dv(dv,model,id_map,X) for dv in design_vars]
+    # Reuse the production element calls for ordinary warped PSHELLs.
+    # Preserve the verified fallback for other formulations and explicit FD.
+    capture_warp = any(warped_thickness) && !any(pcomp_candidates) &&
+        !any(blank_candidates .& _sol101_blank_mid3_policy_active()) &&
+        all(d -> d["type"]=="bar_area" ||
+            d["type"]=="shell_thickness", design_vars) &&
+        all(r -> r["type"] in ("von_mises","ks_von_mises","displacement","ks_displacement"),responses)
+    use_capture = [capture_warp && d["type"]=="shell_thickness" && get_dv_method(d)==:ad_forward for d in design_vars]
+    native_stress = capture_warp && any(r->r["type"] in ("von_mises","ks_von_mises"),responses)
+    candidates = blank_candidates .| pcomp_candidates .| (warped_thickness .& .!use_capture)
+    use_full_fd = (blank_candidates .& _sol101_blank_mid3_policy_active()) .| pcomp_candidates .| (warped_thickness .& .!use_capture)
     full_fd_cache = Dict{String,Any}()
     checked_subcases = Set{Int}()
     for dv in design_vars
@@ -2293,7 +2313,7 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
             _adjoint_guard_load_derivatives!(model, _adjoint_subcase_load_id(model,sc["sid"]), design_vars;
                 constraint_map=get(results,"rbe3_map",Dict()))
             for (i,dv) in enumerate(design_vars)
-                use_full_fd[i] || continue
+                (use_full_fd[i] || use_capture[i]) || continue
                 _guard_mapped_quad4_local_dkdx!(dv, model, get(sc,"id_map",id_map), get(sc,"node_coords",X); allow_warp=warped_thickness[i])
             end
             push!(checked_subcases, sc["sid"])
@@ -2318,8 +2338,9 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
     end
     for (i,dv) in enumerate(design_vars)
         use_full_fd[i] || continue
-        full_fd_cache[dv["id"]] = _adjoint_full_response_fd(dv,results,responses)
+        full_fd_cache[dv["id"]] = _adjoint_full_response_fd(dv,results,responses;native_stress)
     end
+    shell_op = capture_warp ? _sol101_shell_operator(results) : nothing
     needs_adjoint = !all(use_full_fd)
 
     for sc in subcases
@@ -2353,19 +2374,23 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
         sensitivities = Dict{String, Dict{String, Dict{String, Float64}}}()
         response_values = Dict{String, Float64}()
         dKdx_u_cache = Dict{String,Any}()
+        shell_products = Dict{String,Any}()
 
         for resp in subcase_responses
             resp_id = resp["id"]
             log_msg("[ADJOINT]   Response: $resp_id ($(resp["type"]))")
 
             # Evaluate response value
-            r_value = evaluate_response(resp, u_global, model, id_map, ndof, X, node_R)
-            response_values[resp_id] = r_value
+            eids = capture_warp ? _sol101_stress_eids(resp,model) : Int[]
+            recovered = isempty(eids) ? nothing :
+                _sol101_stress_linearization(shell_op,resp,eids,u_global;value_only=!needs_adjoint)
+            response_values[resp_id] = recovered===nothing ?
+                evaluate_response(resp, u_global, model, id_map, ndof, X, node_R) : recovered.value
 
             # Compute adjoint RHS: dr/du
             lambda_full = if needs_adjoint
-                dr_du_full = _adjoint_reduce_rhs(
-                    compute_dr_du(resp, u_global, model, id_map, ndof, X, node_R), constraint_map)
+                rhs = recovered===nothing ? compute_dr_du(resp, u_global, model, id_map, ndof, X, node_R) : recovered.rhs
+                dr_du_full = _adjoint_reduce_rhs(rhs, constraint_map)
                 lambda = zeros(ndof)
                 lambda[free_dofs] = K_fact \ dr_du_full[free_dofs]
                 _adjoint_expand!(lambda, constraint_map)
@@ -2375,9 +2400,14 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
 
             # Compute sensitivities for each design variable
             sensitivities[resp_id] = Dict{String, Dict{String, Float64}}()
-            for dv in design_vars
+            for (i,dv) in enumerate(design_vars)
                 dv_id = dv["id"]
-
+                if use_capture[i]
+                    explicit = recovered===nothing ? Dict{String,Float64}() : recovered.explicit
+                    sensitivities[resp_id][dv_id] = _sol101_thickness_sensitivity(
+                        shell_op,dv,u_global,lambda_full,explicit,shell_products)
+                    continue
+                end
                 if haskey(full_fd_cache,dv_id)
                     sensitivities[resp_id][dv_id] = Dict(label => table[(Int(sid),String(resp_id))]
                         for (label,table) in full_fd_cache[dv_id])
@@ -2390,7 +2420,11 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
                 end
 
                 # Explicit part: dr/dx|explicit (per group)
-                dr_dx_explicit = compute_dr_dx_explicit(resp, dv, model, id_map, X, node_R, u_global, ndof)
+                dr_dx_explicit = if recovered===nothing || dv["type"]!="bar_area"
+                    compute_dr_dx_explicit(resp, dv, model, id_map, X, node_R, u_global, ndof)
+                else
+                    _sol101_beam_explicit(recovered,dv,model,id_map,X,node_R,u_global,ndof)
+                end
 
                 # Total: dr/dx = dr/dx|explicit + lambda^T * (dF/dx - dK/dx * u)
                 # The entry guard restricts this path to design-independent loads.
@@ -2415,6 +2449,8 @@ function solve_adjoint(results::Dict, adjoint_config_path::String)
             "design_variable_values" => dv_values,
             "path_diagnostics" => Dict(dv["id"] => Dict(
                 "uses_full_response_fd" => use_full_fd[i],
+                "uses_captured_shell_tangent" => use_capture[i],
+                "stiffness_replay_verified" => capture_warp,
                 "forward_replay_verified" => any(candidates),
                 "perturbed_solve_count" => use_full_fd[i] ? 2length(full_fd_cache[dv["id"]]) : 0)
                 for (i,dv) in enumerate(design_vars)),

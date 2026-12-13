@@ -6,7 +6,7 @@
   return{key,skin:match[1],rib_bay:Number(match[2]),stringer:Number(match[3]),segment:Number(match[4]),id};
  }
  const GROUPS={upper:'Upper skin / stringers',lower:'Lower skin / stringers',sparwebs:'Spar webs',sparcaps:'Spar caps',ribwebs:'Rib webs',ribstiffeners:'Rib stiffeners',leskins:'Leading-edge skins',leribs:'Leading-edge ribs'},isPanelGroup=group=>group==='upper'||group==='lower';
- const PART_GROUP={front_web:'sparwebs',rear_web:'sparwebs',front_upper_cap:'sparcaps',front_lower_cap:'sparcaps',rear_upper_cap:'sparcaps',rear_lower_cap:'sparcaps',rib_web:'ribwebs',rib_stiffener:'ribstiffeners',leading_upper_skin:'leskins',leading_lower_skin:'leskins',leading_rib:'leribs'};
+ const PART_GROUP={internal_web:'sparwebs',internal_upper_cap:'sparcaps',internal_lower_cap:'sparcaps',front_web:'sparwebs',rear_web:'sparwebs',front_upper_cap:'sparcaps',front_lower_cap:'sparcaps',rear_upper_cap:'sparcaps',rear_lower_cap:'sparcaps',rib_web:'ribwebs',rib_stiffener:'ribstiffeners',leading_upper_skin:'leskins',leading_lower_skin:'leskins',leading_rib:'leribs'};
  // Physical location comes from the recorded variable ID, never an arbitrary
  // imported PID. Shared material/default derivatives retain their full scope.
  function component(row){const id=String(row.id||'');let match=/^properties\.components#([a-z_]+):([1-9]\d*)#/.exec(id),part,index;
@@ -21,7 +21,7 @@
   const sandwich=/^materials\.shells#([^#]+)#/.exec(id),shellGroups={spar_web:'sparwebs',rib_web:'ribwebs',leading_edge_skin:'leskins',leading_edge_rib:'leribs'};
   if(sandwich&&shellGroups[sandwich[1]])return[shellGroups[sandwich[1]]];
   const ownership=snapshot.ownership||snapshot.scope||snapshot.result?.scope||{},pids=new Set((row.pids||ownership.variables?.[row.id]?.pids||[]).map(Number)),groups=new Set();
-  for(const item of ownership.groups||[]){if(!pids.has(Number(item.pid)))continue;const name=String(item.name||'').replace(/_P\d+$/,'');const group={FRONT_SPAR_WEB:'sparwebs',REAR_SPAR_WEB:'sparwebs',SPAR_CAPS:'sparcaps',RIB_WEBS:'ribwebs',RIB_STIFFENERS:'ribstiffeners',LE_UPPER_SKIN:'leskins',LE_LOWER_SKIN:'leskins',LE_RIB_WEBS:'leribs',LE_RIB_NOSE:'leribs'}[name];if(group)groups.add(group);}
+  for(const item of ownership.groups||[]){if(!pids.has(Number(item.pid)))continue;const name=String(item.name||'').replace(/_P\d+$/,'');const group={FRONT_SPAR_WEB:'sparwebs',REAR_SPAR_WEB:'sparwebs',INTERNAL_SPAR_WEB:'sparwebs',SPAR_CAPS:'sparcaps',RIB_WEBS:'ribwebs',RIB_STIFFENERS:'ribstiffeners',LE_UPPER_SKIN:'leskins',LE_LOWER_SKIN:'leskins',LE_RIB_WEBS:'leribs',LE_RIB_NOSE:'leribs'}[name];if(group)groups.add(group);}
   return[...groups];
  }
  // Only generated, physical length variables have an inferable unit when no
@@ -35,8 +35,8 @@
   // us which local dimensions a shared variable controlled, but never their
   // uncomputed derivatives. Arbitrary imported PIDs must not be interpreted.
   if(!result.imported_signature&&/^rib_.*localcomponents_v\d+/.test(String(result.load_application_version||''))){
-   const parts=['front_upper_cap','front_lower_cap','rear_upper_cap','rear_lower_cap','leading_upper_skin','leading_lower_skin','leading_rib','rib_web','rib_stiffener','front_web','rear_web'];
-   const names={front_upper_cap:['SPAR_CAPS'],front_lower_cap:['SPAR_CAPS'],rear_upper_cap:['SPAR_CAPS'],rear_lower_cap:['SPAR_CAPS'],leading_upper_skin:['LE_UPPER_SKIN'],leading_lower_skin:['LE_LOWER_SKIN'],leading_rib:['LE_RIB_WEBS','LE_RIB_NOSE'],rib_web:['RIB_WEBS'],rib_stiffener:['RIB_STIFFENERS'],front_web:['FRONT_SPAR_WEB'],rear_web:['REAR_SPAR_WEB']};
+   const parts=['front_upper_cap','front_lower_cap','rear_upper_cap','rear_lower_cap','leading_upper_skin','leading_lower_skin','leading_rib','rib_web','rib_stiffener','front_web','rear_web',null,null,'internal_web','internal_upper_cap','internal_lower_cap'];
+   const names={internal_web:['INTERNAL_SPAR_WEB'],internal_upper_cap:['SPAR_CAPS'],internal_lower_cap:['SPAR_CAPS'],front_upper_cap:['SPAR_CAPS'],front_lower_cap:['SPAR_CAPS'],rear_upper_cap:['SPAR_CAPS'],rear_lower_cap:['SPAR_CAPS'],leading_upper_skin:['LE_UPPER_SKIN'],leading_lower_skin:['LE_LOWER_SKIN'],leading_rib:['LE_RIB_WEBS','LE_RIB_NOSE'],rib_web:['RIB_WEBS'],rib_stiffener:['RIB_STIFFENERS'],front_web:['FRONT_SPAR_WEB'],rear_web:['REAR_SPAR_WEB']};
    const dimensions={'shell.thickness':'thickness','shell.face_thickness':'face_thickness','shell.core_thickness':'core_thickness','section.square_side':'side','section.flange_width':'flange_width','section.height':'height','section.flange_thickness':'flange_thickness','section.web_thickness':'web_thickness'};
    const byPid=new Map();for(const row of result.rows||[]){const f=family(row),field=dimensions[f.key.split('|')[0]];if(!field)continue;for(const value of row.pids||ownership.variables?.[row.id]?.pids||[]){const pid=Number(value);if(!parts[Math.floor(pid/1000000)-8])continue;if(!byPid.has(pid))byPid.set(pid,[]);byPid.get(pid).push({row,f,field});}}
    for(const card of ownership.groups||[]){const pid=Number(card.pid),part=parts[Math.floor(pid/1000000)-8],index=pid%1000000,name=String(card.name||'').replace(/_KINKS$/,'').replace(/_P\d+$/,'');if(!part||!Number.isSafeInteger(index)||index<1||name&&!names[part].includes(name))continue;
@@ -63,7 +63,7 @@
   const localCount=[...cells.values()].filter(item=>item.property_ids?.length).length,returnedCount=[...cells.values()].filter(item=>item.rows.length).length,selectedCount=[...cells.values()].filter(item=>(item.property_ids||[]).some(id=>requested.has(id))).length;
   return{parts,indices,cells,shared,localCount,returnedCount,selectedCount,ribs:!!meta?.ribs,partLabel:part=>meta?.rows?.[meta.parts.indexOf(part)]||part.replaceAll('_',' ')};
  }
- function family(row){const id=String(row.id||''),parts=id.split('#'),part=parts.at(-2),field=parts.at(-1),square=id==='properties.spar_cap_side'||/^properties\.components#(?:front|rear)_(?:upper|lower)_cap:\d+#side$/.test(id);
+ function family(row){const id=String(row.id||''),parts=id.split('#'),part=parts.at(-2),field=parts.at(-1),square=id==='properties.spar_cap_side'||/^properties\.components#(?:front|rear|internal)_(?:upper|lower)_cap:\d+#side$/.test(id);
   let key=square?'section.square_side':row.field_key,name=square?'Square spar cap side':row.field_label;
   if(!key){if(/(?:^material\.|^materials\.library#).*?(?:[.#])(E|nu|rho)$/.test(id)){const f=id.split(/[.#]/).at(-1);key='material.'+f;name={E:'Elastic modulus',nu:'Poisson ratio',rho:'Material density'}[f];}
    else if(/(?:face|core)_thickness$/.test(id)){const f=id.endsWith('face_thickness')?'face_thickness':'core_thickness';key='shell.'+f;name='Sandwich '+f.replaceAll('_',' ');}

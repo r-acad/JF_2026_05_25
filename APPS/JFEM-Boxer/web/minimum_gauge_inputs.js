@@ -90,12 +90,12 @@
    if(t?.[1]==='rib_stiffener')raise(row,t[2],minimum,'R'+row.rib+' stiffener');
   }
   for(const row of p['properties.spar_bays'])if(component==='spar_web')for(const[field,part]of [['front_thickness','front_web'],['rear_thickness','rear_web']])raise(row,field,legacyFloor(part,row.bay),'Bay '+row.bay);
-  const families={front_web:'spar_web',rear_web:'spar_web',rib_web:'rib_web',leading_upper_skin:'leading_edge_skin',leading_lower_skin:'leading_edge_skin',leading_rib:'leading_edge_rib'};
+  const families={internal_web:'spar_web',front_web:'spar_web',rear_web:'spar_web',rib_web:'rib_web',leading_upper_skin:'leading_edge_skin',leading_lower_skin:'leading_edge_skin',leading_rib:'leading_edge_rib'};
   for(const row of p['properties.components']){
    const part=row.key?.split(':')[0];
    if(component)shell(row,families[part],row.key);
    if(t?.[1]==='rib_stiffener'&&part==='rib_stiffener')raise(row,t[2],minimum,row.key);
-   if(cap&&['front_upper_cap','front_lower_cap','rear_upper_cap','rear_lower_cap'].includes(part))raise(row,'side',minimum,row.key);
+   if(cap&&['front_upper_cap','front_lower_cap','rear_upper_cap','rear_lower_cap','internal_upper_cap','internal_lower_cap'].includes(part))raise(row,'side',minimum,row.key);
    if(runout&&part==='stringer_runout')raise(row,'side',minimum,row.key);
   }
   for(const name of ['materials.shells','properties.panels','properties.ribs','properties.spar_bays','properties.components'])if(JSON.stringify(p[name])!==JSON.stringify(array(parameters[name])))patches[name]=p[name];

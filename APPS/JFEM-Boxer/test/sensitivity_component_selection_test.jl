@@ -53,7 +53,7 @@ tests=@testset "Component family selections become independent physical variable
     @test Set(W.sensitivity_request(dm,request_for(dm,selected_aliases))["variables"])==expected
     # Sparse legacy dimensions refer to precisely one physical location.
     legacy=deepcopy(p)
-    legacy["properties.ribs"]=[Dict("rib"=>2,"thickness"=>.018,"height"=>.021)]
+    legacy["properties.ribs"]=[Dict("rib"=>2,"thickness"=>.018,"height"=>1.05*p["properties.rib_stiffener_height"])]
     legacy["properties.spar_bays"]=[Dict("bay"=>1,"front_thickness"=>.020,"rear_thickness"=>.019)]
     lm=W.build_model(legacy);lc=W.sensitivity_catalog(lm)
     for (alias,target) in (("properties.ribs#2#thickness",localid("rib_web",2,"thickness")),

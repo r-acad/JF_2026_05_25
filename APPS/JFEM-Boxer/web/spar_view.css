@@ -45,4 +45,5 @@
 .structural-plan-legend .rib { border-top-style:dashed; }
 .structural-plan-legend .sl-upper { border-color:#53d9ed; }
 .structural-plan-legend .sl-lower { border-color:#e69bd4; border-top-style:dashed; }
+.structural-plan-legend .sl-internal-spar { border-color:#fa8935; }
 .structural-plan-legend .sl-reference { border-color:#f9d479; }

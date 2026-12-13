@@ -199,9 +199,13 @@ const SCHEMA = ParamSpec[
               help="0 is the global BASIC rectangular system. A positive ID selects an existing generated skin, spar or rib material coordinate system (shown in Display > Axes & Labels). Its X/Y/Z direction is evaluated on the current mesh before adding stringer shells. IDs can change when the mesh changes; check the selected frame after remeshing."),
     ParamSpec("stringers.axis", "Blade coordinate axis", :choice, "z", "Stringer layout";
               choices=["x","y","z"], help="Axis of the selected coordinate system to which the blade height direction is parallel. Its sign is chosen toward the inside of the box; Z of BASIC is useful for vertical blades. The direction must not be tangent to the skin."),
-    ParamSpec("box.stringer_pitch", "Default stringer pitch", :float, 0.150, "Stringer layout";
+    ParamSpec("box.stringer_pitch", "Root stringer pitch", :float, 0.150, "Stringer layout";
               unit = "m",
               help = "Exact chordwise x-spacing between adjacent physical stringers at the root, in metres; 0.150 means 150 mm. Reducing it usually adds stringers. Paths follow the selected stringer direction reference and can run out into a spar. Elements between stringers refines shells without changing this physical pitch"),
+    ParamSpec("box.stringer_pitch_end", "Closing rib pitch (0 = root pitch)", :float, 0.0, "Stringer layout";
+              unit="m", help="Leave at zero for constant pitch. A positive value varies the spacing linearly from the root to the closing rib. The centre of the stringer pattern follows the specified directions."),
+    ParamSpec("box.internal_spars", "Stringers to turn into spars", :string, "", "Stringer layout";
+              help="Enter root stringer numbers from the front spar, starting at 1 (for example 2,4-6). Each selected line must reach the closing rib. Its two stringers become spar caps connected by a full web using the default spar properties."),
     ParamSpec("box.stringer_angle_reference", "Stringer angle reference", :choice, "rear_spar", "Stringer layout";
               choices=["rear_spar","front_spar","global_y"], help="Measure stringer angles from the local rear spar, local front spar, or BASIC +Y (Angle from Y axis). Positive rotates aft toward +X. Angle from Y axis uses one angle per box segment between root, intermediate master ribs and final closure. Spar-relative angles retain their rear-spar point intervals."),
     ParamSpec("box.stringer_angle", "Default stringer angle", :float, 0.0,
@@ -269,8 +273,8 @@ const SCHEMA = ParamSpec[
     ParamSpec("mesh.elements_between_stringers", "Elements between stringers", :int, 1, "Mesh";
               help = "Whole number from 1 to 100 of chordwise shell subdivisions in each physical stringer bay, including the margins beside both spars. With shell stringers, flange edges add columns and this count subdivides the remaining gap between flange footprints. Refines box skins and main ribs while keeping the physical stringer count, pitch and positions. Leading-edge skins use their separate nose-to-spar count"),
     ParamSpec("mesh.stringer_runout_ratio", "Run-out threshold", :float, 0.75, "Stringer layout";
-              unit = "distance / nominal pitch",
-              help = "Trigger a run-out when either skin's projected x-clearance to a spar falls below this fraction of the nominal stringer pitch (greater than 0, at most 1). 0.75 means 75% of the pitch. The normal stringer ends at the preceding physical rib datum of that bay; a fixed 5 mm² square-section connector starts there and joins the spar immediately outboard. Both skins terminate together. Root stringer spacing is unchanged; 1 uses one pitch of clearance, with the same rib-datum termination rule"),
+              unit = "distance / local pitch",
+              help = "Trigger a run-out when either skin's projected x-clearance to an outer spar falls below this fraction of the local stringer pitch (greater than 0, at most 1). 0.75 means 75% of the pitch. The normal stringer ends at the preceding physical rib datum of that bay; a fixed 5 mm² square-section connector starts there and joins the spar immediately outboard. Both skins terminate together. Root stringer spacing is unchanged; 1 uses one pitch of clearance, with the same rib-datum termination rule"),
     ParamSpec("mesh.elements_spar_height", "Vertical elements: spars, ribs and leading edge", :int, 3, "Mesh";
               help = "Positive whole number of elements from lower to upper skin, shared by both spar webs, main ribs and leading-edge rib extensions. Leading-edge ribs reuse every front-spar height node, keeping their connection congruent. Rib stiffeners follow these subdivisions. Default: 3"),
     ParamSpec("mesh.aero_chord_points", "Aero chord points", :int, 41, "Mesh";
@@ -604,19 +608,23 @@ function apply_point_angle_constraints!(p::AbstractDict)
 end
 
 """Parse physical leading-edge bay exclusions without expanding unbounded ranges."""
-function leading_edge_disabled_bays(value::AbstractString)
-    length(value)<=100000||throw(ArgumentError("leading_edge.disabled_bays is too long"))
+leading_edge_disabled_bays(value::AbstractString)=numbered_ranges(value,"leading_edge.disabled_bays","bay")
+internal_spar_numbers(p)=numbered_ranges(get(p,"box.internal_spars",""),"box.internal_spars","stringer")
+
+function numbered_ranges(value,key,item)
+    value isa AbstractString||throw(ArgumentError("$key must be a string such as 2,4-6"))
+    length(value)<=100000||throw(ArgumentError("$key is too long"))
     isempty(strip(value))&&return Int[]
     bays=Set{Int}();expanded=0
     for token in split(value,',')
         entry=match(r"^\s*([0-9]+)\s*(?:-\s*([0-9]+)\s*)?$",token)
-        entry===nothing&&throw(ArgumentError("leading_edge.disabled_bays needs positive bay numbers or ranges such as 2,4-6"))
+        entry===nothing&&throw(ArgumentError("$key needs positive $item numbers or ranges such as 2,4-6"))
         first_bay=tryparse(Int,entry.captures[1]);last_bay=entry.captures[2]===nothing ? first_bay : tryparse(Int,entry.captures[2])
         first_bay!==nothing&&last_bay!==nothing&&1<=first_bay<=last_bay||
-            throw(ArgumentError("leading_edge.disabled_bays needs positive ascending integer ranges"))
-        last_bay-first_bay<10000||throw(ArgumentError("leading_edge.disabled_bays supports at most 10000 listed bay entries"))
+            throw(ArgumentError("$key needs positive ascending integer ranges"))
+        last_bay-first_bay<10000||throw(ArgumentError("$key supports at most 10000 listed $item entries"))
         expanded+=last_bay-first_bay+1
-        expanded<=10000||throw(ArgumentError("leading_edge.disabled_bays supports at most 10000 listed bay entries"))
+        expanded<=10000||throw(ArgumentError("$key supports at most 10000 listed $item entries"))
         union!(bays,first_bay:last_bay)
     end
     return sort!(collect(bays))
@@ -1061,6 +1069,9 @@ function validate_params(p::AbstractDict; check_cases::Bool = true)
     0.0 < p["leading_edge.rib_angle"] < 180.0 ||
         throw(ArgumentError("leading_edge.rib_angle must be strictly between 0 and 180 degrees; 90 is perpendicular to the local front spar"))
     leading_edge_disabled_bays(p)
+    closing_pitch=get(p,"box.stringer_pitch_end",0.)
+    isfinite(closing_pitch)&&closing_pitch>=0 || throw(ArgumentError("Closing rib pitch must be positive or zero to use the root pitch"))
+    internal_spar_numbers(p)
     0 <= p["fuel.fill_fraction"] <= 1 || throw(ArgumentError("fuel.fill_fraction must be between 0 (empty) and 1 (full)"))
     0 <= p["loads.fuel_percent"] <= 100 || throw(ArgumentError("Fuel status must be between 0% and 100%"))
     validate_rib_stiffener_defaults(p)

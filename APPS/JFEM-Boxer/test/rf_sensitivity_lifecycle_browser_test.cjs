@@ -171,10 +171,16 @@ const catalog = {
     checks.push('An external analysis cancels the superseded RF job and invalidates late callbacks.');
 
     const operation = page.getByText('Operation', { exact: true }).locator('..').locator('select');
+    const inner = page.getByText('Inner iterations', { exact: true }).locator('..').locator('input');
+    assert.equal(await inner.isVisible(), false);
     await operation.selectOption('optimize');
+    assert.equal(await inner.inputValue(), '5');
+    await inner.fill('16');
     mode = 'hold';
     await run();
     await page.waitForFunction(() => ui.busy);
+    assert.equal(payload.options.inner_iterations, 16);
+    assert.equal(await inner.isDisabled(), true);
     await page.evaluate(() => { uiContext = { ...uiContext, definitionSignature: 'edited during run' }; });
     mode = 'complete';
     await waitDone();

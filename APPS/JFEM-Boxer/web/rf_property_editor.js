@@ -10,7 +10,7 @@
  const PARTS={1:['ribwebs','rib_web'],2:['ribstiffeners','rib_stiffener'],3:['sparwebs','front_web'],4:['sparwebs','rear_web'],
   8:['sparcaps','front_upper_cap'],9:['sparcaps','front_lower_cap'],10:['sparcaps','rear_upper_cap'],11:['sparcaps','rear_lower_cap'],
   12:['leskins','leading_upper_skin'],13:['leskins','leading_lower_skin'],14:['leribs','leading_rib'],15:['ribwebs','rib_web'],
-  16:['ribstiffeners','rib_stiffener'],17:['sparwebs','front_web'],18:['sparwebs','rear_web']};
+  16:['ribstiffeners','rib_stiffener'],17:['sparwebs','front_web'],18:['sparwebs','rear_web'],21:['sparwebs','internal_web'],22:['sparcaps','internal_upper_cap'],23:['sparcaps','internal_lower_cap']};
  const FAMILIES={sparwebs:'spar_web',sparcaps:'spar_cap',ribwebs:'rib_web',ribstiffeners:'rib_stiffener',leskins:'leading_edge_skin',leribs:'leading_edge_rib',runouts:'runout'};
  const numberText=value=>finite(value)?numericInputs?.format(value)??String(Number(value.toPrecision(5))):String(value??'');
  // Keep the underlying RF for sorting and governing-case selection. The UI

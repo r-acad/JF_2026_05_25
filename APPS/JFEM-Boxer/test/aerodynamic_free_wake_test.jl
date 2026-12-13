@@ -79,8 +79,11 @@ end
     longer=only(FW.run_aerodynamic_study(p,free_wake_settings(wake_length=3.,wake_rows=24,wake_iterations=200))["cases"])
     @test longer["coefficients"]["wind"]["force"][3] ≈ c["coefficients"]["wind"]["force"][3] rtol=.03
     retained = Any[]
-    @test_throws ArgumentError FW.run_aerodynamic_study(p,free_wake_settings(wake_iterations=2,wake_tolerance=1e-5);
-        on_wake_failure=d->push!(retained,d))
+    last_case=only(FW.run_aerodynamic_study(p,free_wake_settings(derivatives=true,wake_iterations=2,wake_tolerance=1e-5);
+        on_wake_failure=d->push!(retained,d))["cases"])
+    @test !last_case["wake"]["converged"] && !haskey(last_case,"derivatives")
+    @test occursin("did not converge",first(last_case["warnings"]))
+    @test all(isfinite,last_case["force_N"])
     diagnostic = only(retained)
     @test !diagnostic["converged"] && length(diagnostic["history"])==2
     @test last(diagnostic["history"])["residual"] > diagnostic["settings"]["wake_tolerance"]
@@ -130,4 +133,27 @@ end
     @test controlled["wake"]["converged"]
     @test controlled["condition"]["controls"]["Flap"]["right"]==6.
     @test controlled["residual_over_V"]<1e-9
+end
+
+@testset "Implicit wake subdivision and fixed points" begin
+    g=zeros(3,5,4)
+    for j in 1:4, i in 1:5
+        g[:,i,j]=[(i-1)^2/16,.001j,0.]
+    end
+    @test FW.aerodynamic_wake_refinement([g],1e-10)===nothing
+    @test FW.aerodynamic_wake_refinement([g],.1)===nothing
+    fine=FW.aerodynamic_wake_refinement([g],.01)
+    f=only(fine)
+    @test size(g,2)<size(f,2)<=17
+    @test f[:,1,:]==g[:,1,:] && f[:,end,:]==g[:,end,:]
+    @test maximum(diff(f[1,:,1]))<=.1+eps()
+    @test all(x->x in f[1,:,1],g[1,:,1])
+    state=(targets=fine,strengths=[zeros(3)])
+    @test only(FW.aerodynamic_rollup_trial(fine,state,.01,(mac=1.,),2.))==f
+    # The midpoint Jacobian approximates I - dv/dY. In this small cluster
+    # all interactions contribute, so check the directional derivative.
+    x=[0.,0.,.002,.003,.004,.001];d=collect(1.:6.)
+    field(y)=first(FW.aerodynamic_crossflow(y,[.01,-.02,.01],.05,.01))
+    _,M=FW.aerodynamic_crossflow(x,[.01,-.02,.01],.05,.01;jac=true)
+    @test M*d ≈ d-(field(x+1e-8d)-field(x-1e-8d))/2e-8 rtol=1e-7
 end

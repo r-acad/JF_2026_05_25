@@ -4,6 +4,8 @@
 # Geometry iterates at fixed downstream stations using midpoint streamline
 # tangency and under-relaxation. A straight semi-infinite tail closes each strip.
 
+include("aerodynamic_wake_rollup.jl")
+
 @inline aerodynamic_wake_point(g,i,j)=VortexLattice.SVector(g[1,i,j],g[2,i,j],g[3,i,j])
 
 function aerodynamic_wake_panels(grids, strengths, core)
@@ -17,6 +19,11 @@ end
 
 function aerodynamic_wake_geometry(system,s,w,forward,origin,seed)
     distance=s["wake_length"]*w.span;rows=s["wake_rows"]
+    if seed!==nothing && !isempty(seed) && get(first(seed),"requested_rows",nothing)==rows
+        actual=get(first(seed),"rows",rows)
+        rows<=actual<=4rows || throw(ArgumentError("Invalid refined wake row count"))
+        rows=actual
+    end
     [begin
         te=VortexLattice.trailing_edge_points(surface)
         vlm_checked_size("Free-wake coordinate grid",3,rows+1,length(te))
@@ -456,9 +463,10 @@ function aerodynamic_wake_collision_message(report)
 end
 
 function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
-    seed=nothing,frozen=false,body_grids=nothing,threaded=false,velocity_only=false,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
+    seed=nothing,frozen=false,body_grids=nothing,threaded=false,velocity_only=false,retain_last=false,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     core=s["wake_core"]*w.mac
     grids=aerodynamic_wake_geometry(system,s,w,forward,origin,seed)
+    refined=size(first(grids),2)-1>s["wake_rows"]
     frozen||aerodynamic_shared_wake!(grids,w.mac)
     bodies=body_grids===nothing ? nothing : aerodynamic_wake_body_triangles(body_grids)
     initialization=Dict{String,Any}("method"=>seed===nothing ? "straight" : "retained wake")
@@ -487,7 +495,8 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
     rejected=0;wake_length=s["wake_length"]*w.span;trial_failures=String[]
     physical(v)=collect(inverse(Tuple(v)).+origin)
     wake_lines(g)=[[physical(g[:,i,j]) for i in axes(g,2)] for j in axes(g,3)]
-    function convergence_failure(message)
+    warning=nothing
+    function convergence_failure(message;retain=false)
         if on_wake_failure !== nothing
             try
                 on_wake_failure(Dict("converged"=>false, "reason"=>message, "settings"=>s,
@@ -498,6 +507,7 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
                 @warn "Could not save free-wake diagnostic" exception=err
             end
         end
+        retain && return message
         throw(ArgumentError(message))
     end
     function evaluate(grids)
@@ -512,6 +522,18 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
         _,strengths=aerodynamic_coupled_wake!(system,grids,closed,rhs,core;bound_data,threaded)
     else
         current=evaluate(grids)
+        accelerated=get(s,"wake_acceleration","none")=="anderson"
+        if accelerated && seed===nothing && get(initialization,"initial_intersections",0)==0 &&
+                current.alignment>max(.06,s["wake_tolerance"])
+            mesh=aerodynamic_wake_refinement(grids,core)
+            if mesh!==nothing
+                progress("Resolving wake roll-up: subdividing $(s["wake_rows"]) rows to $(size(first(mesh),2)-1)",0,s["wake_iterations"])
+                grids=mesh
+                current=evaluate(grids)
+                refined=true
+            end
+        end
+        rollup=refined && accelerated
         for iteration in 1:s["wake_iterations"]
             circulation=maximum(abs,current.gamma-previous)/max(maximum(abs,current.gamma),s["speed"]*w.mac*1e-6)
             equation_residual=maximum(abs,system.AIC*system.Γ-rhs)/s["speed"]
@@ -533,14 +555,23 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
                 previous=current.gamma
                 continue
             end
-            iteration==s["wake_iterations"]&&convergence_failure(
-                "Free wake did not converge after $iteration iterations (residual $(round(residual;sigdigits=4)), tolerance $(s["wake_tolerance"]))."*
-                aerodynamic_wake_defect_location(current.diagnostics)*
-                " Increase wake iterations or refine the wake resolution/core.")
+            if iteration==s["wake_iterations"]
+                # Only a finite, clearance-checked coupled state may be used for diagnostics.
+                warning=convergence_failure("Free wake did not converge after $iteration iterations (residual $(round(residual;sigdigits=4)), tolerance $(s["wake_tolerance"]))."*
+                    aerodynamic_wake_defect_location(current.diagnostics)*
+                    " Increase wake iterations or refine the wake resolution/core.";
+                    retain=retain_last && isfinite(residual) && all(isfinite,current.gamma))
+                break
+            end
             x=vcat(vec.(grids)...);f=vcat([vec(target-g) for (g,target) in zip(grids,current.targets)]...)
-            accelerated=get(s,"wake_acceleration","none")=="anderson"
-            step=accelerated ? aerodynamic_anderson_step!(states,residuals,x,f,damping) : damping.*f
-            step=aerodynamic_wake_trust_step(grids,step,core)
+            implicit=rollup ? aerodynamic_rollup_trial(grids,current,core,w,s["speed"]) : nothing
+            if implicit===nothing
+                rollup=false
+                step=accelerated ? aerodynamic_anderson_step!(states,residuals,x,f,damping) : damping.*f
+                step=aerodynamic_wake_trust_step(grids,step,core)
+            else
+                step=vcat(vec.(implicit)...)-x
+            end
             recent=history[max(1,end-4):end]
             ceiling=1.02maximum(h["local_slope_rms"] for h in recent)
             accepted=false;last_rejection="No admissible trial was evaluated"
@@ -558,7 +589,7 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
                     step=aerodynamic_wake_trust_step(grids,damping.*proposal,core)
                 end
                 fraction=1.
-                for attempt in 1:32
+                for attempt in 1:(rollup && fallback==1 ? 3 : 32)
                     if fraction*maximum(abs,step)<=minimum_motion
                         last_rejection="Trial motion reached floating-point resolution before an admissible update was found"
                         break
@@ -580,6 +611,10 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
                     if candidate!==nothing&&candidate.diagnostics["local_slope_rms"]<=ceiling
                         history[end]["accepted_step_fraction"]=fraction
                         history[end]["accepted_direction"]=fallback
+                        if rollup
+                            rollup=fallback==1 && fraction==1.
+                            history[end]["implicit_rollup"]=fallback==1
+                        end
                         previous=current.gamma;grids=trial;current=candidate;accepted=true
                         # Secants use the actual accepted states. A shortened
                         # step still supplies valid information; discarding it
@@ -608,13 +643,17 @@ function aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;
     end
     system.wake_finite_core.=true
     aerodynamic_wake_properties!(system,ref,known,grids,strengths,s["speed"],core;bound_data,velocity_only)
-    sheets=[Dict("patch"=>k,"lines"=>wake_lines(g),
+    actual_rows=size(first(grids),2)-1
+    implicit_steps=count(h->get(h,"implicit_rollup",false),history)
+    method=implicit_steps==0 ? get(s,"wake_acceleration","none") :
+        implicit_steps==length(history)-1 ? "implicit roll-up" : "implicit roll-up with relaxation"
+    sheets=[Dict("patch"=>k,"lines"=>wake_lines(g),"requested_rows"=>s["wake_rows"],"rows"=>actual_rows,
         "circulation_m2_s"=>strengths[k]) for (k,g) in enumerate(grids)]
-    return Dict("model"=>"relaxed","converged"=>converged,"frozen"=>frozen,
-        "iterations"=>length(history),"residual"=>isempty(history) ? nothing : history[end]["residual"],
-        "tolerance"=>s["wake_tolerance"],"length_m"=>s["wake_length"]*w.span,"rows"=>s["wake_rows"],
+    return Dict("model"=>"relaxed","converged"=>converged,"frozen"=>frozen,"warning"=>warning,
+        "iteration_method"=>method,"iterations"=>length(history),"residual"=>isempty(history) ? nothing : history[end]["residual"],
+        "tolerance"=>s["wake_tolerance"],"length_m"=>s["wake_length"]*w.span,"rows"=>actual_rows,"requested_rows"=>s["wake_rows"],
         "trefftz"=>aerodynamic_relaxed_trefftz(grids,strengths,s["speed"],w.area),
-        "core_radius_m"=>core,"rejected_trials"=>rejected,"trial_failures"=>trial_failures,"initialization"=>initialization,"final_body_intersections"=>check_clearance(grids),"streamwise_grading"=>"quadratic","first_station_distance_m"=>minimum(g[1,2,j]-g[1,1,j] for g in grids for j in axes(g,3)),"relaxation"=>s["wake_relaxation"],"acceleration"=>get(s,"wake_acceleration","none"),"history"=>history,"sheets"=>sheets,
+        "core_radius_m"=>core,"rejected_trials"=>rejected,"trial_failures"=>trial_failures,"initialization"=>initialization,"final_body_intersections"=>check_clearance(grids),"streamwise_grading"=>(refined ? "quadratic with core-based subdivision" : "quadratic"),"first_station_distance_m"=>minimum(g[1,2,j]-g[1,1,j] for g in grids for j in axes(g,3)),"relaxation"=>s["wake_relaxation"],"acceleration"=>get(s,"wake_acceleration","none"),"history"=>history,"sheets"=>sheets,
         "bound_core_distance_fraction"=>.05,
         "bound_core_radius_range_m"=>aerodynamic_bound_core_range(system,core;bound_cores=bound_data.cores),
         "core_model"=>"Rosenhead line integrals with a mesh-scale bound core (0.05 of the minimum incident collocation distance, capped by half edge length and wake core) and the requested wake core; identical AIC, convection and force-recovery field",

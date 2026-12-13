@@ -13,7 +13,7 @@ let W=WingFEGen
         "box.rib_pitch"=>.6,"box.stringer_pitch"=>.2,
         "mesh.elements_between_ribs"=>1,"mesh.elements_spar_height"=>1,
         "mesh.aero_chord_points"=>9,"airfoil.n_points"=>31,
-        "loads.method"=>"analytic","fuel.enabled"=>false))
+        "loads.method"=>"analytic","loads.match_aircraft_lift"=>false,"fuel.enabled"=>false))
     mktempdir() do output
         input=joinpath(output,"input.toml");write(input,W.params_to_toml(p))
         model=W.build_model(p)

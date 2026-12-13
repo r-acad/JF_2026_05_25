@@ -6,6 +6,14 @@ const near=(a,b)=>assert(Math.abs(a-b)<1e-10*Math.max(1,Math.abs(b)),`${a} != ${
 let data=Stringers.derive(base);assert(data.valid,data.error);assert.equal(data.pathCount,5);assert.equal(data.paths.length,5);assert(!data.generated);assert.equal(data.ribs.length,7);
 for(let i=0;i<5;i++){const path=data.paths[i];assert.equal(path.index,i+1);assert.equal(path.side,'reference');assert.equal(path.runout,null);near(path.points[0][0],1.2+.4*i);near(path.points.at(-1)[0],1.2+.4*i);near(path.points[0][1],0);near(path.points.at(-1)[1],6);}
 checks.push('Rectangular box: five independent expected stringer positions, exact pitch, and unchanged physical rib identities');
+const multi=Stringers.derive({...base,'box.end_eta':.8,'box.stringer_pitch_end':.25,'box.internal_spars':'2,4-5'});
+assert(multi.valid,multi.error);
+assert.deepEqual(multi.paths.filter(p=>p.spar).map(p=>p.index),[2,4,5]);
+for(let i=0;i<5;i++)near(multi.paths[i].points.at(-1)[0],2+.25*(i-2));
+assert.match(Stringers.drawing(multi),/sl-internal-spar/);
+assert(!Stringers.derive({...base,'box.internal_spars':'6'}).valid);
+assert(!Stringers.derive({...base,'box.internal_spars':'1','box.stringer_pitch_end':.6}).valid);
+assert(!Stringers.derive({...base,'box.stringer_pitch_end':-.1}).valid);
 const swept=Stringers.derive({...base,'planform.sweep':30,'planform.root_ref_x':10,'planform.root_ref_y':-2,'planform.root_ref_z':3,'planform.dihedral':10});assert(swept.valid,swept.error);
 for(let i=0;i<5;i++){near(swept.paths[i].points[0][0],11.2+.4*i);near(swept.paths[i].points.at(-1)[0],11.2+.4*i+6*Math.tan(Math.PI/6));near(swept.paths[i].points.at(-1)[1],4);near(swept.paths[i].points.at(-1)[2],3+6*Math.tan(Math.PI/18));}
 checks.push('Reference paths follow sweep, dihedral and translated FE coordinates without moving the model definition');

@@ -17,7 +17,10 @@ is_shell_stringer_pid(pid)=component_base_pid(pid) in (PID_STRINGER_WEB,PID_STRI
 
 function stiffened_panel_layout(g::BoxGrid)
     panels=NamedTuple[];bars=Dict{Tuple{Int,Int,Bool},Int}()
+    internal=internal_spar_columns(g)
+    boundaries=vcat(0,internal,ni(g))
     for upper in (false,true),bay in 1:length(g.ribs)-1,(stringer,i) in enumerate(g.stringer_indices)
+        i in internal && continue
         firstrow,lastrow=g.ribs[bay:bay+1];j=firstrow;segment=0
         while j<lastrow
             if g.collapsed[i+1,j+1]!=0||g.collapsed[i+1,j+2]!=0
@@ -38,10 +41,11 @@ function stiffened_panel_layout(g::BoxGrid)
     skins=Dict{Bool,Matrix{Int}}()
     for upper in (false,true)
         owners=zeros(Int,ni(g),nj(g))
-        for j in 0:nj(g)-1
-            active=[i for i in g.stringer_indices if haskey(bars,(i,j,upper))]
+        # No panel may own skin on the opposite side of a spar.
+        for j in 0:nj(g)-1, (a,b) in zip(boundaries,boundaries[2:end])
+            active=[i for i in g.stringer_indices if a<i<b && haskey(bars,(i,j,upper))]
             isempty(active)&&continue
-            for i in 0:ni(g)-1
+            for i in a:b-1
                 q=max(1,searchsortedlast(active,i))
                 owners[i+1,j+1]=bars[(active[q],j,upper)]
             end

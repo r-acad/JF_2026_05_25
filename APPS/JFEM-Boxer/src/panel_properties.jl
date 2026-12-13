@@ -112,6 +112,7 @@ function panel_layout_token(g,layout)
         end_rib=q.end_row==g.ribs[q.bay+1]) for q in layout.panels]
     data=(version=2,rib_count=length(g.ribs),stringer_count=length(g.stringer_indices),
         chains=chains,runout_transitions=transitions)
+    isempty(internal_spar_ids(g)) || (data=merge(data,(internal_spars=internal_spar_ids(g),)))
     bytes2hex(SHA.sha256(JSON.json(data)))
 end
 
@@ -160,11 +161,15 @@ function panel_skin_membership(g,layout,panel;stringers=nothing)
     # subdivisions and flange-edge columns are deliberately absent.
     signatures=Tuple{Int,Int}[]
     mapped(i)=i in (0,-1) ? i : stringers===nothing ? i : get(stringers,i,-2)
+    bounds=vcat(0,internal_spar_ids(g),length(g.stringer_indices)+1)
+    cell=searchsortedlast(bounds,panel.stringer)
+    a,b=bounds[cell:cell+1]
     for row in panel.start_row:panel.end_row-1
-        active=[i for (i,column) in enumerate(g.stringer_indices) if haskey(layout.bars,(column,row,panel.upper))]
+        active=[i for (i,column) in enumerate(g.stringer_indices) if a<i<b && haskey(layout.bars,(column,row,panel.upper))]
         index=findfirst(==(panel.stringer),active)
         index===nothing&&return [(-2,-2)]
-        pair=(mapped(index==1 ? 0 : panel.stringer),mapped(index==length(active) ? -1 : active[index+1]))
+        right=b==last(bounds) ? -1 : b
+        pair=(mapped(index==1 ? a : panel.stringer),mapped(index==length(active) ? right : active[index+1]))
         (isempty(signatures)||last(signatures)!=pair)&&push!(signatures,pair)
     end
     signatures

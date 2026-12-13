@@ -104,6 +104,12 @@ function skin_buckling_payload(m::Model;layout=nothing)
         end
         support=Dict{Tuple{Int,Int},Tuple{Symbol,Int}}()
         support_columns=Dict{Tuple{Symbol,Int},Int}((:spar,0)=>0,(:spar,1)=>ni(m.grid))
+        spar_labels=Dict(0=>(:spar,0),ni(m.grid)=>(:spar,1))
+        for (id,column) in zip(internal_spar_ids(m.grid),internal_spar_columns(m.grid))
+            label=(:spar,id+1)
+            support_columns[label]=column
+            spar_labels[column]=label
+        end
         function mark!(edge,label)
             haskey(edge_faces,edge)||(return)
             previous=get(support,edge,label)
@@ -129,7 +135,7 @@ function skin_buckling_payload(m::Model;layout=nothing)
                     label=if base==PID_STRINGER_WEB
                         (:stringer,panels[panel_id].stringer)
                     elseif base==PID_SPAR_WEB
-                        ka[1]==kb[1]&&ka[1] in (0,ni(m.grid)) ? (:spar,ka[1]==0 ? 0 : 1) : nothing
+                        ka[1]==kb[1] ? get(spar_labels,ka[1],nothing) : nothing
                     else
                         rib=ka[2]==kb[2] ? findfirst(==(ka[2]),m.grid.ribs) : nothing
                         rib===nothing ? nothing : (:rib,rib)
@@ -139,7 +145,7 @@ function skin_buckling_payload(m::Model;layout=nothing)
             elseif group.kind===:bar&&base==PID_SPAR_CAP
                 for index in eachindex(group.eids)
                     edge=skin_edge(group.conn[2index-1:2index]...);ka,kb=m.node_keys[edge[1]],m.node_keys[edge[2]]
-                    ka[1]==kb[1]&&ka[1] in (0,ni(m.grid))&&mark!(edge,(:spar,ka[1]==0 ? 0 : 1))
+                    ka[1]==kb[1]&&haskey(spar_labels,ka[1])&&mark!(edge,spar_labels[ka[1]])
                 end
             end
         end
@@ -231,7 +237,7 @@ function skin_buckling_payload(m::Model;layout=nothing)
                 chord=unit3(midpoint(right).-midpoint(left))
                 row["skew_angle_deg"]=abs(asind(clamp(euler_dot(unit3(direction),chord),-1.,1.)))
                 row["max_normal_deviation_deg"]=maximum(acosd(clamp(euler_dot(last(face.axes),n),-1.,1.)) for face in items)
-                labeltext(label)=label[1]==:spar ? (label[2]==0 ? "Front spar" : "Rear spar") : "S$(label[2])"
+                labeltext(label)=label[1]==:spar ? (label[2]==0 ? "Front spar" : label[2]==1 ? "Rear spar" : "Internal spar S$(label[2]-1)") : "S$(label[2])"
                 row["boundary_labels"]=[labeltext(left),labeltext(right)]
                 row["label"]=join(row["boundary_labels"],"–")
                 for face in items

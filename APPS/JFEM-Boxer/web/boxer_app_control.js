@@ -66,7 +66,7 @@
     function parameterSnapshot(){
       const values={};
       if(state.importedDeck||state.diskResults)return values;
-      for(const key of ['planform.area','planform.aspect_ratio','planform.taper','planform.sweep','planform.dihedral','planform.twist_tip','box.front_spar_xc','box.rear_spar_xc','box.rib_pitch','box.stringer_pitch','output.solution','output.n_modes','properties.t_skin_upper','properties.t_skin_lower','properties.t_spar_web','properties.t_rib_web']){
+      for(const key of ['planform.area','planform.aspect_ratio','planform.taper','planform.sweep','planform.dihedral','planform.twist_tip','box.front_spar_xc','box.rear_spar_xc','box.rib_pitch','box.stringer_pitch','box.stringer_pitch_end','box.internal_spars','output.solution','output.n_modes','properties.t_skin_upper','properties.t_skin_lower','properties.t_spar_web','properties.t_rib_web']){
         const input=doc.getElementById('p-'+key);if(!input)continue;
         if(input.type==='checkbox')values[key]=input.checked;
         else if(input.type==='number'){const value=root.WingParameterUnits?.readModel(input,key)??Number(input.value);values[key]=Number.isFinite(value)?value:null;}
@@ -388,7 +388,9 @@
       'p-planform.sweep':['sweep','sweep angle','wing sweep'],
       'p-planform.dihedral':['dihedral','dihedral angle'],
       'p-box.rib_pitch':['rib pitch','rib spacing'],
-      'p-box.stringer_pitch':['stringer pitch','stringer spacing'],
+      'p-box.stringer_pitch':['stringer pitch','stringer spacing','root stringer pitch'],
+      'p-box.stringer_pitch_end':['closing rib pitch','final stringer pitch'],
+      'p-box.internal_spars':['internal spars','stringers to turn into spars'],
       'p-properties.t_skin_upper':['upper skin thickness','minimum upper skin thickness'],
       'p-properties.t_skin_lower':['lower skin thickness','minimum lower skin thickness'],
       'p-properties.t_spar_web':['spar web thickness','minimum spar web thickness'],

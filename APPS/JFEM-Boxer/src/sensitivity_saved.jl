@@ -18,7 +18,7 @@ function sensitivity_field_descriptor(id)
         "section."*f,"T "*replace(f,'_'=>' ')
     elseif id in ("properties.runout_side","properties.components#stringer_runout:1#side")
         "section.square_side","Square stringer runout side"
-    elseif id=="properties.spar_cap_side" || occursin(r"^properties\.components#(?:front|rear)_(?:upper|lower)_cap:\d+#side$",id)
+    elseif id=="properties.spar_cap_side" || occursin(r"^properties\.components#(?:front|rear|internal)_(?:upper|lower)_cap:\d+#side$",id)
         "section.square_side","Square spar cap side"
     else
         "shell.thickness","Shell thickness"

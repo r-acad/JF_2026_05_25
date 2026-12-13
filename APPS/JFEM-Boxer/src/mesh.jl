@@ -11,7 +11,7 @@
 #                                                  .. nh on the upper skin
 #
 #  and its position is a pure function of that triple (`grid_point`). The
-#  chordwise labels follow parallel piecewise stringer paths until a runout merges
+#  chordwise labels follow piecewise stringer paths until a runout merges
 #  them into a spar. The registry canonicalizes merged labels to the spar
 #  label, so skins, webs, caps and runout connectors share the same nodes:
 #
@@ -19,8 +19,9 @@
 #    * upper skin            k = nh
 #    * front spar web        i = 0,  k = 0 .. nh
 #    * rear spar web         i = ni, k = 0 .. nh
+#    * internal spar webs    selected physical stringer columns, k = 0 .. nh
 #    * rib webs              j at a rib station, all i and k
-#    * spar cap bars         i = 0 and i = ni, on k = 0 and k = nh
+#    * spar cap bars         all spar columns, on k = 0 and k = nh
 #    * stringer bars         active physical stringer indices, on both skins
 #    * shell-only lines      chordwise subdivisions between physical boundaries
 #    * runout bars           terminating rib/stringer node -> next spar cap node
@@ -356,6 +357,21 @@ function stringer_runout_schedule(w,p,rib_etas,count,probe)
     return schedule
 end
 
+# Keep the original root pattern and direction reference. Vary only the
+# offsets from its centre, evaluated at the actual skin intersection ETA.
+function stringer_pitch_at(p,eta)
+    root=p["box.stringer_pitch"]
+    closing=get(p,"box.stringer_pitch_end",0.)
+    iszero(closing) ? root : root+(closing-root)*(eta/p["box.end_eta"])
+end
+
+function stringer_target_x(p,path,roots,i,eta)
+    roots[i]+stringer_offset(path,eta)+(i-(length(roots)+1)/2)*(stringer_pitch_at(p,eta)-p["box.stringer_pitch"])
+end
+
+internal_spar_ids(g::BoxGrid)=hasproperty(g.rib_layout,:internal_spars) ? g.rib_layout.internal_spars : Int[]
+internal_spar_columns(g::BoxGrid)=g.stringer_indices[internal_spar_ids(g)]
+
 """Build conforming skin rows with every normal stringer ending at a rib.
 
 All stringers retiring in the same bay end at its inboard rib. Their next
@@ -363,11 +379,23 @@ nodes coincide with the corresponding spar node, making small runout bars
 and a non-overlapping triangle fan, even for simultaneous retirements.
 """
 function stringer_grid(w, p, xcs, base_etas, base_ribs, nh)
-    layout=physical_rib_layout(w,p)
+    ids=internal_spar_numbers(p)
+    for id in ids
+        id<=length(xcs)-2 || throw(ArgumentError("Internal spar S$id does not exist. There are $(length(xcs)-2) root stringers numbered from the front spar."))
+    end
+    layout=merge(physical_rib_layout(w,p),(internal_spars=ids,))
+    grid=build_stringer_grid(w,p,xcs,base_etas,base_ribs,nh,layout)
+    for id in ids
+        all(iszero,view(grid.collapsed,id+1,:)) || throw(ArgumentError(
+            "Internal spar S$id runs out before the closing rib. Adjust the pitch or direction, or choose a continuous stringer."))
+    end
+    grid
+end
+
+function build_stringer_grid(w,p,xcs,base_etas,base_ribs,nh,layout)
     (any(!iszero,layout.deltas)||any(!iszero,layout.plane_tilts)||any(!iszero,layout.plane_angles))&&return oriented_stringer_grid(w,p,xcs,base_etas,base_ribs,nh,layout)
     spars = spar_geometry(p)
     pitch = p["box.stringer_pitch"]
-    clearance = pitch * get(p, "mesh.stringer_runout_ratio", 1.0)
     path = stringer_path(w, p)
     roots = [section_point(w, 0.0, xc, 0.0)[1] for xc in xcs]
     count = length(xcs)
@@ -377,6 +405,7 @@ function stringer_grid(w, p, xcs, base_etas, base_ribs, nh)
     tol = 1e-10 * max(w.chord_root, pitch)
 
     function probe(eta,prev)
+        clearance = stringer_pitch_at(p,eta) * get(p, "mesh.stringer_runout_ratio", 1.0)
         next = copy(prev)
         fs, rs = spar_surface_xc(w, spars, eta, :front), spar_surface_xc(w, spars, eta, :rear)
         # Use the most restrictive upper/lower clearance at each spar.
@@ -384,7 +413,7 @@ function stringer_grid(w, p, xcs, base_etas, base_ribs, nh)
         rear = min(lower_point(w, eta, rs)[1], upper_point(w, eta, rs)[1])
         for i in 2:count-1
             prev[i] == 0 || continue
-            x = roots[i] + stringer_offset(path, eta)
+            x = stringer_target_x(p,path,roots,i,eta)
             df, dr = x - front, rear - x
             if min(df, dr) < clearance - tol
                 next[i] = df <= dr ? -1 : 1
@@ -422,7 +451,7 @@ function stringer_grid(w, p, xcs, base_etas, base_ribs, nh)
             # values have different physical x: using them directly would
             # put R1 off its plane and dogleg the first bar back onto it.
             # Keep the exact legacy coordinates for an untwisted root.
-            x = roots[i] + stringer_offset(path, eta)
+            x = stringer_target_x(p,path,roots,i,eta)
             lower[i,j] = plane_skin_xc(w, eta, x, fs, rs, false)
             upper[i,j] = plane_skin_xc(w, eta, x, fs, rs, true)
         end
@@ -655,6 +684,7 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
     NJ = nj(g)
     properties=resolved_component_properties(p,length(ribs))
     table_pid(part,index,base)=component_table_pid(p,part,index,base)
+    internal=internal_spar_columns(g)
     panel_layout=stiffened_panel_layout(g)
     register_panel_properties!(p,g;layout=panel_layout)
 
@@ -670,6 +700,9 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
     for j in 0:NJ, k in 1:nh-1
         node!(reg, g, 0, j, k)
         node!(reg, g, NI, j, k)
+        for i in internal
+            node!(reg,g,i,j,k)
+        end
     end
     for jr in ribs, i in 1:NI-1, k in 1:nh-1
         node!(reg, g, i, jr, k)
@@ -741,6 +774,18 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
               node!(reg, g, NI, j + 1, k + 1), node!(reg, g, NI, j, k + 1))
     end
 
+    # Reuse the same registry as the skins and ribs, including every
+    # through-height node at a web/rib intersection.
+    if !isempty(internal)
+        internal_groups=Dict{Int,ElemGroup}()
+        for i in internal, j in 0:NJ-1, k in 0:nh-1
+            pid=table_pid("internal_web",searchsortedlast(ribs,j),PID_SPAR_WEB)
+            web=property_group!(groups,internal_groups,"INTERNAL_SPAR_WEB",:quad,pid,PID_SPAR_WEB)
+            quad!(web,node!(reg,g,i,j,k),node!(reg,g,i,j+1,k),
+                node!(reg,g,i,j+1,k+1),node!(reg,g,i,j,k+1))
+        end
+    end
+
     # Rib webs at every rib station, chordwise by height.
     rib_groups=Dict{Int,ElemGroup}()
     for (rib,jr) in enumerate(ribs), i in 0:NI-1, k in 0:nh-1
@@ -760,10 +805,11 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
     end
 
     cap_groups=Dict{Int,ElemGroup}()
-    for i in (0, NI), upper in (false, true)
+    for i in vcat(0,NI,internal), upper in (false, true)
         k = upper ? nh : 0
         for j in 0:NJ-1
-            bay=searchsortedlast(ribs,j);part=(i==0 ? "front" : "rear")*(upper ? "_upper_cap" : "_lower_cap")
+            bay=searchsortedlast(ribs,j)
+            part=(i==0 ? "front" : i==NI ? "rear" : "internal")*(upper ? "_upper_cap" : "_lower_cap")
             pid=table_pid(part,bay,PID_SPAR_CAP)
             gcap=property_group!(groups,cap_groups,"SPAR_CAPS",:bar,pid,PID_SPAR_CAP)
             v = skin_normal(g, i, j, upper)
@@ -773,6 +819,7 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
 
     gout = ElemGroup("STRINGER_RUNOUTS", :bar, PID_STRINGER_RUNOUT)
     for i in g.stringer_indices, upper in (false, true)
+        i in internal && continue
         k = upper ? nh : 0
         for j in 0:NJ-1
             g.collapsed[i+1,j+1] == 0 || continue
@@ -795,6 +842,7 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
         # outboard side of each rib, except the final closure where it is inboard.
         direction=(rib==length(ribs) ? 1.0 : -1.0).*normal
         for i in g.stringer_indices
+            i in internal && continue
             g.collapsed[i+1,jr+1]==0||continue
             group=property_group!(groups,stiffener_groups,"RIB_STIFFENERS",:bar,property.stiffener_pid,PID_RIB_STIFFENER)
             for k in 0:nh-1
@@ -1183,12 +1231,13 @@ function model_info(m::Model, n_str_bays::Int, n_rib_bays::Int)
         ("Actual rib pitch", isempty(get(p,"ribs.masters",Any[])) ? fmt(rib_pitch)*" m" : "Interval-specific, measured on the rear-spar reference path"),
         ("Master ribs", string(2+length(get(p,"ribs.masters",Any[]))) * " including fixed root and final line-of-flight closures"),
         ("Stringer bays", string(n_str_bays)),
-        ("Stringers per skin at root", string(n_str_bays - 1)),
+        ("Internal spars", string(length(internal_spar_ids(g)))),
+        ("Stringers per skin at root", string(n_str_bays - 1 - length(internal_spar_ids(g)))),
         ("Stringers per skin at final rib", string(count(i -> g.collapsed[i+1,end] == 0,
-                                                   g.stringer_indices))),
-        ("Stringer pitch (constant)", fmt(p["box.stringer_pitch"]) * " m"),
+                                                   setdiff(g.stringer_indices,internal_spar_columns(g))))),
+        ("Stringer pitch (root / closing rib)", fmt(p["box.stringer_pitch"]) * " / " * fmt(stringer_pitch_at(p,p["box.end_eta"])) * " m"),
         ("Run-out threshold", fmt(get(p,"mesh.stringer_runout_ratio",1.0))),
-        ("Stringer runout clearance", fmt(p["box.stringer_pitch"]*get(p,"mesh.stringer_runout_ratio",1.0))*" m in projected x"),
+        ("Root stringer runout clearance", fmt(p["box.stringer_pitch"]*get(p,"mesh.stringer_runout_ratio",1.0))*" m in projected x"),
         ("Shell elements per stringer bay", string(get(p, "mesh.elements_between_stringers", 1))),
         ("Vertical elements: spars, ribs and leading edge", string(g.nh)),
         ("Stringer direction", isempty(get(p,"box.rear_spar_points",Any[])) ?

@@ -259,9 +259,11 @@ function physical_annotations(m::Model)
     # another element family is inserted before the physical bars.
     bars = Dict{Tuple{Int,Int},Tuple{Int,Bool}}()
     next_bar_node = Dict{Int,Int}()
+    internal=internal_spar_columns(g)
     for gr in m.groups
         gr.kind===:bar||continue
-        component_base_group(gr.name) in ("STRINGERS", "STRINGER_RUNOUTS") || continue
+        component_base_group(gr.name) in ("STRINGERS", "STRINGER_RUNOUTS") ||
+            (!isempty(internal) && component_table_part(gr.pid) in ("internal_upper_cap","internal_lower_cap")) || continue
         for e in 1:n_elements(gr)
             bars[(gr.conn[2*e-1]-1, gr.conn[2*e]-1)] = (gr.eids[e], gr.name == "STRINGER_RUNOUTS")
             next_bar_node[gr.conn[2*e-1]-1]=gr.conn[2*e]-1
@@ -290,7 +292,7 @@ function physical_annotations(m::Model)
             g.collapsed[i+1,j+1] == 0 || break
             a, b = node_at(i, j, k), node_at(i, j+1, k)
             isempty(nodes) && push!(nodes, a)
-            if shell_stringers(m.params)&&g.collapsed[i+1,j+2]==0
+            if !(i in internal)&&shell_stringers(m.params)&&g.collapsed[i+1,j+2]==0
                 hops=0
                 while a!=b
                     hops+=1;hops<=length(next_shell_node)||error("stringer annotation encountered a cyclic shell attachment chain")
@@ -325,7 +327,8 @@ function physical_annotations(m::Model)
             normal_edges[cld(length(normal_edges), 2)]
         push!(stringers, Dict{String,Any}(
             "index" => index, "side" => upper ? "upper" : "lower",
-            "label" => (upper ? "U" : "L") * string(index),
+            "internal_spar" => i in internal,
+            "label" => (i in internal ? "Spar " : "") * (upper ? "U" : "L") * string(index),
             "nodes" => nodes, "eids" => eids, "runout_eids" => runout_eids,
             "runout_nodes" => isempty(runout_edges) ? Int[] : vcat(first(runout_edges)[1],[edge[2] for edge in runout_edges]),
             "runout_anchor_nodes" => isempty(runout_edges) ? Int[] : collect(runout_edges[cld(length(runout_edges), 2)]),

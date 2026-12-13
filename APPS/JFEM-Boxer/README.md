@@ -469,6 +469,14 @@ starting settings, not a conservative-load estimate or a convergence guarantee.
 Saved settings are starting values; use the current run's convergence report.
 Rerun studies calculated with the former mixed AIC/convection kernels before
 comparing their loads with the consistent finite-core formulation.
+For a tightly rolled wake, Anderson mode may add stations between the
+requested rows and solve the transverse roll-up implicitly. The calculation
+retains every original station, the specified wake length and the core
+radius. Automatic subdivision is limited to four times the requested row
+count. The wake summary gives the actual row count. Frozen derivatives use
+the same refined geometry. Each convergence check uses the full coupled
+three-dimensional field. Choose plain relaxation to keep the specified grid.
+
 Refine wing mesh, wake length, rows, core and tolerance before using results.
 Wake rows, wake vertices and retained sweep results have no application-imposed
 size ceiling. Available RAM, GPU/browser capacity and calculation time determine
@@ -477,8 +485,15 @@ panel counts increase memory and solve cost substantially. Numerical validity,
 mesh-quality and the user-selected wake convergence criteria remain enforced.
 
 The progress overlay reports iteration/residual; a green wake summary reports
-convergence and actual settings. Failed convergence is an error that retains
-previous completed results. Its residual is the maximum of segment/velocity
+convergence and actual settings. If a study reaches the iteration limit with a
+finite, clearance-checked wake, Boxer shows the last iterate for inspection.
+**NOT CONVERGED** means the loads and coefficients are diagnostic only.
+The case retains its history and wake geometry, skips derivatives and records
+`wake_converged=false` in the coefficient CSV. Check the residual, tolerance
+and worst filament before changing the resolution or iteration limit. Invalid
+geometry and failed steps still stop the calculation.
+
+The residual is the maximum of segment/velocity
 unit-direction difference, displacement scaled by computed wake length,
 relative circulation change and the body boundary-equation residual scaled by
 airspeed. Shared trailing-edge streamlines remain joined.
@@ -2004,6 +2019,45 @@ rear-spar point angles no longer define the schedule; review the master-segment
 angle table when opening an older study that used nonuniform rear-point angles.
 Creating the FEM and rerunning analysis is required after direction changes.
 
+### Variable pitch and internal spars
+
+In **Structure / Stringers**, set **Root stringer pitch** in metres.
+**Closing rib pitch** defaults to zero, which keeps the root pitch along the
+box. Enter a positive pitch to change the projected spacing linearly with
+span from the root to **End ETA**. The centre of the pattern follows the
+chosen direction schedule. The root spacing sets the number of paths.
+
+Select a path in the plan view to see its root number. S1 is the first
+stringer aft of the front spar. Enter numbers or ranges in **Stringers to
+turn into spars**. For example, a rectangular box 0.6 m wide with five root
+lines can use this TOML configuration inside its existing `[box]` section.
+
+```toml
+stringer_pitch = 0.10
+stringer_pitch_end = 0.08
+internal_spars = "2,4"
+```
+
+This creates four spars in total. The two orange internal lines have a
+full-height web and upper and lower caps using the default spar properties.
+Those lines replace the normal beam or shell stringers and the intersecting
+rib stiffeners. Adjacent skin panels end at each web. The same members are
+included in the native SolidCraft export. If a selected line runs out, change
+the pitch or direction or select a continuous line. Review any local panel
+overrides and regenerate the FEM before solving.
+
+In the spar property tables, **Internal spars**, **Internal upper** and
+**Internal lower** control web thickness and the two square cap sides by
+rib bay. All promoted spars in that bay share each dimension. The front
+and rear spars retain separate controls. For reserve-factor sizing, select
+the local dimensions and review their family minimum gauges first.
+**Inner iterations** sets the interval between scheduled multiplier updates
+during RF optimization. The default is 5. If the design oscillates near a
+binding constraint, try a longer interval such as 16. Check the final
+reserve factors against your target before accepting a design.
+
+### Rib pitch and master rib direction
+
 Rib and stringer pitch spinners advance by **0.1 m**; smaller exact values may
 still be typed. **Add master rib** appends a station halfway between the last
 master and **End ETA**, rounded to four significant figures where there is room.
@@ -2407,8 +2461,8 @@ explicit property values and local sizing overrides.
 2. Define the planform, airfoils, spars, ribs and optional leading-edge mesh.
    Planform edge perturbations refine the aerodynamic outline; spar perturbations
    define the structural spar paths independently.
-   **Structure / Stringers** contains default pitch, global or rear-spar-segment
-   angles, and the normalized **Run-out threshold**.
+   **Structure / Stringers** sets root and closing pitch, internal spars,
+   path directions and the normalized **Run-out threshold**.
 3. Use **Model / Structural Mesh** to create or refine the FEM. Geometry previews
    update with Live mesh either on or off. Live mesh rebuilds the FEM after valid
    edits; with it off, press **Create FEM** explicitly. Geometry and mesh locks
@@ -2541,6 +2595,9 @@ Rotating spar-web sections can expose a native stitching warning even when the
 CAD command reports success. Boxer checks these members immediately and, when
 needed, restores a verified component checkpoint before retrying native capping
 with the same original sections. Their gauge, position and geometry are preserved.
+For a stringer retry, Boxer translates all sections into a common local
+frame and moves the finished solid back to its original position. This
+reduces roundoff when capping thin sections far from the origin.
 The complete exported model must still pass closure and positive-volume checks.
 
 Install SolidCraft on the computer running the Boxer server. Executables are
@@ -3410,7 +3467,7 @@ exploded view; STL/GLB retain physical geometry. The settings travel with a Stud
 
 **Structure / Stringers / Run-out threshold** defaults to 0.75 for
 new studies. A run-out is triggered when either skin's projected x-clearance
-to a spar falls below that fraction of its nominal pitch. The normal stringer
+to an outer spar falls below that fraction of the local pitch. The normal stringer
 ends at the preceding physical rib datum of the bay containing the trigger;
 its connector starts at that datum and joins the spar immediately outboard.
 Both upper and lower stringers terminate together. Mesh rows and geometry

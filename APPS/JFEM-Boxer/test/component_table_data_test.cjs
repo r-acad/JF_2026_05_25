@@ -18,3 +18,13 @@ s=snapshot('leskins');assert.deepEqual(api.matrix(s).bays,[1,3]);assert.equal(s.
 s=snapshot('leribs');assert.deepEqual(api.matrix(s).bays,[1,2,3,4]);assert.deepEqual(api.compact(s,'leribs'),s);
 assert.equal(api.compact({parameters,ribs:[{},{}],readOnly:true},'ribwebs').panels.length,0);
 console.log('Component tables: physical indices, sparse inheritance, materials, sections, disabled LE bays, and snapshot round trips passed');
+
+{
+ const params={...parameters,'box.internal_spars':'2,4','properties.spar_bays':[{bay:1,rear_thickness:.005}]};
+ const webs=api.compact({parameters:params,rib_count:3},'sparwebs');
+ const internal=webs.panels.find(p=>p.key==='internal_web:1');
+ assert.equal(api.inherited(webs,internal,'sparwebs').thickness,.003);
+ assert.equal(webs.panels.length,6);
+ assert.equal(api.compact({parameters:params,rib_count:3},'sparcaps').panels.length,12);
+ assert.equal(api.compact({parameters,rib_count:3},'sparwebs').panels.length,4);
+}

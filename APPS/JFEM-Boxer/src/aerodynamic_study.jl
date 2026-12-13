@@ -327,7 +327,7 @@ function aerodynamic_wake_error_context(message,patches)
 end
 
 function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coefficients_only=false,
-        geometry_interference=nothing,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
+        geometry_interference=nothing,retain_last=false,on_wake_failure=nothing,progress=(stage,done,total)->nothing)
     geometry_interference===nothing&&(geometry_interference=aerodynamic_body_interference(patches))
     geometry_interference["valid"]||throw(ArgumentError(geometry_interference["message"]))
     p=Dict{String,Any}("aero.atmosphere"=>s["atmosphere"],"aero.altitude"=>s["altitude"],"aero.speed"=>s["speed"],
@@ -362,7 +362,7 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
     wake=if relaxed
         try
             aerodynamic_free_wake!(system,ref,fs,known,s,w,forward,inverse,origin;seed=wake_seed,frozen=frozen_wake,
-                body_grids=grids,on_wake_failure,progress,threaded=true,velocity_only=true)
+                body_grids=grids,retain_last,on_wake_failure,progress,threaded=true,velocity_only=true)
         catch error
             error isa ArgumentError||rethrow()
             message=aerodynamic_wake_error_context(error.msg,patches)
@@ -427,6 +427,10 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
     maximum(abs.([deg2rad(s["p"])*w.span/(2speed),deg2rad(s["q"])*w.mac/(2speed),deg2rad(s["r"])*w.span/(2speed)]))>.2&&push!(warnings,"Large rotation-rate parameter: this is a quasi-steady snapshot, not an unsteady maneuver simulation.")
     if wake!==nothing
         payload["wake"]=wake
+        if wake["warning"]!==nothing
+            pushfirst!(warnings,"Diagnostic results only. "*aerodynamic_wake_error_context(wake["warning"],patches)*
+                " Showing the last iterate. Derivatives are unavailable.")
+        end
         payload["trefftz"]=wake["trefftz"]
         if !wake["trefftz"]["valid"]
             push!(warnings,"Trefftz estimate unavailable: "*wake["trefftz"]["reason"])
@@ -469,7 +473,7 @@ function run_aerodynamic_study(flat,raw;mesh_only=false,on_wake_failure=nothing,
         patches=meshes[i]
         progress(mesh_only ? "Preparing mesh preview" : "Solving VLM: condition $i / $(length(cases))",i-1,length(cases))
         solve_started=time()
-        push!(results,mesh_only ? aerodynamic_mesh_payload(patches,w,condition) : aerodynamic_solve(w,patches,condition;on_wake_failure,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total)))
+        push!(results,mesh_only ? aerodynamic_mesh_payload(patches,w,condition) : aerodynamic_solve(w,patches,condition;retain_last=true,on_wake_failure,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total)))
         if !mesh_only;work["base_solves"]+=1;work["base_solve_seconds"]+=time()-solve_started;end
         if mesh_only
             interference=aerodynamic_body_interference(patches)
@@ -477,7 +481,7 @@ function run_aerodynamic_study(flat,raw;mesh_only=false,on_wake_failure=nothing,
             results[end]["warnings"]=interference["valid"] ? String[] : [interference["message"]]
         end
         results[end]["condition"]=condition;results[end]["id"]=i
-        if !mesh_only&&s["derivatives"]
+        if !mesh_only&&s["derivatives"]&&get(get(results[end],"wake",Dict()),"converged",true)
             derivatives_started=time()
             results[end]["derivatives"]=aerodynamic_derivatives(w,controls,patches,condition,results[end];
                 work,on_wake_failure,progress=(stage,done,total)->progress("Condition $i / $(length(cases)): "*stage,done,total))

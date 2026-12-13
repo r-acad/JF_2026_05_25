@@ -32,7 +32,7 @@ function component_rf_faces(m,path)
                     union!(get!(ribnodes,rib,Set{Int}()),nodes)
                     identity=(:rib,rib)
                 elseif base==PID_SPAR_WEB
-                    is=unique(key[1] for key in keys);length(is)==1&&only(is) in (0,ni(m.grid))||continue
+                    is=unique(key[1] for key in keys);length(is)==1||continue
                     side=only(is);for edge in edges;supports[:spar][edge]=side;end
                     identity=(:spar,side)
                 else
@@ -69,10 +69,15 @@ end
 function component_rf_web_coordinates(m,node,axis_index)
     key=m.node_keys[node]
     key[3]>=0&&return Float64(key[axis_index]),key[3]/m.grid.nh
-    axis_index==2&&key[1] in (0,ni(m.grid)) || throw(ArgumentError("A web knot has no physical spar station"))
+    axis_index==2&&key[1] in vcat(0,internal_spar_columns(m.grid),ni(m.grid)) || throw(ArgumentError("A web knot has no physical spar station"))
     g=m.grid;point=skin_xyz(m,node);eta=(point[2]-m.wing.root_ref_y)/m.wing.semispan
-    xc=spar_surface_xc(m.wing,g.rib_layout.arc.spar,eta,key[1]==0 ? :front : :rear)
-    lo,up=lower_point(m.wing,eta,xc),upper_point(m.wing,eta,xc)
+    if key[1] in (0,ni(g))
+        xc=spar_surface_xc(m.wing,g.rib_layout.arc.spar,eta,key[1]==0 ? :front : :rear)
+        lo,up=lower_point(m.wing,eta,xc),upper_point(m.wing,eta,xc)
+    else
+        lo=kink_column_point(g,key[1],key[2],eta,false)
+        up=kink_column_point(g,key[1],key[2],eta,true)
+    end
     vertical=up.-lo;height=euler_dot(point.-lo,vertical)/sum(abs2,vertical)
     -1e-8<=height<=1+1e-8||throw(ArgumentError("A local spar-web node lies outside its lower/upper skins"))
     height=clamp(height,0.,1.);i,j=key[1]+1,key[2]+1
@@ -171,7 +176,8 @@ function component_rf_web_geometry!(row,m,items,chosen,owners,support,axis_index
     row["skew_angle_deg"]=abs(asind(clamp(euler_dot(unit3(direction),unit3(height_direction)),-1.,1.)))
     row["max_normal_deviation_deg"]=maximum(acosd(clamp(euler_dot(last(face.axes),n),-1.,1.)) for face in items)
     end_label(label)=row["kind"]=="spar_web" ? "R$(label[2])" : label[2]==0 ? "Front spar" :
-        label[2]==ni(m.grid) ? "Rear spar" : "Stiffener $(something(findfirst(==(label[2]),m.grid.stringer_indices),0))"
+        label[2]==ni(m.grid) ? "Rear spar" : label[2] in internal_spar_columns(m.grid) ?
+        "Internal spar S$(findfirst(==(label[2]),m.grid.stringer_indices))" : "Stiffener $(something(findfirst(==(label[2]),m.grid.stringer_indices),0))"
     row["boundary_labels"]=Dict("start"=>end_label(start),"end"=>end_label(stop),"lower"=>"Lower skin","upper"=>"Upper skin")
     if row["kind"]=="rib_web"
         label=end_label(start)*"–"*end_label(stop)
@@ -216,11 +222,13 @@ function component_web_buckling_payload(m,data)
         for (strip,indices) in enumerate(topology.components)
             items=surface[indices];first_index=minimum(m.node_keys[node][axis_index] for face in items for node in face.nodes)
             index=is_spar ? clamp(searchsortedlast(m.grid.ribs,first_index),1,length(m.grid.ribs)-1) : number
-            part=is_spar ? (number==0 ? "front_web" : "rear_web") : "rib_web"
+            internal=is_spar && number in internal_spar_columns(m.grid)
+            ordinal=internal ? findfirst(==(number),m.grid.stringer_indices) : 0
+            part=internal ? "internal_$(ordinal)_web" : is_spar ? (number==0 ? "front_web" : "rear_web") : "rib_web"
             key=is_spar ? "$part:$index" : "$part:$index:strip:$strip"
             segment=get(segments,(part,index),0)+1;segments[(part,index)]=segment
             is_spar&&segment>1&&(key*="-segment-$segment")
-            rowlabel=is_spar ? (number==0 ? "Front spar" : "Rear spar") : "Web strip $strip"
+            rowlabel=internal ? "Internal spar S$ordinal" : is_spar ? (number==0 ? "Front spar" : "Rear spar") : "Web strip $strip"
             location=component_rf_location(is_spar ? "sparwebs" : "ribwebs",part,index,is_spar ? part : "$part:strip$strip",rowlabel;key)
             row=Dict{String,Any}("key"=>key,"kind"=>is_spar ? "spar_web" : "rib_web","label"=>"$rowlabel · $(location["columnLabel"])",
                 "part"=>part,"rib_bay"=>is_spar ? index : nothing,"rib"=>is_spar ? nothing : index,"strip_index"=>strip,
@@ -276,7 +284,8 @@ function component_column_buckling_payload(m,data)
     for (identity,items) in sort!(collect(members);by=first)
         kind,position,height,bay=identity;iscap=kind==:cap;rib=iscap ? nothing : height
         ordinal=iscap ? 0 : something(findfirst(==(position),m.grid.stringer_indices),0)
-        part=iscap ? (position==0 ? "front" : "rear")*(height==0 ? "_lower_cap" : "_upper_cap") : "rib_stiffener"
+        spar=position==0 ? "front" : position==ni(m.grid) ? "rear" : "internal_$(findfirst(==(position),m.grid.stringer_indices))"
+        part=iscap ? spar*(height==0 ? "_lower_cap" : "_upper_cap") : "rib_stiffener"
         index=iscap ? bay : rib;key=iscap ? "$part:$index" : "$part:$index:stringer:$ordinal"
         rowlabel=iscap ? titlecase(replace(part,'_'=>' ')) : "Stiffener $ordinal"
         location=component_rf_location(iscap ? "sparcaps" : "ribstiffeners",part,index,iscap ? part : "$part:$ordinal",rowlabel;key)

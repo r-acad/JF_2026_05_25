@@ -35,7 +35,7 @@ function rib_curve_xc(w,context,index,state,eta,upper)
     if index==1||index==count||state!=0
         return spar_surface_xc(w,context.arc.spar,eta,index==1||state<0 ? :front : :rear)
     end
-    return rib_skin_xc(w,eta,context.roots[index]+stringer_offset(context.path,eta),upper)
+    return rib_skin_xc(w,eta,stringer_target_x(context.params,context.path,context.roots,index,eta),upper)
 end
 
 function rib_intersection_cuts(w,context,end_eta)
@@ -45,7 +45,7 @@ end
 
 function oriented_row(w,context,eta,previous,pitch,cuts;detect_runouts=true)
     plane=main_rib_plane(w,context,eta);count=length(context.roots)
-    clearance=pitch*get(context.params,"mesh.stringer_runout_ratio",1.0)
+    clearance(e)=stringer_pitch_at(context.params,e)*get(context.params,"mesh.stringer_runout_ratio",1.0)
     states=copy(previous);lx=zeros(count);ux=zeros(count);le=zeros(count);ue=zeros(count)
     function intersect(index,state,upper)
         xc(e)=rib_curve_xc(w,context,index,state,e,upper)
@@ -67,10 +67,10 @@ function oriented_row(w,context,eta,previous,pitch,cuts;detect_runouts=true)
                 table,spans=upper ? (ux,ue) : (lx,le)
                 try
                     spans[index],table[index]=intersect(index,0,upper)
-                    e=spans[index];x=context.roots[index]+stringer_offset(context.path,e)
+                    e=spans[index];x=stringer_target_x(context.params,context.path,context.roots,index,e)
                     fs,rs=spar_surface_xc(w,context.arc.spar,e,:front),spar_surface_xc(w,context.arc.spar,e,:rear)
                     surface=upper ? upper_point : lower_point
-                    df=min(df,x-surface(w,e,fs)[1]);dr=min(dr,surface(w,e,rs)[1]-x)
+                    df=min(df,x-surface(w,e,fs)[1]-clearance(e));dr=min(dr,surface(w,e,rs)[1]-x-clearance(e))
                 catch error
                     error isa ArgumentError||rethrow()
                     # Outside-box stringer curves can cease to intersect an
@@ -79,13 +79,13 @@ function oriented_row(w,context,eta,previous,pitch,cuts;detect_runouts=true)
                 end
             end
             if !solved
-                x=context.roots[index]+stringer_offset(context.path,eta)
+                x=stringer_target_x(context.params,context.path,context.roots,index,eta)
                 front=sum((lower_point(w,eta,spar_surface_xc(w,context.arc.spar,eta,:front))[1],upper_point(w,eta,spar_surface_xc(w,context.arc.spar,eta,:front))[1]))/2
                 rear=(plane.lower[1]+plane.upper[1])/2
-                df,dr=x-front,rear-x
-                min(df,dr)>=clearance&&throw(ArgumentError("stringer $index cannot intersect master-rib row at rear ETA $eta; reduce the rib angle or adjust the stringer path"))
+                df,dr=x-front-clearance(eta),rear-x-clearance(eta)
+                min(df,dr)>=0&&throw(ArgumentError("stringer $index cannot intersect master-rib row at rear ETA $eta; reduce the rib angle or adjust the stringer path"))
             end
-            below_clearance=min(df,dr)<clearance-1e-10*max(w.chord_root,pitch)
+            below_clearance=min(df,dr)< -1e-10*max(w.chord_root,pitch)
             !detect_runouts&&below_clearance&&throw(ArgumentError(
                 "stringer $(index-1) crosses its runout clearance on the row at rear-spar ETA $eta between the geometry probes; add a spar/path or loft anchor at this clearance minimum before meshing"))
             detect_runouts&&below_clearance&&(states[index]=df<=dr ? -1 : 1)
@@ -404,7 +404,8 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
     tilted_rows = [inclined && abs(main_rib_plane(w,context,eta).normal[3]) > 1e-10
                    for eta in g.etas]
     splits=Dict{Tuple{Int,Int},Vector{Int}}()
-    for i in 0:ni(g),j in 0:nj(g)-1,k in (i in (0,ni(g)) ? (0:g.nh) : (0:g.nh:g.nh))
+    internal=internal_spar_columns(g)
+    for i in 0:ni(g),j in 0:nj(g)-1,k in (i in (0,ni(g)) || i in internal ? (0:g.nh) : (0:g.nh:g.nh))
         g.collapsed[i+1,j+1]!=0&&g.collapsed[i+1,j+2]!=0&&continue
         a=node!(reg,g,i,j,k);b=node!(reg,g,i,j+1,k)
         ea=(reg.xyz[3a-1]-w.root_ref_y)/w.semispan;eb=(reg.xyz[3b-1]-w.root_ref_y)/w.semispan
@@ -435,6 +436,10 @@ function split_oriented_kink_edges!(reg,g,groups,eid;p=nothing)
         isempty(cuts)&&continue
         chain=Int[a]
         spar_section(e) = begin
+            if i in internal
+                low=kink_column_point(g,i,j,e,false)
+                return low,kink_column_point(g,i,j,e,true).-low
+            end
             xc = spar_surface_xc(w,context.arc.spar,e,i==0 ? :front : :rear)
             lower = lower_point(w,e,xc)
             lower, upper_point(w,e,xc) .- lower

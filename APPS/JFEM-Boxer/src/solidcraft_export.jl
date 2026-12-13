@@ -73,6 +73,24 @@ function solidcraft_alternate_cap_commands(body)
     alternate
 end
 
+"""Build a far-offset stringer near zero, then restore its position before any rigid motion."""
+function solidcraft_local_cap_commands(body,alternate)
+    get(body,"group","")=="Stringers" || return alternate
+    commands=deepcopy(alternate)
+    planes=[c["params"]["plane"] for c in commands if c["command"]=="sketch.create"]
+    # A single translation preserves the relative spacing, orientation and 2D
+    # coordinates of every section. Older kernels lose precision capping a
+    # thin T section at large absolute coordinates in millimetres.
+    offset=(first(planes)["origin"].+last(planes)["origin"])./2
+    for plane in planes
+        plane["origin"]=plane["origin"].-offset
+    end
+    loft=findfirst(c->c["command"]=="solid.loft",commands)
+    insert!(commands,loft+1,solidcraft_command("solid.move",Dict(
+        "bodies"=>[body["name"]],"translate"=>offset,"copy"=>false)))
+    commands
+end
+
 function solidcraft_cap_retry_allowed(error)
     error isa SolidCraftToolError && error.tool=="batch" || return false
     details = error.details
@@ -190,6 +208,7 @@ function solidcraft_construct_body!(bridge,job,body,index,checkpoints,progress)
             solidcraft_export_receipt(job.folder,prefix*"_checkpoint_restore",Dict(
                 "native"=>restoration,"preceding_design_verified"=>true))
         end
+        alternate=solidcraft_local_cap_commands(body,alternate)
         progress("Retrying native capping for $(body["name"]) with the original sections")
         solidcraft_export_receipt(job.folder,prefix*"_cap_retry",Dict("commands"=>alternate,
             "preserved_profiles"=>true,"rollback_verified"=>true,

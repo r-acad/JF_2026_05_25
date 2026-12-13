@@ -1827,7 +1827,9 @@ function _warped_group_compliance_fd(results, dv, solve_fn=_adjoint_forward_solv
     method = get_dv_method(dv)
     method in (:ad_forward, :element_fd, :full_model_fd, :full_response_fd) || error("Unsupported warped-shell thickness derivative method $method")
     pids = unique(_dkdx_id_key.(dv["pids"]))
-    step = 1e-5 * minimum(results["model"]["PSHELLs"][pid]["T"] for pid in pids)
+    # Compliance is a difference of two full-model energies. A smaller
+    # relative increment can lose the local contribution in solver noise.
+    step = 1e-4 * minimum(results["model"]["PSHELLs"][pid]["T"] for pid in pids)
     isfinite(step) && step > 0 || error("Warped-shell sizing requires positive finite thickness")
     subcase = first(results["subcases"])["sid"]
     function compliance(delta)
@@ -1847,13 +1849,20 @@ function _grouped_compliance_gradient(results, model, groups, thickness_method, 
     id_map, X = results["id_map"], results["node_coords"]
     u = first(results["subcases"])["u_analysis"]
     grad = zeros(length(groups))
+    shell_op = nothing
+    products = Dict{String,Any}()
     for (i, group) in enumerate(groups)
         for dv in _grouped_sizing_dvs(group, thickness_method, area_method)
             if _sol101_warped_thickness_dv(dv, model, id_map, X)
-                # All members of this DESVAR move together, so two forward solves
-                # cover the whole group with the production shell and MPC operators.
                 _guard_mapped_quad4_local_dkdx!(dv, model, id_map, X; allow_warp=true)
-                grad[i] += _warped_group_compliance_fd(results, dv, solve_fn)
+                if get_dv_method(dv)==:ad_forward && isempty(_pcomp_dv_properties(dv,model)) &&
+                   !(_sol101_blank_mid3_dv_candidate(dv,model) && _sol101_blank_mid3_policy_active())
+                    shell_op===nothing && (shell_op=_sol101_shell_operator(results))
+                    grad[i] += sum(values(_sol101_thickness_sensitivity(
+                        shell_op,dv,u,u,Dict{String,Float64}(),products)))
+                else
+                    grad[i] += _warped_group_compliance_fd(results, dv, solve_fn)
+                end
             else
                 dKdx_u = compute_dKdx_u(dv, model, id_map, X, results["node_R"], u, results["ndof"])
                 grad[i] -= dot(u, dKdx_u)
@@ -2094,7 +2103,19 @@ function _grouped_sizing_result_payload(
     ))
 end
 
-function _evaluate_grouped_static_response(results, model, response_family::Symbol, response_spec::Dict{String,Any})
+# Keep the merit function, trial values and gradients on the same recovery
+# operator for warped groups. A fresh sizing trial has its own forward model.
+function _grouped_warped_shells(results,model,groups)
+    groups===nothing && return false
+    ids=unique([v.pid_new for g in groups for v in g.members if v.kind==:shell_thickness])
+    isempty(ids) && return false
+    dv=Dict{String,Any}("type"=>"shell_thickness","pids"=>ids)
+    _sol101_warped_thickness_dv(dv,model,results["id_map"],results["node_coords"]) &&
+        isempty(_pcomp_dv_properties(dv,model)) &&
+        !(_sol101_blank_mid3_policy_active() && _sol101_blank_mid3_dv_candidate(dv,model))
+end
+
+function _evaluate_grouped_static_response(results, model, response_family::Symbol, response_spec::Dict{String,Any},groups=nothing)
     sc = results["subcases"][1]
     u = sc["u_analysis"]
     if response_family == :compliance
@@ -2105,6 +2126,10 @@ function _evaluate_grouped_static_response(results, model, response_family::Symb
             results["node_coords"], results["node_R"]
         )
     elseif response_family == :ks_von_mises
+        if _grouped_warped_shells(results,model,groups)
+            spec=merge(response_spec,Dict("subcase"=>sc["sid"]))
+            return _adjoint_response_from_forward(spec,results,_sol101_shell_operator(results))
+        end
         return evaluate_response(
             response_spec, u, model, results["id_map"], results["ndof"],
             results["node_coords"], results["node_R"]
@@ -2125,7 +2150,17 @@ function _grouped_static_response_and_sensitivity(results, model, groups, respon
     node_R = results["node_R"]
     ndof = results["ndof"]
 
-    response_value = _evaluate_grouped_static_response(results, model, response_family, response_spec)
+    if response_family in (:displacement,:ks_displacement,:ks_von_mises) && _grouped_warped_shells(results,model,groups)
+        dvs=[_grouped_sizing_dvs(g, thickness_derivative_method, bar_area_derivative_method;include_id=true) for g in groups]
+        spec=merge(response_spec,Dict("id"=>"sizing","subcase"=>sc["sid"]))
+        config=Dict("responses"=>[spec],"design_variables"=>reduce(vcat,dvs))
+        answer=_solve_adjoint_config(results,config)
+        gradient=answer["sensitivities"]["sizing"]
+        results["sensitivity_diagnostics"]=answer["path_diagnostics"]
+        return answer["response_values"]["sizing"],
+            [sum(sum(values(gradient[d["id"]])) for d in group) for group in dvs]
+    end
+    response_value = _evaluate_grouped_static_response(results, model, response_family, response_spec,groups)
     grad = zeros(length(groups))
 
     if response_family == :compliance
@@ -2590,7 +2625,7 @@ function optimize_grouped_static_constraints(
                 x_trial = _scale_design_to_mass_target(x_trial, mass_coeffs, variable_mass_target, x_min_vec, x_max_vec)
                 _apply_grouped_sizing_values!(model, groups, x_trial)
                 trial_results = solve_fn(model)
-                trial_constraints = _evaluate_grouped_static_constraints(trial_results, model, normalized_constraints)
+                trial_constraints = _evaluate_grouped_static_constraints(trial_results, model, normalized_constraints,groups)
                 trial_merit, _, _ = _grouped_static_constraint_merit(trial_constraints)
                 trial_violation = _grouped_static_constraints_max_violation(trial_constraints)
                 if trial_violation < best_trial_violation - 1e-10 ||
@@ -2638,7 +2673,7 @@ function _grouped_static_response_result_payload(
     variable_mass_final = _grouped_variable_mass(groups, x_vec)
     final_mass = variable_mass_final + fixed_mass
     if isnothing(final_response_value)
-        final_response_value = _evaluate_grouped_static_response(final_results, model, response_family, response_spec)
+        final_response_value = _evaluate_grouped_static_response(final_results, model, response_family, response_spec,groups)
     end
     result = Dict{String,Any}(
         "objective" => "min_static_response",
@@ -2694,7 +2729,7 @@ function _grouped_static_constraints_result_payload(
     variable_mass_final = _grouped_variable_mass(groups, x_vec)
     final_mass = variable_mass_final + fixed_mass
     if !(evaluated_constraints isa AbstractVector)
-        evaluated_constraints = _evaluate_grouped_static_constraints(final_results, model, response_constraints)
+        evaluated_constraints = _evaluate_grouped_static_constraints(final_results, model, response_constraints,groups)
     end
     active_constraint = isempty(evaluated_constraints) ? nothing :
         _grouped_static_active_constraint(evaluated_constraints)
@@ -2782,13 +2817,13 @@ function _normalize_grouped_static_response_constraints(;
     return normalized
 end
 
-function _evaluate_grouped_static_constraints(results, model, response_constraints::Vector{Dict{String,Any}})
+function _evaluate_grouped_static_constraints(results, model, response_constraints::Vector{Dict{String,Any}},groups=nothing)
     evaluated = Dict{String,Any}[]
     for (idx, constraint) in enumerate(response_constraints)
         family = constraint["family"]
         spec = constraint["spec"]
         upper_bound = Float64(constraint["upper_bound"])
-        response_value = _evaluate_grouped_static_response(results, model, family, spec)
+        response_value = _evaluate_grouped_static_response(results, model, family, spec,groups)
         upper_scale = max(abs(upper_bound), 1e-30)
         entry = Dict{String,Any}(
             "constraint_index" => idx,
@@ -3167,7 +3202,7 @@ function optimize_grouped_single_variable_mass_minimization(
     function evaluate_at!(x_value::Float64, iter_number::Int)
         _apply_grouped_sizing_values!(model, [group], [x_value])
         results = solve_fn(model)
-        constraint_values = _evaluate_grouped_static_constraints(results, model, normalized_constraints)
+        constraint_values = _evaluate_grouped_static_constraints(results, model, normalized_constraints,[group])
         active_constraint = _grouped_static_active_constraint(constraint_values)
         active_response_gradient = nothing
         if capture_solver_diagnostics
@@ -3388,7 +3423,7 @@ function optimize_grouped_static_response_mass_minimization(
         if !(final_results isa AbstractDict)
             final_results = solve_fn(inner_result["model"])
         end
-        evaluated_constraints = _evaluate_grouped_static_constraints(final_results, inner_result["model"], normalized_constraints)
+        evaluated_constraints = _evaluate_grouped_static_constraints(final_results, inner_result["model"], normalized_constraints,groups)
         active_constraint = _grouped_static_active_constraint(evaluated_constraints)
         mass_value = Float64(inner_result["final_mass"])
         variable_mass_value = Float64(get(inner_result, "variable_mass_final", mass_value - fixed_mass))
@@ -3581,7 +3616,7 @@ function _grouped_single_variable_result_payload(
     initial_mass = variable_mass_initial + fixed_mass
     final_mass = variable_mass_final + fixed_mass
     evaluated_constraints = final_results === nothing ? Dict{String,Any}[] :
-        _evaluate_grouped_static_constraints(final_results, model, response_constraints)
+        _evaluate_grouped_static_constraints(final_results, model, response_constraints,[group])
     active_constraint = isempty(evaluated_constraints) ? nothing :
         _grouped_static_active_constraint(evaluated_constraints)
     return _finalize_optimization_result!(Dict{String,Any}(
@@ -3635,7 +3670,7 @@ function _grouped_static_mass_result_payload(
     initial_mass = variable_mass_initial + fixed_mass
     final_mass = variable_mass_final + fixed_mass
     evaluated_constraints = final_results === nothing ? Dict{String,Any}[] :
-        _evaluate_grouped_static_constraints(final_results, model, response_constraints)
+        _evaluate_grouped_static_constraints(final_results, model, response_constraints,groups)
     active_constraint = isempty(evaluated_constraints) ? nothing :
         _grouped_static_active_constraint(evaluated_constraints)
     result = Dict{String,Any}(

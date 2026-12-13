@@ -1,7 +1,7 @@
 /* Stringer directions and their live structural plan view. */
 (function(root,factory){const api=factory(root,typeof module==='object'&&module.exports?require('./spar_view.js'):root.WingSparView,typeof module==='object'&&module.exports?require('./planform_view.js'):root.WingPlanformView);if(typeof module==='object'&&module.exports)module.exports=api;else root.WingStringerLayout=api;})(globalThis,function(root,Spar,Planform){
  'use strict';
- const PARAM_KEYS=[...new Set([...Spar.PARAM_KEYS,'box.stringer_pitch','mesh.stringer_runout_ratio','box.rib_pitch','ribs.masters','mesh.elements_between_ribs'])];
+ const PARAM_KEYS=[...new Set([...Spar.PARAM_KEYS,'box.stringer_pitch','box.stringer_pitch_end','box.internal_spars','mesh.stringer_runout_ratio','box.rib_pitch','ribs.masters','mesh.elements_between_ribs'])];
  const number=v=>root.WingNumbers?.coordinate(v)??Number(v.toPrecision(4)).toString();
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function ribAPI(){return root.WingRibLayout||(typeof require==='function'?require('./rib_layout.js'):null);}
@@ -16,6 +16,20 @@
   if(limit<2)return[0];
   return Array.from({length:limit},(_,i)=>Math.round(i*(count-1)/(limit-1)));
  }
+ function internalSpars(value,count){
+  const ids=new Set();
+  if(!String(value??'').trim())return ids;
+  let total=0;
+  for(const token of String(value).split(',')){
+   const m=token.match(/^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/),a=Number(m?.[1]),b=Number(m?.[2]??a);
+   if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||b<a)throw Error('Use positive stringer numbers or ranges, for example 2,4-6.');
+   if(b>count)throw Error('Internal spar S'+b+' does not exist. There are '+count+' root stringers.');
+   total+=b-a+1;
+   if(total>10000)throw Error('At most 10000 internal spar entries are allowed.');
+   for(let id=a;id<=b;id++)ids.add(id);
+  }
+  return ids;
+ }
  function referencePaths(params,geometry,maxPaths){
   const pitch=params['box.stringer_pitch'],ratio=params['mesh.stringer_runout_ratio']??.75,tolerance=1e-10*Math.max(geometry.rootChord,pitch);
   if(!Number.isFinite(pitch)||pitch<=0)throw Error('Stringer pitch must be a positive number.');
@@ -24,8 +38,12 @@
   const count=Math.max(0,Math.floor(geometry.rootWidth/pitch+1e-10)-1);
   if(!Number.isSafeInteger(count))throw Error('Stringer count cannot be represented at this pitch.');
   const offset=eta=>{let value=0;for(const segment of geometry.stringerSegments){const end=Math.min(eta,segment.endEta);if(end>segment.startEta)value+=(end-segment.startEta)*geometry.semispan*Math.tan(segment.absoluteAngle*Math.PI/180);if(eta<=segment.endEta)break;}return value;};
-  const endEta=geometry.sparEnd.eta,stations=[...new Set([0,endEta,...Object.values(geometry.edgeVertices).flat().map(v=>v.eta),...geometry.stringerSegments.flatMap(s=>[s.startEta,s.endEta])].filter(v=>v>=0&&v<=endEta))].sort((a,b)=>a-b),margin=(geometry.rootWidth-(count-1)*pitch)/2,rootFront=Spar.sample(geometry,0,0).position[0],rootY=geometry.points.rootReference[1],rootZ=geometry.points.rootReference[2],clearance=pitch*ratio;
-  const point=(rootX,eta)=>[rootX+offset(eta),rootY+eta*geometry.semispan,rootZ+eta*geometry.semispan*Math.tan(geometry.dihedralDeg*Math.PI/180)],gaps=(rootX,eta)=>{const x=rootX+offset(eta);return[x-Spar.sample(geometry,0,eta).position[0],Spar.sample(geometry,1,eta).position[0]-x];};
+  const endEta=geometry.sparEnd.eta,stations=[...new Set([0,endEta,...Object.values(geometry.edgeVertices).flat().map(v=>v.eta),...geometry.stringerSegments.flatMap(s=>[s.startEta,s.endEta])].filter(v=>v>=0&&v<=endEta))].sort((a,b)=>a-b),margin=(geometry.rootWidth-(count-1)*pitch)/2,rootFront=Spar.sample(geometry,0,0).position[0],rootY=geometry.points.rootReference[1],rootZ=geometry.points.rootReference[2];
+  const closing=params['box.stringer_pitch_end']??0,internal=internalSpars(params['box.internal_spars'],count);
+  if(!Number.isFinite(closing)||closing<0)throw Error('Closing rib pitch must be positive or zero to use the root pitch.');
+  const pitchAt=eta=>pitch+((closing||pitch)-pitch)*eta/endEta;
+  const xAt=(rootX,eta)=>rootX+offset(eta)+(rootX-rootFront-geometry.rootWidth/2)/pitch*(pitchAt(eta)-pitch);
+  const point=(rootX,eta)=>[xAt(rootX,eta),rootY+eta*geometry.semispan,rootZ+eta*geometry.semispan*Math.tan(geometry.dihedralDeg*Math.PI/180)],gaps=(rootX,eta)=>{const x=xAt(rootX,eta),clearance=pitchAt(eta)*ratio;return[x-Spar.sample(geometry,0,eta).position[0]-clearance,Spar.sample(geometry,1,eta).position[0]-x-clearance];};
   const Rib=ribAPI(),ribs=Rib?.physical(params),subdivisions=params['mesh.elements_between_ribs']??3;
   if(!ribs?.valid)throw Error(ribs?.error||'Define valid physical ribs before previewing stringer run-outs.');
   if(!Number.isSafeInteger(subdivisions)||subdivisions<1)throw Error('Elements per rib bay must be a positive whole number.');
@@ -48,11 +66,12 @@
    const rootX=rootFront+margin+i*pitch,points=[point(rootX,0)];let runout=null;
    for(let j=1;j<stations.length;j++){
     const a=stations[j-1],b=stations[j],ga=gaps(rootX,a),gb=gaps(rootX,b),hits=[];
-    for(let edge=0;edge<2;edge++)if(gb[edge]<clearance-tolerance){const eta=ga[edge]<=clearance?a:a+(b-a)*(ga[edge]-clearance)/(ga[edge]-gb[edge]);hits.push({eta,edge});}
+    for(let edge=0;edge<2;edge++)if(gb[edge]< -tolerance){const eta=ga[edge]<=0?a:a+(b-a)*ga[edge]/(ga[edge]-gb[edge]);hits.push({eta,edge});}
     if(hits.length){hits.sort((a,b)=>a.eta-b.eta);runout=snapRunout(rootX,hits[0]);points.splice(0,points.length,...stations.filter(eta=>eta<runout.eta-1e-12).map(eta=>point(rootX,eta)),runout.points[0]);break;}
     points.push(point(rootX,b));
    }
-   paths.push({index:i+1,side:'reference',label:'S'+(i+1),points,runout});
+   const spar=internal.has(i+1);
+   paths.push({index:i+1,side:'reference',spar,label:(spar?'Internal spar S':'S')+(i+1),points,runout});
   }
   return{paths,count,sampled:paths.length<count};
  }
@@ -64,7 +83,7 @@
    const source=all[i];if(!source||!Array.isArray(source.nodes)||source.nodes.length<2||!['upper','lower'].includes(source.side))throw Error('Generated stringer paths are incomplete. Recreate the FEM.');
    let points=source.nodes.map(node=>{if(!Number.isSafeInteger(node)||node<0||3*node+2>=xyz.length)throw Error('Generated stringer node lies outside the model. Recreate the FEM.');const p=[xyz[3*node],xyz[3*node+1],xyz[3*node+2]];if(!p.every(Number.isFinite))throw Error('Generated stringer coordinates must be finite.');return p;}),runout=null;
    if(Array.isArray(source.runout_nodes)&&source.runout_nodes.length){const first=source.nodes.indexOf(source.runout_nodes[0]),tail=source.nodes.slice(first);if(first<0||tail.length!==source.runout_nodes.length||tail.some((node,i)=>node!==source.runout_nodes[i]))throw Error('Generated run-out nodes must follow the end of the stringer attachment path. Recreate the FEM.');runout={points:points.slice(first),generated:true};points=points.slice(0,first+1);}
-   paths.push({index:source.index,side:source.side,label:source.label||String(source.index),points,runout});
+   paths.push({index:source.index,side:source.side,spar:!!source.internal_spar,label:source.label||String(source.index),points,runout});
   }
   return{paths,count:all.length,sampled:paths.length<all.length};
  }
@@ -76,6 +95,8 @@
   try{
    const reference=referencePaths(params,geometry,maxPaths),actual=generatedPaths(generated,maxPaths),paths=actual||reference;
    result.paths=paths.paths;result.pathCount=paths.count;result.sampled=paths.sampled;result.generated=!!actual;
+   const retired=paths.paths.find(path=>path.spar&&path.runout);
+   if(retired)throw Error(retired.label+' runs out before the closing rib. Adjust pitch or direction, or select a continuous stringer.');
   }catch(error){result.valid=false;result.error||=error.message;}
   return result;
  }
@@ -83,14 +104,14 @@
   if(!data.drawable)return'';transform||=Planform.editorTransform(data.geometry);const map=transform.map;
   let svg='<title>Stringer layout with lifting-surface outline, spars and ribs</title><desc>'+escape(data.generated?'Projection of the actual generated upper and lower stringer attachment paths; dashed lines are fixed-area run-out connectors.':'Untwisted reference stringer paths end at the preceding physical rib datum of a threshold-triggered bay. Dashed connectors join the spar immediately outboard. Create FEM for the actual upper and lower surface intersections.')+'</desc>'+Spar.referenceDrawing(data.geometry,{transform,ribs:data.ribs});
   for(const path of data.paths){const id=path.side+'-'+path.index,active=id===selected;
-   svg+=`<polyline class="sl-path sl-${path.side}${active?' sl-selected':''}" data-stringer="${escape(id)}" points="${path.points.map(p=>map(p).join(',')).join(' ')}" tabindex="0" role="button" aria-label="${escape(path.label)} ${path.side} stringer; select to highlight"><title>${escape(path.label)} - ${path.side==='reference'?'untwisted reference':path.side+' skin'}${path.runout&&!path.runout.generated?' - ends at rib R'+path.runout.rib+', eta '+number(path.runout.eta)+'; threshold at eta '+number(path.runout.triggerEta):''}</title></polyline>`;
+   svg+=`<polyline class="sl-path sl-${path.side}${path.spar?' sl-internal-spar':''}${active?' sl-selected':''}" data-stringer="${escape(id)}" points="${path.points.map(p=>map(p).join(',')).join(' ')}" tabindex="0" role="button" aria-label="${escape(path.label)} ${path.side} stringer; select to highlight"><title>${escape(path.label)} - ${path.side==='reference'?'untwisted reference':path.side+' skin'}${path.runout&&!path.runout.generated?' - ends at rib R'+path.runout.rib+', eta '+number(path.runout.eta)+'; threshold at eta '+number(path.runout.triggerEta):''}</title></polyline>`;
    if(path.runout)svg+=`<polyline class="sl-runout${active?' sl-selected':''}" points="${path.runout.points.map(p=>map(p).join(',')).join(' ')}"><title>${escape(path.label)} ${path.runout.generated?'generated':'reference'} 5 mm² connector from rib datum to ${path.runout.generated?'spar':path.runout.edge?'rear spar':'front spar'} immediately outboard</title></polyline>`;
   }
   return svg;
  }
  function install(host,{read,onEdit,onEditAngles,isLocked=()=>false,readValues,readGenerated,onViewChange}={}){
   const doc=host.ownerDocument,section=doc.createElement('section');section.className='stringer-segment-angles stringer-layout-editor';
-  section.innerHTML='<div class="sl-preview"><div class="sl-preview-title"><h3>Stringer plan view</h3></div><div class="sl-canvas structural-plan-canvas"><svg id="stringer-layout-svg" viewBox="0 0 800 340" role="group" aria-label="Stringer paths, ribs, spars and refined lifting-surface outline"></svg></div><p class="structural-plan-legend"><i class="surface"></i>Lifting surface <i class="base"></i>Base trapezoid <i class="front"></i>Front spar <i class="rear"></i>Rear spar <i class="rib"></i>Ribs <i class="sl-upper"></i>Upper <i class="sl-lower"></i>Lower <i class="sl-reference"></i>Reference <i class="sl-connector"></i>Run-out connector</p><p class="sl-status" role="status"></p><p class="sl-preview-error" role="alert" hidden></p></div><div class="sl-angle-editor"><h3>Spanwise stringer directions</h3><p class="pick-note">Choose the local rear spar, local front spar or Angle from Y axis. Positive sweeps aft. Angle from Y axis has one editable angle per segment between root, intermediate master ribs and final closure. Spar-relative intervals follow the rear-spar eta points. Pitch, angle and run-out edits update the reference paths immediately; Create FEM gives the actual upper and lower attachment paths.</p><div data-angles></div><p data-angle-error role="alert" hidden></p></div>';const heading=host.querySelector('.parameter-heading');if(heading)heading.after(section);else host.append(section);
+  section.innerHTML='<div class="sl-preview"><div class="sl-preview-title"><h3>Stringer plan view</h3></div><div class="sl-canvas structural-plan-canvas"><svg id="stringer-layout-svg" viewBox="0 0 800 340" role="group" aria-label="Stringer paths, ribs, spars and refined lifting-surface outline"></svg></div><p class="structural-plan-legend"><i class="surface"></i>Lifting surface <i class="base"></i>Base trapezoid <i class="front"></i>Front spar <i class="rear"></i>Rear spar <i class="rib"></i>Ribs <i class="sl-upper"></i>Upper <i class="sl-lower"></i>Lower <i class="sl-internal-spar"></i>Internal spar <i class="sl-reference"></i>Reference <i class="sl-connector"></i>Run-out connector</p><p class="sl-status" role="status"></p><p class="sl-preview-error" role="alert" hidden></p></div><div class="sl-angle-editor"><h3>Spanwise stringer directions</h3><p class="pick-note">Choose the local rear spar, local front spar or Angle from Y axis. Positive sweeps aft. Angle from Y axis has one editable angle per segment between root, intermediate master ribs and final closure. Spar-relative intervals follow the rear-spar eta points. Use zero closing pitch for uniform spacing. A positive closing pitch varies spacing about the centre line. Select a path to see its number, then enter continuous root lines as internal spars (for example 2,4-6). Create FEM shows the actual attachment paths.</p><div data-angles></div><p data-angle-error role="alert" hidden></p></div>';const heading=host.querySelector('.parameter-heading');if(heading)heading.after(section);else host.append(section);
   const referenceRow=doc.getElementById('row-box.stringer_angle_reference'),referenceParent=referenceRow?.parentNode,referenceNext=referenceRow?.nextSibling;if(referenceRow)section.querySelector('.sl-angle-editor h3').after(referenceRow);
   const output=section.querySelector('[data-angles]'),error=section.querySelector('[data-angle-error]'),svg=section.querySelector('svg'),status=section.querySelector('.sl-status'),previewError=section.querySelector('.sl-preview-error');
   svg.dataset.viewKey='stringer-layout';
@@ -110,7 +131,7 @@
    if(data.drawable&&Spar.contextGeometry){const context=Spar.contextGeometry(readValues?readValues():{});svg.insertAdjacentHTML('beforeend',Spar.contextDrawing(context,{transform:Planform.editorTransform(data.geometry),includeSpars:false,includeRibs:false}));}
    if(data.drawable){const t=Planform.editorTransform(data.geometry),o=t.map([0,0,0]);viewport?.setMetric({origin:{x:o[0],y:o[1]},x:{x:t.scale,y:0},y:{x:0,y:t.scale},unit:'m',horizontalLabel:'\u0394y',verticalLabel:'\u0394x',gridSpacing:1});}
    const chosen=data.paths?.find(path=>path.side+'-'+path.index===selected);
-   status.textContent=data.drawable?(data.generated?'Generated attachment paths':'Untwisted reference preview')+' - '+data.pathCount+' '+(data.generated?'upper/lower paths':'physical stringers')+(data.sampled?' - '+data.paths.length+' evenly sampled for this drawing':'')+(chosen?' - Selected '+chosen.label:'')+(data.generated?'':' - Ends snap to physical rib datums; dashed connectors join the spar immediately outboard. Create FEM for actual surface intersections.'):'Complete the planform, spars, pitch and angles to preview the stringers.';
+   status.textContent=data.drawable?(data.generated?'Generated attachment paths':'Untwisted reference preview')+' - '+data.pathCount+' '+(data.generated?'upper/lower paths':'root lines')+(data.sampled?' - '+data.paths.length+' evenly sampled for this drawing':'')+(chosen?' - Selected '+chosen.label:'')+(data.generated?'':' - Ends snap to physical rib datums; dashed connectors join the spar immediately outboard. Create FEM for actual surface intersections.'):'Complete the planform, spars, pitch and angles to preview the stringers.';
    viewport?.refresh();
   }
   function refresh(){

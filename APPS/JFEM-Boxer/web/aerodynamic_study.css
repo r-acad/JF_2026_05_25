@@ -105,3 +105,5 @@
 .aero-wake-visibility input[type=checkbox]{width:auto;margin:0;accent-color:#bc9ef7}
 @media(max-width:750px){.aero-case-controls>.aero-result-card{margin-left:0}.aero-case-controls>.aero-result-card>summary{font-size:10px;padding:5px 7px}.aero-case-controls>.aero-result-card>.aero-result-card-body{right:auto;left:0;width:min(520px,calc(100vw - 24px))}}
 @media(max-width:750px){.aero-header-actions{flex:0 1 auto;margin:0 0 0 2px}.aero-header-actions button{padding:5px 7px;font-size:11px}.aero-work-estimate{font-size:10px}.aero-derivative-warning{padding:18px}.aero-derivative-warning-actions{justify-content:stretch}.aero-derivative-warning-actions button{flex:1 1 100%}}
+
+.aero-wake-summary[data-warning="true"] { border-left:4px solid #d87c13; background:rgba(224,128,24,.14); font-weight:600; }

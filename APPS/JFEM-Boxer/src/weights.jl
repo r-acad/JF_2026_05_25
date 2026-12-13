@@ -6,6 +6,7 @@ const WEIGHT_COMPONENTS = (
     ("lower_skin", "Lower skin", ("LOWER_SKIN", "LOWER_SKIN_RUNOUTS")),
     ("front_spar", "Front spar web", ("FRONT_SPAR_WEB",)),
     ("rear_spar", "Rear spar web", ("REAR_SPAR_WEB",)),
+    ("internal_spars", "Internal spar webs", ("INTERNAL_SPAR_WEB",)),
     ("ribs", "Rib webs", ("RIB_WEBS",)),
     ("rib_stiffeners", "Rib T stiffeners", ("RIB_STIFFENERS",)),
     ("stringers", "Stringers", ("STRINGERS","STRINGER_WEBS","STRINGER_FLANGES")),

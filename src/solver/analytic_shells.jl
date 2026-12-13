@@ -186,7 +186,7 @@ Uses the production shell kinematics and actual section A/B/D/shear laws.
 Callers must retain the same native/view rotation and replay every requested
 primitive against ordinary native recovery before using its derivative.
 """
-function analytic_shell_recovery_tangent(ctx,direction,u,id_map,X,node_R,snorm_normals)
+function analytic_shell_recovery_tangent(ctx,direction,u,id_map,X,node_R,snorm_normals;value_only=false)
     get(ctx,:capture_model,ctx.model)===ctx.model||throw(ArgumentError("Analytic shell recovery requires a context captured from the actual model; recapture after changing material data"))
     el=ctx.model["CSHELLs"][string(ctx.eid)];prop=ctx.model["PSHELLs"][string(ctx.pid)]
     nodes=el["NODES"];indices=[id_map[n] for n in nodes];points=[SVector{3}(X[i,:]) for i in indices];n=length(nodes)
@@ -289,7 +289,9 @@ function analytic_shell_recovery_tangent(ctx,direction,u,id_map,X,node_R,snorm_n
         force=Dict("fx"=>N[1],"fy"=>N[2],"fxy"=>N[3],"mx"=>M[1],"my"=>M[2],"mxy"=>M[3],"qx"=>Q[1],"qy"=>Q[2])
         Dict{String,Any}("stress"=>stress,"strain"=>strain,"forces"=>force)
     end
-    baseline=packet(0.);dual=packet(ForwardDiff.Dual(0.,1.))
+    baseline=packet(0.)
+    value_only && return baseline
+    dual=packet(ForwardDiff.Dual(0.,1.))
     derivative(x::AbstractDict)=Dict(k=>derivative(v) for (k,v) in x)
     derivative(x::AbstractVector)=map(derivative,x)
     derivative(x::ForwardDiff.Dual)=ForwardDiff.partials(x)[1]

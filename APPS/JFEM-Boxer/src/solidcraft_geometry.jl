@@ -293,6 +293,9 @@ function solidcraft_structure_geometry!(bodies,w,p,mirror,progress)
     g=get(p,"stringers.model","beam")=="shell" ? shell_stringer_grid(coarse,p) :
         refine_stringer_bays(coarse,get(p,"mesh.elements_between_stringers",1))
     layout=stiffened_panel_layout(g);register_panel_properties!(p,g;layout)
+    internal=internal_spar_columns(g)
+    webs=[("Front",0),("Rear",ni(g))]
+    append!(webs,[("Internal_$id",i) for (id,i) in zip(internal_spar_ids(g),internal)])
     source_axis=nothing
     if shell_stringers(p)
         if get(p,"stringers.orientation","surface_normal")!="surface_normal" && Int(get(p,"stringers.axis_cid",0))!=0
@@ -327,6 +330,7 @@ function solidcraft_structure_geometry!(bodies,w,p,mirror,progress)
             end
             properties.ribs[rib].stiffener_enabled || continue
             for (stringer,i) in enumerate(g.stringer_indices)
+                i in internal && continue
                 g.collapsed[i+1,j+1]==0 || continue
                 a,b=grid_point(g,i,j,0),grid_point(g,i,j,nh)
                 orient=(rib==length(ribs) ? 1. : -1.).*plane.normal
@@ -341,8 +345,8 @@ function solidcraft_structure_geometry!(bodies,w,p,mirror,progress)
             a,b=ribs[bay:bay+1]
             rows=collect(a:b)
             progress("Preparing $side structural bay $bay")
-            for (spar,i) in (("Front",0),("Rear",ni(g)))
-                t=spar=="Front" ? properties.bays[bay].front_thickness : properties.bays[bay].rear_thickness
+            for (spar,i) in webs
+                t=i in internal ? shell_thickness(p,component_table_pid(p,"internal_web",bay,PID_SPAR_WEB)) : spar=="Front" ? properties.bays[bay].front_thickness : properties.bays[bay].rear_thickness
                 profiles=Any[]
                 for j in rows
                     low,up=grid_point(g,i,j,0),grid_point(g,i,j,nh)
@@ -389,13 +393,16 @@ function solidcraft_structure_geometry!(bodies,w,p,mirror,progress)
             end
         end
         for upper in (false,true),i in vcat(0,g.stringer_indices,ni(g))
-            k=upper ? nh : 0;cap=i==0 || i==ni(g);label=cap ? (i==0 ? "Front_Cap" : "Rear_Cap") : "Stringer_"*string(findfirst(==(i),g.stringer_indices))
+            k=upper ? nh : 0
+            cap=i==0 || i==ni(g) || i in internal
+            label=i==0 ? "Front_Cap" : i==ni(g) ? "Rear_Cap" :
+                (cap ? "Internal_Cap_" : "Stringer_")*string(findfirst(==(i),g.stringer_indices))
             progress("Preparing $side "*(upper ? "upper " : "lower ")*replace(label,"_"=>" "))
             j=0;segment=0
             while j<nj(g)
                 g.collapsed[i+1,j+1]!=0 && (j+=1;continue)
                 bay=min(searchsortedlast(ribs,j),length(ribs)-1)
-                pid=cap ? component_table_pid(p,(i==0 ? "front" : "rear")*(upper ? "_upper_cap" : "_lower_cap"),bay,PID_SPAR_CAP) :
+                pid=cap ? component_table_pid(p,(i==0 ? "front" : i==ni(g) ? "rear" : "internal")*(upper ? "_upper_cap" : "_lower_cap"),bay,PID_SPAR_CAP) :
                     haskey(layout.bars,(i,j,upper)) ? panel_stringer_pid(layout.bars[(i,j,upper)]) : PID_STRINGER_RUNOUT
                 sec=section(pid);profiles=Any[];start=j;endpoint=false
                 blade=shell_stringers(p) && !cap && component_base_pid(pid)==PID_STRINGER
@@ -404,7 +411,7 @@ function solidcraft_structure_geometry!(bodies,w,p,mirror,progress)
                 while j<nj(g)
                     g.collapsed[i+1,j+1]!=0 && break
                     nextbay=min(searchsortedlast(ribs,j),length(ribs)-1)
-                    nextpid=cap ? component_table_pid(p,(i==0 ? "front" : "rear")*(upper ? "_upper_cap" : "_lower_cap"),nextbay,PID_SPAR_CAP) :
+                    nextpid=cap ? component_table_pid(p,(i==0 ? "front" : i==ni(g) ? "rear" : "internal")*(upper ? "_upper_cap" : "_lower_cap"),nextbay,PID_SPAR_CAP) :
                         haskey(layout.bars,(i,j,upper)) ? panel_stringer_pid(layout.bars[(i,j,upper)]) : PID_STRINGER_RUNOUT
                     nextsec=section(nextpid)
                     (nextsec["polygon_yz_m"]==sec["polygon_yz_m"] && nextsec["offset_y_m"]==sec["offset_y_m"]) || break

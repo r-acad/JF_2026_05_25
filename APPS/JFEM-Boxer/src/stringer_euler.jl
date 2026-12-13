@@ -272,6 +272,8 @@ function stringer_euler_payload(m::Model;layout=stiffened_panel_layout(m.grid),c
     is_imported_model(m)&&return Any[]
     isempty(layout.panels)&&return Any[]
     panels=Dict(p.id=>p for p in layout.panels)
+    internal=internal_spar_columns(m.grid)
+    column_edges=Dict{Tuple{Bool,Int},Vector{Any}}()
     edges=Dict{Int,Vector{Any}}();spar_edges=Dict{Tuple{Int,Bool,Bool},Vector{Any}}()
     faces=Dict{Tuple{Int,Bool},Vector{EulerSectionFace}}();sections=Dict{Int,Any}()
     laws=Dict{Tuple{Int,Float64},Matrix{Float64}}()
@@ -284,6 +286,14 @@ function stringer_euler_payload(m::Model;layout=stiffened_panel_layout(m.grid),c
                 a,b=gr.conn[2*e-1:2*e];edge=(a=euler_xyz(m,a),b=euler_xyz(m,b),nodes=(a,b),group=gr,element=e)
                 if base==PID_STRINGER&&haskey(panels,panel_id)
                     push!(get!(edges,panel_id,Any[]),edge)
+                elseif base==PID_SPAR_CAP && m.node_keys[a][1] in internal
+                    column=m.node_keys[a][1]
+                    upper=m.node_keys[a][3]==m.grid.nh
+                    if m.node_keys[a][3]<0
+                        eta=(edge.a[2]-m.wing.root_ref_y)/m.wing.semispan
+                        upper=edge.a[3]>section_point(m.wing,eta,m.grid.xcs[column+1],0.)[3]
+                    end
+                    push!(get!(column_edges,(upper,column),Any[]),edge)
                 elseif part in ("front_upper_cap","front_lower_cap","rear_upper_cap","rear_lower_cap")
                     key=(gr.pid%COMPONENT_PID_STRIDE,occursin("upper",part),startswith(part,"front"))
                     push!(get!(spar_edges,key,Any[]),edge)
@@ -320,7 +330,6 @@ function stringer_euler_payload(m::Model;layout=stiffened_panel_layout(m.grid),c
         spar_edges[key]=Any[(a=grid_point(m.grid,i,j,k),b=grid_point(m.grid,i,j+1,k))
             for j in m.grid.ribs[bay]:m.grid.ribs[bay+1]-1]
     end
-    column_edges=Dict{Tuple{Bool,Int},Vector{Any}}()
     for panel in layout.panels
         append!(get!(column_edges,(panel.upper,panel.column),Any[]),get(edges,panel.id,Any[]))
     end
@@ -364,7 +373,7 @@ function stringer_euler_payload(m::Model;layout=stiffened_panel_layout(m.grid),c
                 xc=(panel.upper ? m.grid.upper_xcs : m.grid.lower_xcs)[panel.column+1,firstrow+1]
                 normal=-1 .* shell_stringer_inward(m.grid.wing,eta,xc,panel.upper)
                 z=unit3(normal.-euler_dot(normal,axis).*axis);y=cross3(z,axis)
-                active=[i for i in m.grid.stringer_indices if haskey(layout.bars,(i,firstrow,panel.upper))]
+                active=[i for i in m.grid.stringer_indices if i in internal || haskey(layout.bars,(i,firstrow,panel.upper))]
                 position=findfirst(==(panel.column),active);position===nothing&&throw(ArgumentError("Stringer adjacency is unavailable at a section"))
                 left=position==1 ? boundary_indices[(panel.upper,true)] : column_indices[(panel.upper,active[position-1])]
                 right=position==length(active) ? boundary_indices[(panel.upper,false)] : column_indices[(panel.upper,active[position+1])]

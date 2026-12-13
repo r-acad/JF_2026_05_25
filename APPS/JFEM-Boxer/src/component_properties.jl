@@ -92,12 +92,12 @@ function component_base_pid(pid::Integer)
     family==5&&return PID_SKIN_UPPER
     family==6&&return PID_SKIN_LOWER
     family==7&&return PID_STRINGER
-    family in 8:11&&return PID_SPAR_CAP
+    (family in 8:11 || family in (22,23))&&return PID_SPAR_CAP
     family in (12,13)&&return PID_LE_SKIN
     family==14&&return PID_LE_RIB
     family==15&&return PID_RIB_WEB
     family==16&&return PID_RIB_STIFFENER
-    family in (17,18)&&return PID_SPAR_WEB
+    family in (17,18,21)&&return PID_SPAR_WEB
     family==19&&return PID_STRINGER_WEB
     family==20&&return PID_STRINGER_FLANGE
     return Int(pid)

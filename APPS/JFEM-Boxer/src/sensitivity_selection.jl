@@ -21,7 +21,7 @@ function sensitivity_selection_metadata(m,variables)
         aliases[id]=metadata
     end
     for (id,parts,label) in (
-        ("properties.t_spar_web",("front_web","rear_web"),"All spar-web bays"),
+        ("properties.t_spar_web",("front_web","rear_web","internal_web"),"All spar-web bays"),
         ("properties.t_rib_web",("rib_web",),"All rib webs"),
         ("leading_edge.t_skin",("leading_upper_skin","leading_lower_skin"),"All leading-edge skin bays"),
         ("leading_edge.t_rib",("leading_rib",),"All leading-edge ribs"))
@@ -30,14 +30,14 @@ function sensitivity_selection_metadata(m,variables)
         add(id,parts,("shell.thickness","shell.core_thickness"),label*": Shell thickness / sandwich core at fixed faces";
             note="Select every active bay/rib, including overrides: monolithic shell thickness or sandwich core thickness at fixed face thicknesses.")
     end
-    add("properties.spar_cap_side",("front_upper_cap","front_lower_cap","rear_upper_cap","rear_lower_cap"),
+    add("properties.spar_cap_side",("front_upper_cap","front_lower_cap","rear_upper_cap","rear_lower_cap","internal_upper_cap","internal_lower_cap"),
         "section.square_side","All spar-cap bays: Square side")
     for field in RIB_STIFFENER_FIELDS
         add("properties.rib_stiffener_"*field,("rib_stiffener",),"section."*field,
             "All rib stiffeners: "*replace(field,'_'=>' '))
     end
     for (component,parts,label) in (
-        ("spar_web",("front_web","rear_web"),"All spar-web bays"),
+        ("spar_web",("front_web","rear_web","internal_web"),"All spar-web bays"),
         ("rib_web",("rib_web",),"All rib webs"),
         ("leading_edge_skin",("leading_upper_skin","leading_lower_skin"),"All leading-edge skin bays"),
         ("leading_edge_rib",("leading_rib",),"All leading-edge ribs"))

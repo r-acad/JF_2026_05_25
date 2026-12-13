@@ -178,7 +178,7 @@ function validate_minimum_gauges(p)
         elseif part=="rib_stiffener"
             minimum_stiffener_active(p,index)&&minimum_stiffener_dimensions(p,rib_stiffener_dimensions(p,index))
         else
-            component=part in ("front_web","rear_web") ? "spar_web" : part=="rib_web" ? "rib_web" : part=="leading_rib" ? "leading_edge_rib" : "leading_edge_skin"
+            component=part in ("front_web","rear_web","internal_web") ? "spar_web" : part=="rib_web" ? "rib_web" : part=="leading_rib" ? "leading_edge_rib" : "leading_edge_skin"
             legacy=part=="rib_web" ? get(component_property_row(p,"properties.ribs",index),"thickness",nothing) :
                 part in ("front_web","rear_web") ? get(component_property_row(p,"properties.spar_bays",index),part=="front_web" ? "front_thickness" : "rear_thickness",nothing) : nothing
             validate_minimum_shell_override(p,component,row;legacy_total=legacy)
