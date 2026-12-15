@@ -2,11 +2,12 @@
 
 ## [Unreleased]
 
-### JFEM-Boxer surface pressures and resultants
+### JFEM-Boxer Global Forces
 
-- Utils / PLOADS now plots pressure profiles on parallel section planes defined by a global normal, origin, count and signed step. The colored traces, optional pressure offsets and plane outlines follow the displayed geometry and persist in a Study.
-- Utils / PLOADS integrates PLOAD, PLOAD2 and surface PLOAD4 tractions to report net forces by element, total force and moment about an editable global reference point. The reference defaults to the FE origin.
-- Pressure, element force, total force and moment each have independent arrow, scale and value controls. The signed pressure contour and load case or pressure set selection remain available. Display / Loads&Constraints links to the new tab.
+- Utils / Global Forces replaces PLOADS. Inspect all supported static mechanical loads or select an individual card type for each imported load case. The totals and per-type table use a common editable moment reference at the FE origin by default.
+- Added applied force and moment vectors for FORCE, MOMENT, their GRID-defined variants, GRID SLOAD, PLOAD1, PLOAD4 LINE, GRAV, ACCEL, ACCEL1 and RFORCE. Inspection leaves analysis inputs unchanged. Warnings identify skipped loads and native analysis limitations.
+- Plot cumulative force, bending and signed torsion along a user-defined axis and export the station data to CSV. The default axis starts at (0, 0, 0) and points along (0, 1, 0).
+- PLOAD, PLOAD2 and surface PLOAD4 retain their independent contours, net element forces and parallel pressure sections. Pressure, applied loads and resultants have separate arrows, labels and scales. Study settings persist across sessions.
 
 ### Shell elements
 

@@ -29,19 +29,28 @@ end
 """Whether a selected visualization load needs the numerical mass/beam operators.
 
 Simple point forces, moments and face pressures use the shared read-only load
-resolver. Body/ACCEL1 loads and PLOAD1 use the complete native runtime only when
-selected, so their display remains exactly consistent with the analysis.
+resolver. Body loads and PLOAD1 require numerical mass or beam operators
+for the selected cases or for inspection of individual unselected sets.
 """
 function needs_numerical_load_runtime(model)
     control=model["CASE_CONTROL"];subcases=get(control,"SUBCASES",Dict())
     rows=isempty(subcases) ? [control] : [merge(Dict(key=>value for (key,value) in control if key!="SUBCASES"),sub) for sub in values(subcases)]
-    selected=Set{Int}();thermal=false
+    selected=Set{Int}();thermal=false;unselected=true
     for row in rows
         sid=get(row,"LOAD",nothing)
-        sid===nothing||union!(selected,keys(Solver._load_sid_scales(model,Int(sid);include_zero=true)))
+        unselected &= sid===nothing && get(row,"STATSUB",nothing)===nothing
+        if sid!==nothing
+            try
+                union!(selected,keys(Solver._load_sid_scales(model,Int(sid);include_zero=true)))
+            catch err
+                # The per-case import reports malformed or cyclic LOAD trees.
+                err isa ArgumentError || rethrow()
+            end
+        end
         thermal|=any(haskey(row,key) for key in ("TEMP","TEMPERATURE"))
     end
     thermal&&return true
-    any(any(Int(get(card,"SID",0)) in selected for card in get(model,key,Any[])) for key in ("GRAVs","RFORCEs","ACCEL1s","PLOAD1s"))
+    any(any(unselected || Int(get(card,"SID",0)) in selected for card in get(model,key,Any[]))
+        for key in ("GRAVs","RFORCEs","ACCEL1s","ACCELs","PLOAD1s"))
 end
 end

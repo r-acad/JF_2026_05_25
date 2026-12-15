@@ -3070,16 +3070,33 @@ the viewport. Click a GRID in the tables to inspect its conditions and results.
 Tables can be filtered and paged for large models. Constraint cones and rotation
 boxes follow each GRID's displacement axes, including non-BASIC coordinates.
 
-Open **Utils / PLOADS** to inspect surface pressures and their force and
-moment resultants. **Display / Loads&Constraints** also has an **Open PLOADS**
-shortcut. No solve is needed.
+#### Global Forces
 
-Select a BDF load case or, in a bulk deck without a selected LOAD, a **Pressure
-set**. The tool reads **PLOAD**, **PLOAD2** and surface **PLOAD4**, including
-LOAD factors and SOL 105 static preloads. It excludes PLOAD1 beam loads, PLOAD4
-LINE loads, gravity, concentrated loads and equivalent nodal loads. A source
-pressure can be displayed even if the solver cannot resolve its equivalent
-forces. Review the warnings for any skipped faces or analysis limitations.
+Open **Utils / Global Forces** (formerly **PLOADS**) or use the shortcut in
+**Display / Loads&Constraints**. Select a BDF load case. For a bulk deck with
+no LOAD selection, inspect one **Load set** at a time. **All loads** combines
+the resolved mechanical loads, including nested LOAD factors and SOL 105
+static preloads. Choose an individual card type to isolate its contribution
+in the viewport, totals and diagrams. **Resultants by load type** compares
+the case contributions about the same reference.
+
+| Source cards | Contribution to the selected case |
+| --- | --- |
+| FORCE, FORCE1, FORCE2, MOMENT, MOMENT1, MOMENT2 | Point forces and couples in BASIC axes. Direction comes from the source coordinate system or the referenced GRIDs. |
+| SLOAD | For a GRID, the force acts along the first translation axis of its displacement frame. A scalar point has no 3D direction. See the [SLOAD reference](https://damassets.autodesk.net/content/dam/autodesk/external-assets/support-articles/autodesk-inventor-nastran-2024-offline-help/Autodesk-Nastran-Solver-2024-Reference-Manual.pdf#page=604). |
+| PLOAD, PLOAD2, surface PLOAD4 | Signed surface pressures, integrated by face. Coincident pressures are added once in the total. |
+| PLOAD4 LINE | Edge tractions on linear triangular and quadrilateral shells. |
+| PLOAD1 | Point and linearly distributed forces or couples on CBAR and CBEAM. Letter codes ending in E use the element frame. Other letter codes use BASIC axes. See the [PLOAD1 reference](https://help.autodesk.com/cloudhelp/2020/ITA/NINCAD-Reference/files/GUID-AFBA046E-264F-44B5-8256-3357349127C9.htm). |
+| GRAV, ACCEL, ACCEL1, RFORCE | Equivalent forces and couples from the model's mass properties. Spatial ACCEL uses interpolation between table entries and holds the nearest endpoint outside the range. See the [MSC ACCEL reference](https://help-be.hexagonmi.com/bundle/MSC_Nastran_2021.1_Linear_Static_Analysis_User_Guide/raw/resource/enus/MSC_Nastran_2021.1_Linear_Static_Analysis_User_Guide.pdf?save_local=true#page=274). |
+
+This is a static mechanical load inspection tool. No solve is needed.
+Thermal strains, prescribed displacements, constraint reactions, scalar
+points and transient or frequency-dependent excitations are outside the sum.
+Review the warnings and the source inventory for skipped or unsupported
+entries. Inspection support can exceed solver support. In particular, check
+the native beam solver's local-axis convention before analysing PLOAD1.
+The equivalent nodal overlay in Display is independent and never added to
+the authored loads a second time.
 
 Use the **Arrow** and **Value** columns independently for each quantity.
 Each **Scale ×** multiplier adjusts only that row's arrows. The numerical
@@ -3088,8 +3105,9 @@ values use the deck's units and global BASIC X, Y, Z axes.
 | Quantity | Viewport |
 | --- | --- |
 | Pressure | Gold arrows show the signed mean of the corner pressures in the prescribed direction. The separate pressure contour shows individual corner values and preserves jumps at face boundaries. |
-| Element force | Cyan arrows show the net pressure force on each element, including contributions from multiple faces or directions. Expand **Element forces** to filter by ID and see components and magnitudes. |
-| Total force | The green arrow shows the sum of all included pressure forces at the reference point. |
+| Applied force | Cyan arrows show applied forces and the net pressure force per element. Expand **Pressure forces by element** to filter by ID and see components and magnitudes. |
+| Applied moment | Orange double arrows show point couples, including equivalent couples for distributed line loads and offset masses. |
+| Total force | The green arrow shows the sum of all selected forces at the reference point. |
 | Total moment | The violet double arrow shows the right-hand moment axis about the reference point. Moment units are force times length. |
 
 Enter **Moment reference** coordinates in model length units. The default is
@@ -3107,7 +3125,30 @@ without a unique owning element appear under their grid IDs and contribute
 once to the total. Display deformation moves the face and element anchors.
 Hiding elements, filtering the table, and scaling arrows leave totals unchanged.
 
-**Pressure sections** in **Utils / PLOADS** draws the pressure distribution
+Expand **Force, bending and torsion diagrams**. The axis has its own origin
+**O** (default 0, 0, 0) and direction (default 0, 1, 0). **Use moment
+reference** copies the current reference into O. Enter any nonzero direction
+to define the positive unit vector **n**. Turn on **Show axis** to check
+the direction and station zero in the viewport.
+
+At station **s**, the cut passes through **P = O + s n**. The curves sum
+external loads on the positive side of that cut. For each force **Fᵢ**
+at **xᵢ** with applied couple **Cᵢ**, the moment contribution about P is
+**Cᵢ + (xᵢ − P) × Fᵢ**. Crossed line loads and pressure faces are integrated
+over the retained portion. Signed torsion is **T = n · M(P)**. The bending
+vector is **B = M(P) − T n**. Reverse the direction to integrate from the
+opposite end. The sign convention reports the applied loads on the retained
+part. Balancing section reactions have the opposite sign.
+
+Use **Stations** for 2–2001 equally spaced cuts (default 81). Extra samples
+capture station zero, line endpoints and both sides of concentrated loads.
+**Inclusive** includes loads on the plane and **outboard** excludes them.
+Pick a magnitude or a signed BASIC component for force and bending. Move
+the cursor across any curve or use the arrow keys to inspect all three
+curves together. **Maximize** expands the charts. **Export CSV** saves all
+station values, components and the axis definition in deck units.
+
+**Pressure sections** in **Utils / Global Forces** draws the pressure distribution
 along parallel cuts through the loaded surfaces. Turn on **Show pressure
 lines**, then enter the plane array in global coordinates.
 

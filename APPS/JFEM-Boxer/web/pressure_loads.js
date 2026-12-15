@@ -59,7 +59,7 @@
   // A nonuniform pressure may exert a couple even when its net force vanishes.
   // Translate the integrated moment at each face centre, avoiding subtraction
   // of large global moments for a model far from the BASIC origin.
-  function momentAbout(faces, reference) {
+  function momentAbout(faces, reference, actions=[]) {
     const moment = accumulator();
     for (const {row} of faces) {
       moment.add(row.moment_center);
@@ -69,11 +69,15 @@
       });
       moment.add(cross(arm, row.force));
     }
+    for (const action of actions) {
+      moment.add(action.moment);
+      moment.add(cross(xyz.map(i=>action.position[i]-reference[i]),action.force));
+    }
     return moment.value();
   }
 
-  function resultants(faces, reference=[0,0,0], nodeIds=[]) {
-    if (!faces.length) return null;
+  function resultants(faces, reference=[0,0,0], nodeIds=[], actions=[]) {
+    if (!faces.length && !actions.length) return null;
     const groups = new Map(), total = accumulator();
     for (const {row} of faces) {
       if (!finite3(row.force) || !finite3(row.center) || !finite3(row.moment_center) ||
@@ -98,7 +102,8 @@
       total.add(e.force);
     }
     elements.sort((a,b) => (a.eid ?? Infinity)-(b.eid ?? Infinity));
-    return {elements, force:total.value(), moment:momentAbout(faces,reference), reference};
+    for (const action of actions) total.add(action.force);
+    return {elements, force:total.value(), moment:momentAbout(faces,reference,actions), reference};
   }
 
   function create({state, addLayer, setLayerVisible, shellMesh, lineMesh, currentPositions,
@@ -106,16 +111,20 @@
     const get = id => document.getElementById(id);
     const panel = get("panel-pload"), selector = get("pload-set-select");
     const status = get("pload-status"), warning = get("pload-warning"), filter = get("pload-element-filter");
+    const typeInput = get("global-load-type");
+    const diagrams = WingGlobalForces.createAxis({get,state,lineMesh,eng,markStudyViewModified});
+    let selection=null;
     const inputs = ["x","y","z"].map(axis => get("pload-ref-"+axis));
     function series(name, quantity, checkbox, value, scale, color, size, title) {
       return {name, quantity, check:get("show-pload-"+checkbox), value:get("show-pload-"+value),
         scale:get("pload-"+scale+"-scale"), color, size, title, multiplier:1, entries:[], peak:0};
     }
     const pressure = series("PLOAD_VECTORS","pressure","vectors","values","vector","#ffcf42",.08,"Pressure");
-    const force = series("PLOAD_FORCES","force","forces","force-values","force","#56dfff",.12,"Element force");
+    const force = series("PLOAD_FORCES","force","forces","force-values","force","#56dfff",.12,"Applied force");
+    const couple = series("PLOAD_COUPLES","couple","couples","couple-values","couple","#ffaa73",.105,"Applied moment");
     const resultant = series("PLOAD_RESULTANT","resultant","resultant","resultant-values","resultant","#66ee93",.2,"Total force");
     const moment = series("PLOAD_MOMENT","moment","moment","moment-values","moment","#d7a2ff",.17,"Total moment");
-    const seriesList = [resultant,moment,force,pressure];
+    const seriesList = [resultant,moment,force,couple,pressure];
     const controls = new Map(seriesList.map(s => [s.name,s.check]));
     controls.set(contour,get("show-pload-contour"));
     let data = null, totals = null, loads = null, page = 0, filtered = [];
@@ -190,7 +199,7 @@
         const arrow = WingLoadGlyphs.vectorArrow(e.vector, {scale,diag:state.diag});
         if (!arrow.length) continue;
         // A second arrowhead distinguishes the right-hand moment axis.
-        if (s === moment) {
+        if (s === moment || s === couple) {
           const shift = arrow[1].map(x => .18*x);
           for (const v of arrow.slice(2)) arrow.push(xyz.map(i => v[i]-shift[i]));
         }
@@ -214,7 +223,10 @@
         const delta = state.panelExplosion?.offsetElement(e.eid);
         for (const j of xyz) {
           point[j] += delta?.[j] || 0;
-          for (const n of e.nodes) point[j] += (positions[3*n+j]-state.baseline[3*n+j])/e.nodes.length;
+          for (let i=0;i<e.nodes.length;i++) {
+            const at=3*e.nodes[i]+j;
+            point[j] += (positions[at]-state.baseline[at]) * (e.weights?.[i] ?? 1/e.nodes.length);
+          }
         }
       }
       return point;
@@ -232,7 +244,7 @@
           if (scale) for (const j of xyz) point[j] += scale*e.vector[(j+1)%3];
           const components = () => "(" + e.vector.map(v => eng(v,5)).join(", ") + ")";
           const text = s === pressure ? "p " + eng(e.pressure,5) :
-            (s === force ? "F " + e.id : s === resultant ? "ΣF" : "ΣM") + " " + components();
+            (s === force ? "F " + e.id : s === couple ? "M " + e.id : s === resultant ? "ΣF" : "ΣM") + " " + components();
           items.push({kind:"pload",id:s.quantity+i,point,text,color:s.color,quantity:s.quantity});
         }
       }
@@ -292,6 +304,7 @@
     }
     function clear() {
       sections.clear();
+      diagrams.refresh(null);
       for (const name of controls.keys()) {
         for (const m of state.layers.get(name)?.meshes || []) m.dispose(false,true);
         state.layers.delete(name);
@@ -318,7 +331,16 @@
     function showTotals() {
       const body = get("pload-summary").tBodies[0];
       body.replaceChildren();
+      const breakdown = get("global-by-type").tBodies[0];
+      breakdown.replaceChildren();
       if (!totals) return;
+      if (get("global-breakdown").open) {
+        for (const {type,rows,loads} of selection.groups.values()) {
+          const faces=field(rows,state.baseline.length/3).faces;
+          const values=resultants(faces,totals.reference,state.nodeIds,loads);
+          if (values) tableRow(breakdown,type,[...values.force,...values.moment],5);
+        }
+      }
       const {force:f,moment:m} = totals;
       for (const i of xyz) tableRow(body,"XYZ"[i],[f[i],m[i]],6);
       tableRow(body,"|·|",[Math.hypot(...f),Math.hypot(...m)],6);
@@ -345,29 +367,46 @@
     function changeReference() {
       if (!totals || !inputs.every(validInput)) return;
       totals.reference = readReference();
-      totals.moment = momentAbout(data.faces,totals.reference);
+      totals.moment = momentAbout(data.faces,totals.reference,selection.loads);
       totalEntries();
       showTotals();
       redraw(resultant,moment);
     }
     function rebuild() {
       clear();
-      const rows = loads?.pressure_faces || [];
       const setId = loads?.pressure_unselected && selector.value ? Number(selector.value) : null;
+      selection = WingGlobalForces.select(loads,setId,typeInput.value);
+      typeInput.value = selection.type;
+      WingGlobalForces.renderTypes(get("global-load-types"),selection,type=>{
+        typeInput.value=type;
+        selectionChanged();
+      });
+      const {rows,loads:actions,warnings}=selection;
       // A new Study can select a load case before any FE mesh exists.
       data = field(rows, (state.baseline?.length ?? 0)/3, setId);
-      const count = data.faces.length, warnings = [...(loads?.pressure_warnings || [])];
+      const count = data.faces.length, active = !!(count || actions.length);
       if (data.invalid) warnings.push(data.invalid + " invalid pressure faces omitted.");
-      panel.hidden = !count;
-      if (count) {
-        totals = resultants(data.faces, readReference(), state.nodeIds);
+      panel.hidden = !active;
+      get("global-type-panel").hidden = !selection.groups.size;
+      get("pload-cuts").hidden = !count;
+      if (active) {
+        totals = resultants(data.faces, readReference(), state.nodeIds,actions);
         setEntries(pressure,data.faces.map(({row,mean}) => ({
           eid:row.eid, nodes:row.nodes, pressure:mean, vector:row.direction.map(x => x*mean),
           center:finite3(row.center) ? row.center : xyz.map(i =>
             row.nodes.reduce((v,n) => v+state.baseline[3*n+(i+2)%3],0)/row.nodes.length)
         })));
         if (totals) {
-          setEntries(force,totals.elements.map(e => ({...e,vector:e.force})));
+          const forces=totals.elements.map(e=>({...e,vector:e.force})), couples=[];
+          for (const action of actions) {
+            const nodes=Number.isInteger(action.node_index) ? [action.node_index] : action.nodes;
+            const glyph={id:action.gid!=null ? "G"+action.gid : "E"+action.eid, eid:action.eid,
+              nodes,weights:action.weights,center:action.position,type:action.type};
+            if (action.force.some(x=>x!==0)) forces.push({...glyph,vector:action.force});
+            if (action.moment.some(x=>x!==0)) couples.push({...glyph,vector:action.moment});
+          }
+          setEntries(force,forces);
+          setEntries(couple,couples);
           totalEntries();
           if (totals.elements.some(e => e.eid == null))
             warnings.push("Faces without a unique element ID are listed by grid and included in the totals.");
@@ -375,31 +414,41 @@
         const label = count + (count === 1 ? " face" : " faces");
         for (const s of seriesList) {
           s.multiplier = validInput(s.scale) ? s.scale.valueAsNumber : 1;
-          if (s.entries.length) addLayer(s.name,s.title,s.color,label,[]);
+          if (s.entries.length) addLayer(s.name,s.title,s.color,String(s.entries.length),[]);
         }
-        addLayer(contour,"PLOAD pressure","#5070c4",label,[]);
+        if (count) addLayer(contour,"PLOAD pressure","#5070c4",label,[]);
         for (const name of controls.keys()) {
           const layer = state.layers.get(name);
           if (layer) layer.visible = !!state.loadLayerVisibility.get(name);
         }
-        const range = eng(data.min,5) + (data.max === data.min ? "" : " to " + eng(data.max,5));
-        status.textContent = label + " · " + range + " (force / area, deck units). " +
-          (data.peak > 0 ? "Pressure arrows show signed face means." : "All face means are zero.");
+        const parts=[];
+        if (actions.length) parts.push(actions.length+(actions.length===1 ? " applied load" : " applied loads"));
+        if (count) parts.push(label+" · pressure "+eng(data.min,5)+(data.max===data.min ? "" : " to "+eng(data.max,5)));
+        status.textContent=parts.join(" · ");
       } else {
-        status.textContent = state.data?.imported_deck ? "No surface pressures for this load case." : importHint;
+        status.textContent = state.data?.imported_deck ? "No resolved mechanical loads for this selection." : importHint;
       }
-      for (const id of ["pload-ref","pload-totals","pload-element-details"]) get(id).hidden = !totals;
+      for (const id of ["pload-ref","pload-totals","global-axis-panel"]) get(id).hidden = !totals;
+      get("global-breakdown").hidden = !totals || selection.groups.size<2;
+      get("pload-element-details").hidden = !totals?.elements.length;
       warning.hidden = !warnings.length;
       warning.textContent = warnings.join(" ");
       showTotals();
       filterElements();
       sync();
-      if (count) update(currentPositions());
+      if (active) update(currentPositions());
+      if (totals) diagrams.refresh({loads:actions,faces:data.faces,
+        label:(setId==null ? "Case "+state.activeCase : "SID "+setId)+" · "+WingGlobalForces.typeLabel(selection.type)});
+    }
+    function selectionChanged() {
+      rebuild();
+      updateViewportLegends();
+      markStudyViewModified();
     }
     function refresh(source) {
       loads = source;
       const previous = selector.value;
-      const sets = source?.pressure_unselected ? [...new Set((source.pressure_faces || []).map(f=>f.sid))].sort((a,b)=>a-b) : [];
+      const sets = WingGlobalForces.sourceSets(source);
       selector.replaceChildren();
       for (const sid of sets) selector.add(new Option("SID " + sid, sid));
       if (sets.includes(Number(previous))) selector.value = previous;
@@ -411,9 +460,12 @@
       loads = null;
       panel.hidden = true;
       status.textContent = importHint;
-      get("pload-set-row").hidden = warning.hidden = true;
+      get("global-type-panel").hidden = get("pload-set-row").hidden = warning.hidden = true;
+      selection=null;
       if (!preserve) {
         sections.reset();
+        diagrams.reset();
+        typeInput.value="ALL";
         selector.replaceChildren();
         for (const name of controls.keys()) state.loadLayerVisibility.delete(name);
         for (const input of inputs) input.value = "0";
@@ -425,7 +477,8 @@
       sync();
     }
     for (const [name, control] of controls) control.onchange = () => setLayerVisible(name, control.checked);
-    selector.onchange = () => { rebuild(); updateViewportLegends(); markStudyViewModified(); };
+    selector.onchange = selectionChanged;
+    get("global-breakdown").ontoggle = showTotals;
     for (const s of seriesList) {
       s.value.onchange = () => { state.annotations?.invalidate(); markStudyViewModified(); };
       s.scale.oninput = () => {
@@ -446,7 +499,7 @@
     filter.oninput = filterElements;
     get("pload-previous").onclick = () => { page--; showPage(); };
     get("pload-next").onclick = () => { page++; showPage(); };
-    return {refresh, reset, rebuild, update, legend, recolor, sync, labels, hasLabels, summary:()=>totals, sections:sections.snapshot};
+    return {refresh, reset, rebuild, update, legend, recolor, sync, labels, hasLabels, summary:()=>totals, sections:sections.snapshot, axis:diagrams.values};
   }
   return {create, field, resultants, momentAbout};
 });

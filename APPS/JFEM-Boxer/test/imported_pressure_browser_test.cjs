@@ -26,6 +26,8 @@ SUBCASE 20
   LOAD = 120
 SUBCASE 30
   LOAD = 130
+SUBCASE 40
+  LOAD = 140
 BEGIN BULK
 GRID,1,,0.,0.,0.
 GRID,2,,1.,0.,0.
@@ -40,6 +42,10 @@ PLOAD4,110,51,1.,2.,-4.,-7.
 PLOAD2,120,5.,51
 PLOAD,120,-3.,2,5,3
 FORCE,130,3,0,20.,0.,0.,-1.
+PLOAD2,140,5.,51
+PLOAD,140,-3.,2,5,3
+FORCE,140,3,0,4.,1.,0.,0.
+MOMENT,140,4,0,6.,0.,-1.,0.
 ENDDATA
 """
 function export_case(text,name)
@@ -200,6 +206,7 @@ async function checkSections(page){
     const scale=page.locator('#pload-vector-scale'),cases=page.locator('#pload-case-select'),sets=page.locator('#pload-set-select');
     const generalCases=page.locator('#load-case-select');
     const forces=page.locator('#show-pload-forces'),resultant=page.locator('#show-pload-resultant'),moment=page.locator('#show-pload-moment');
+    const couples=page.locator('#show-pload-couples'),coupleValues=page.locator('#show-pload-couple-values');
     const enterReference=async (x,y,z)=>{
       for(const [axis,value] of Object.entries({x,y,z})){
         const field=page.locator('#pload-ref-'+axis);
@@ -235,7 +242,7 @@ async function checkSections(page){
       const labels=state.pressureDisplay.labels(currentPositions()).map(({text,quantity})=>({text,quantity}));
       state.annotations.render(true);
       const visibleLabels=state.annotations.stats.ploadValuesShown||[];
-      const drawn=['PLOAD_FORCES','PLOAD_RESULTANT','PLOAD_MOMENT'].filter(name=>meshes(name).some(m=>m.getTotalVertices()>0));
+      const drawn=['PLOAD_FORCES','PLOAD_COUPLES','PLOAD_RESULTANT','PLOAD_MOMENT'].filter(name=>meshes(name).some(m=>m.getTotalVertices()>0));
       return {arrows,corners,force,moment,reference,elements:elements.map(e=>({eid:e.eid,force:e.force})),
         labels,visibleLabels,drawn,legend:document.getElementById('viewport-legends').innerText,status:document.getElementById('pload-status').innerText};
     });
@@ -418,17 +425,169 @@ async function checkSections(page){
     assert.equal(await cases.inputValue(),'30');
     await goToPloads();
     assert(await vectors.isDisabled() && await contour.isDisabled());
-    const empty=await capture();
+    const point=await capture();
     assert.equal((await sections(page)).trace.length,0);
-    assert.equal(empty.arrows.length+empty.corners.length+empty.drawn.length+empty.labels.length,0);
-    assert.doesNotMatch(empty.legend,/PLOAD/);
+    assert.equal(point.arrows.length+point.corners.length,0);
+    assert.doesNotMatch(point.legend,/PLOAD/);
+    closeVector(point.force,[0,0,-20]);
+    closeVector(point.moment,[-20,20,0]);
+    assert.deepEqual(point.drawn,['PLOAD_FORCES','PLOAD_RESULTANT','PLOAD_MOMENT']);
+    const [grid]=await arrowGeometry('PLOAD_FORCES');
+    closeVector(grid.slice(0,3),[1,0,1]);
+    assert(grid[4]<0);
+    assert.equal(await page.evaluate(()=>JSON.stringify(state.data.load_cases)),source);
+
+    // Mix two pressure cards with a FORCE at GRID 3 and a MOMENT at GRID 4.
+    // The equivalent nodal loads also contain the pressures. Count each load once.
+    await cases.selectOption('40');
+    const radio=type=>page.locator('#global-load-types input[name="global-load-family"][value="'+type+'"]');
+    assert(await radio('ALL').isChecked());
+    await showCuts.uncheck();
+    await couples.check();
+    await coupleValues.check();
+    await page.locator('#show-pload-force-values').check();
+    const allLoads=await capture();
+    closeVector(allLoads.force,[4,0,3.5]);
+    closeVector(allLoads.moment,[2,-6.5,-4]);
+    assert.deepEqual(allLoads.drawn,['PLOAD_FORCES','PLOAD_COUPLES','PLOAD_RESULTANT','PLOAD_MOMENT']);
+    assert(allLoads.labels.some(l=>l.quantity==='force'&&l.text.includes('G3')&&l.text.includes('(4, 0, 0)')));
+    assert(allLoads.labels.some(l=>l.quantity==='couple'&&l.text.includes('G4')&&l.text.includes('(0, -6, 0)')));
+    await page.locator('#global-breakdown summary').click();
+    await page.locator('#global-by-type tbody tr').first().waitFor();
+    const detail=await tableRows('global-by-type');
+    assert.equal(detail.length,4);
+    const byType=Object.fromEntries(detail.map(([name,...rest])=>[name,rest.map(Number)]));
+    closeVector(byType.PLOAD,[0,0,-1.5,-.5,2,0]);
+    closeVector(byType.PLOAD2,[0,0,5,2.5,-2.5,0]);
+    closeVector(byType.FORCE,[4,0,0,0,0,-4]);
+    closeVector(byType.MOMENT,[0,0,0,0,-6,0]);
+    await page.locator('#global-breakdown summary').click();
+
+    for(const type of ['PRESSURE','PLOAD','PLOAD2','FORCE','MOMENT']){
+      await radio(type).check();
+      const selected=await capture();
+      closeVector([...selected.force,...selected.moment],type==='PRESSURE'?[0,0,3.5,2,-.5,0]:byType[type]);
+      assert.equal(selected.arrows.length,type==='PRESSURE'?2:type.startsWith('PLOAD')?1:0);
+      if(type==='FORCE'){
+        assert.deepEqual(selected.drawn,['PLOAD_FORCES','PLOAD_RESULTANT','PLOAD_MOMENT']);
+        const [shaft]=await arrowGeometry('PLOAD_FORCES');
+        closeVector(shaft.slice(0,3),[1,0,1]);
+        assert(shaft[3]===1 && shaft[4]===0 && shaft[5]>1);
+      }
+    }
+    const gridMoment=await capture();
+    assert.deepEqual(gridMoment.drawn,['PLOAD_COUPLES','PLOAD_MOMENT']);
+    const [coupleShaft]=await arrowGeometry('PLOAD_COUPLES');
+    closeVector(coupleShaft.slice(0,3),[1,0,0]);
+    assert(coupleShaft[3]<1 && coupleShaft[4]===0 && coupleShaft[5]===0);
+    await page.locator('#pload-couple-scale').fill('2');
+    const [longer]=await arrowGeometry('PLOAD_COUPLES');
+    assert(Math.abs((longer[3]-1)/(coupleShaft[3]-1)-2)<1e-5);
+    await couples.uncheck();
+    const textMoment=await capture();
+    assert(!textMoment.drawn.includes('PLOAD_COUPLES'));
+    assert(textMoment.visibleLabels.some(label=>label.includes('G4')));
+    await couples.check();
+    await radio('ALL').check();
+
+    const axisPanel=page.locator('#global-axis-panel'),axisToggle=page.locator('#show-global-axis');
+    const plots=page.locator('#global-force-plots'),forcePlot=plots.locator('[data-quantity="force"] svg');
+    const forceComponent=page.locator('#global-force-component'),bendComponent=page.locator('#global-bending-component');
+    const axisValues=()=>page.evaluate(()=>state.pressureDisplay.axis());
+    const axisLine=()=>page.evaluate(()=>state.scene.getMeshByName('GLOBAL_INTEGRATION_AXIS')?.getVerticesData('position')?.slice(0,6));
+    if(!await axisPanel.evaluate(el=>el.open))await axisPanel.locator('summary').click();
+    await forcePlot.waitFor();
+    await page.locator('#global-stations').fill('9');
+    await axisToggle.check();
+    const axisInitial=await axisValues();
+    closeVector(axisInitial.axis,[0,1,0]);
+    closeVector(axisInitial.origin,[0,0,0]);
+    closeVector(Array.from(await axisLine()),[0,0,0,1,0,0]);
+    assert.equal(axisInitial.samples.length,10);
+    const [rootCut,,,,halfCut]=axisInitial.samples;
+    closeVector(rootCut.force,allLoads.force);
+    closeVector(rootCut.moment,allLoads.moment);
+    // Above y=0.5 the remaining quad and triangle areas are 1/2 and 1/8.
+    assert.equal(halfCut.s,.5);
+    closeVector(halfCut.force,[4,0,2.125]);
+    closeVector(halfCut.bending,[.5625,0,-2]);
+    assert(Math.abs(halfCut.torsion+6.8125)<1e-8);
+    const [atTip,pastTip]=axisInitial.samples.slice(-2);
+    assert.deepEqual([atTip.s,atTip.side,pastTip.s,pastTip.side],[1,'inclusive',1,'outboard']);
+    closeVector(atTip.force,[4,0,0]);
+    closeVector(atTip.moment,[0,-6,0]);
+    closeVector(pastTip.force,[0,0,0]);
+    closeVector(pastTip.moment,[0,0,0]);
+    assert.equal(await plots.locator('svg .gf-series').count(),3);
+    await forceComponent.selectOption('z');
+    await bendComponent.selectOption('x');
+    await forcePlot.press('End');
+    await forcePlot.press('ArrowLeft');
+    assert.match(await plots.locator('[data-quantity="torsion"] output').innerText(),/T = -6/);
+    for(let i=0;i<4;i++)await forcePlot.press('ArrowLeft');
+    assert.match(await plots.locator('[data-quantity="force"] output').innerText(),/Fz = 2\.125/);
+    assert.match(await plots.locator('[data-quantity="bending"] output').innerText(),/Bx = 0\.5625/);
+    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#global-force-csv').click()]);
+    const csv=fs.readFileSync(await download.path(),'utf8').trim().split(/\r?\n/);
+    assert.equal(csv.length,11);
+    assert.deepEqual(csv.slice(-2).map(row=>row.split(',').slice(0,2)),[['1','inclusive'],['1','outboard']]);
+
+    // Changing the overall moment reference leaves all station axes unchanged.
+    await enterReference(1,1,0);
+    closeVector((await capture()).moment,[-1.5,-3,0]);
+    assert.deepEqual(await axisValues(),axisInitial);
+    await page.locator('#global-origin-copy').click();
+    closeVector((await axisValues()).origin,[1,1,0]);
+    await page.locator('#global-axis-reset').click();
+    await page.locator('#global-axis-y').fill('0');
+    assert.equal((await axisValues())??null,null);
+    assert.equal(await plots.locator('svg .gf-series').count(),0);
+    assert.match(await page.locator('#global-axis-status').innerText(),/axis/i);
+    await page.locator('#global-axis-z').fill('2');
+    await page.locator('#global-axis-y').fill('2');
+    await page.locator('#global-stations').fill('13');
+    const oblique=await axisValues();
+    closeVector(oblique.axis,[0,Math.SQRT1_2,Math.SQRT1_2]);
+    closeVector(oblique.samples[0].bending,[2,-1.25,1.25]);
+    assert(Math.abs(oblique.samples[0].torsion+10.5*Math.SQRT1_2)<1e-8);
+
+    await radio('MOMENT').check();
+    await page.locator('#global-origin-x').fill('.25');
+    const savedValues=await axisValues();
+    closeVector(savedValues.samples[0].force,[0,0,0]);
+    closeVector(savedValues.samples[0].moment,[0,-6,0]);
+    const globalView=await page.evaluate(()=>{
+      const view=WingWorkspace.captureView(document,state,workspaceUI);
+      WingWorkspace.validateView(view);
+      return view;
+    });
+    await radio('ALL').check();
+    await axisToggle.uncheck();
+    assert.equal(await axisLine(),undefined);
+    await page.locator('#global-axis-reset').click();
+    await forceComponent.selectOption('magnitude');
+    await bendComponent.selectOption('magnitude');
+    await page.locator('#pload-couple-scale').fill('1');
+    await couples.uncheck();await coupleValues.uncheck();
+    await page.evaluate(view=>restoreWorkspaceView(view),globalView);
+    assert(await radio('MOMENT').isChecked());
+    assert(await couples.isChecked() && await coupleValues.isChecked() && await axisToggle.isChecked());
+    assert.equal(await page.locator('#pload-couple-scale').inputValue(),'2');
+    assert.equal(await forceComponent.inputValue(),'z');
+    assert.equal(await bendComponent.inputValue(),'x');
+    assert.deepEqual(await axisValues(),savedValues);
+    assert(await axisLine());
+    await axisPanel.locator('summary').click();
     assert.equal(await page.evaluate(()=>JSON.stringify(state.data.load_cases)),source);
 
     await load('punch');
+    assert.equal(await axisLine(),undefined);
     assert(await sets.isVisible());
-    assert.deepEqual(await sets.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),['110','120']);
-    await vectors.check();await contour.check();
+    assert.deepEqual(await sets.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),['110','120','130','140']);
+    await sets.selectOption('130');
+    closeVector((await capture()).force,[0,0,-20]);
     await sets.selectOption('120');
+    await vectors.check();await contour.check();
     if(!await showCuts.isVisible())await page.locator('#pload-cuts summary').click();
     await showCuts.check();
     await setCut(page,{nx:1,ny:2,nz:-1,x:.25,y:.375,z:.25,count:2,step:.25,scale:1.75});
@@ -511,7 +670,7 @@ async function checkSections(page){
     assert.equal(reset.arrows.length+reset.corners.length+reset.drawn.length+reset.labels.length,0);
     assert.doesNotMatch(reset.legend,/PLOAD/);
     assert.deepEqual(errors,[]);
-    console.log('Utils / PLOADS passed (PLOAD, PLOAD2, PLOAD4, pressure sections, forces and moments, annotations, cases, deformation, punch sets, Study restore, replacement).');
+    console.log('Global Forces passed (pressure sections, FORCE, MOMENT, filters, axis diagrams, annotations, cases, deformation, punch sets, Study restore, replacement).');
   } finally {
     await browser?.close();
     fs.rmSync(out,{recursive:true,force:true});

@@ -153,7 +153,6 @@ function imported_pressure_face(native,model,index,X,card,factor,owners)
     # The native parser expands both THRU formats. It normalizes PLOAD2 to
     # uniform PLOAD4 records without the PLOAD4 CID / SORL fields.
     kind=eid===nothing ? "PLOAD" : haskey(card,"SORL") ? "PLOAD4" : "PLOAD2"
-    get(card,"SORL","SURF")=="LINE" && throw(ArgumentError("line loads are not surface pressures"))
     solid=nothing
     if eid===nothing
         grids=card["NODES"]
@@ -201,19 +200,25 @@ function imported_pressure_face(native,model,index,X,card,factor,owners)
     end
     corners=get(card,"PCORNER",nothing)
     pressure=factor .* (corners===nothing ? fill(Float64(card["P"]),nc) : Float64.(corners[1:nc]))
+    # Solid P2..Pn follow the outward normal from G1. Our integration nodes
+    # wind inward to represent positive pressure, so reverse that tail too.
+    solid!==nothing && corners!==nothing && reverse!(pressure,2,nc)
     all(isfinite,direction) && all(isfinite,pressure) || throw(ArgumentError("nonfinite pressure or direction"))
     result=pressure_integral(Val(n),X,n>4 ? indices : nodes,pressure,prescribed ? Tuple(direction) : nothing,planar)
-    Dict{String,Any}("type"=>kind,"sid"=>sid,"eid"=>eid,"nodes"=>nodes.-1,
+    face=Dict{String,Any}("type"=>kind,"sid"=>sid,"eid"=>eid,"nodes"=>nodes.-1,
+                     "prescribed"=>prescribed,
                      "pressures"=>pressure,"direction"=>direction,
                      "area"=>result.area,"center"=>result.center,"force"=>result.force,
                      "moment"=>result.moment,"moment_center"=>result.moment_center,
                      "local_normal"=>!planar && !prescribed)
+    n>4 && (face["shape_nodes"]=indices.-1)
+    face
 end
 
 function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
     faces=loads["pressure_faces"]=Dict{String,Any}[]
     warnings=loads["pressure_warnings"]=String[]
-    loads["pressure_unselected"]=false
+    loads["pressure_unselected"]=unselected
     cards=Iterators.flatten((get(model,"PLOAD4s",()),get(model,"PLOADs",())))
     isempty(cards) && return
     load===nothing && !unselected && return
@@ -223,16 +228,24 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
         push!(warnings,sprint(showerror,err))
         return
     end
-    loads["pressure_unselected"]=unselected
     owners=pressure_grid_owners(model,scales,unselected)
     # Sum coincident parallel pressures in the same corner ordering. For a
     # bulk-only deck each raw SID remains individually selectable by the UI.
     seen=Dict{Tuple{Int,NTuple{4,Int}},Vector{Int}}()
-    skipped=0
+    # Keep the original contributions for type filters only when combining
+    # different families or SIDs would otherwise lose their provenance.
+    originals=Dict{String,Any}[]
+    merged=BitSet()
+    mixed=false
+    skipped=0;line_count=0
     for card in cards
         sid=Int(card["SID"])
         factor=unselected ? 1.0 : get(scales,sid,0.0)
         iszero(factor) && continue
+        if get(card,"SORL","SURF")=="LINE"
+            line_count+=1
+            continue
+        end
         face=try
             imported_pressure_face(native,model,index,X,card,factor,owners)
         catch err
@@ -244,6 +257,7 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
             end
             continue
         end
+        push!(originals,face)
         key=(unselected ? sid : 0,pressure_face_key(face["nodes"]))
         group=get!(Vector{Int},seen,key)
         previous=findfirst(group) do i
@@ -251,6 +265,7 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
             # Parallel at the centre does not imply the same traction field
             # on a warped face. Also keep coincident, distinct elements apart.
             face["eid"]==other["eid"] &&
+                get(face,"shape_nodes",nothing)==get(other,"shape_nodes",nothing) &&
                 other["local_normal"]==face["local_normal"] &&
                 norm3(cross3(other["direction"],face["direction"]))<=1.e-12
         end
@@ -258,7 +273,13 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
             push!(faces,face)
             push!(group,length(faces))
         else
-            other=faces[group[previous]]
+            i=group[previous]
+            if !(i in merged)
+                faces[i]=deepcopy(faces[i])
+                push!(merged,i)
+            end
+            other=faces[i]
+            mixed |= other["type"]!=face["type"] || other["sid"]!=sid
             alignment=dot(other["direction"],face["direction"])
             order=Int[findfirst(==(i),face["nodes"]) for i in other["nodes"]]
             other["pressures"] .+= sign(alignment) .* face["pressures"][order]
@@ -271,6 +292,7 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
         end
     end
     skipped>5 && push!(warnings,"$(skipped-5) more pressure faces skipped.")
+    line_count>0 && push!(warnings,"PLOAD4 LINE entries ($line_count) are edge loads. Inspect them under Global Forces.")
     if any(group->length(group)>1 && count(i->!all(iszero,faces[i]["pressures"]),group)>1,values(seen))
         push!(warnings,"Coincident pressures with distinct owners or directions are drawn separately.")
     end
@@ -286,6 +308,9 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
         for key in ("force","moment","moment_center")
             fill!(face[key],0.)
         end
+    end
+    if mixed || !all(keep)
+        loads["pressure_by_type"]=originals
     end
     deleteat!(faces,.!keep)
     if !isempty(faces) && !loads["available"]

@@ -281,6 +281,11 @@ function imported_model(native,source,p;cards=Dict())
     params["materials.allowables"]=[Dict(key=>value for (key,value) in row if key!="origin") for row in get(params,"materials.allowables",Any[])
         if !(get(row,"origin",nothing)==AL2024_DEFAULT_ORIGIN&&get(row,"mode",nothing)=="stress"&&get(row,"stress",nothing)==AL2024_DESIGN_ALLOWABLE)]
     params["output.title"]=source["name"];params["output.solution"]=string(native["SOL"])
+    # The native parser folds beam load types, omits SLOAD and fills blank
+    # pressures. Preserve these display-only distinctions for Global Forces.
+    haskey(cards,"PLOAD1") && (native["_display_pload1"]=cards["PLOAD1"])
+    haskey(cards,"SLOAD") && (native["_display_sload"]=cards["SLOAD"])
+    imported_line_masks!(native,cards)
     params["imported.native"]=native;params["imported.source"]=source
     params["imported.entity_sources"]=imported_entity_sources(cards)
     subs=native["CASE_CONTROL"]["SUBCASES"]
@@ -323,6 +328,7 @@ function imported_model(native,source,p;cards=Dict())
     push!(warnings,"Imported input has no declared unit system. Viewer units assume metres, newtons, kilograms and pascals; no conversion is performed.")
     params["imported.warnings"]=warnings;params["imported.unsupported_visual_cards"]=unsupported
     params["imported.inventory"]=Dict(key=>length(value) for (key,value) in cards)
+    params["imported.excluded_static_loads"]=imported_static_omissions(native,cards)
     wing=make_wing(p);grid=BoxGrid(wing,[.2,.55],[0.,1.],1,[0,1],fill(.2,2,2),fill(.55,2,2),zeros(Int,2,2),Int[])
     spc=sort!(unique([index[Int(gid)] for row in native["SPC1s"] for gid in get(row,"G",get(row,"NODES",Int[])) if haskey(index,Int(gid))]))
     model=Model(params,wing,grid,ids,xyz,[(-2,i,-1) for i in eachindex(ids)],length(ids),groups,RBE3Spider[],spc,Float64[],Int[],0,Int[],Float64[],[("Source",source["name"]),("Analysis",get(get(native,"abaqus_import",Dict()),"analysis_ready",true) ? "SOL $(native["SOL"])" : "Mesh only; analysis is not defined")],[("Native parser","Original identifiers and case control retained",true)])
@@ -339,6 +345,18 @@ function imported_display_bbox(m)
     end
     any(!isfinite,lo)&&return bbox_of(m)
     Dict{String,Any}("min"=>lo,"max"=>hi)
+end
+
+# One double-precision GRID buffer shared across all cuts and cases. Using
+# rounded viewport coordinates can split a point load from its own station.
+function imported_force_grid(m,cases)
+    any(c->!isempty(get(c["loads"],"pressure_faces",())) ||
+           !isempty(get(c["loads"],"external_loads",())),cases) || return nothing
+    io=IOBuffer(;sizehint=8*length(m.xyz))
+    for x in m.xyz
+        write(io,htol(Float64(x)))
+    end
+    Blob(take!(io))
 end
 
 function imported_mesh_payload(m)
@@ -380,7 +398,8 @@ function imported_mesh_payload(m)
             "allowables"=>deepcopy(get(params,"materials.allowables",Any[])),
             "note"=>"Elastic material data comes from the imported model. Study allowables are editable assessment criteria and do not modify the source deck."),
         "imported_signature"=>source["signature"],"imported_deck"=>Dict("signature"=>source["signature"],"name"=>source["name"],"source_format"=>get(source,"format","reference"),"analysis_ready"=>ready,"solution"=>(ready ? params["output.solution"] : ""),"solution_label"=>(ready ? "SOL "*params["output.solution"] : "Mesh only - analysis not defined"),"abaqus"=>abaqus,"cases"=>[Dict(k=>v for (k,v) in row if k!="spc") for row in params["imported.cases"]],"warnings"=>vcat(params["imported.warnings"],coordinates["warnings"]),"unsupported_visual_cards"=>params["imported.unsupported_visual_cards"],"card_inventory"=>params["imported.inventory"],"unprocessed_cards"=>unprocessed,"source_card_count"=>source_card_count,"parsed_card_count"=>parsed_card_count,"case_control"=>get(params,"imported.case_control",Dict())),
-        "nodes"=>Dict("count"=>length(m.node_ids),"n_structural"=>m.n_struct,"ids"=>blob_i32(m.node_ids),"xyz"=>blob_f32(m.xyz)),"groups"=>groups,"imported_buffers"=>buffers,
+        "nodes"=>Dict("count"=>length(m.node_ids),"n_structural"=>m.n_struct,"ids"=>blob_i32(m.node_ids),"xyz"=>blob_f32(m.xyz),
+            "force_xyz64"=>imported_force_grid(m,cases)),"groups"=>groups,"imported_buffers"=>buffers,
         "rbe3"=>rbe,"fuel_rbe3"=>deepcopy(emptyspider),"imported_connections"=>imported_connection_payload(native,index;source_entities=get(params,"imported.entity_sources",Dict())),"spc"=>imported_supports(m),
         "coordinate_systems"=>coordinates,"solid_boundary"=>imported_solid_boundary(native,index),
         "aero"=>Dict("count"=>0,"sections"=>Any[],"n_loop"=>0,"xyz"=>blob_f32(Float64[]),"conn"=>blob_i32(Int[]),"n_per_node"=>0,"map"=>blob_i32(Int[]),"weights"=>blob_f32(Float64[])),
@@ -500,6 +519,8 @@ function imported_prepare_loads!(native,m)
     # Reuse them for shared load sets (especially SOL105 preload/result pairs).
     # Only the case-specific explanatory note is copied; no solve is performed.
     resolved=Dict{Union{Nothing,Int},Dict{String,Any}}()
+    catalog=imported_external_catalog(model,get(m.params,"imported.excluded_static_loads",Dict()))
+    controls=Dict(spec["id"]=>spec["case_control"] for spec in m.params["imported.cases"])
     # Inspect unselected SIDs separately only if the entire deck has no load
     # selection. An unloaded case beside a loaded one must stay empty.
     raw_pressures=all(m.params["imported.cases"]) do spec
@@ -534,8 +555,11 @@ function imported_prepare_loads!(native,m)
                 result["available"]=false
             end
             imported_pressure_faces!(result,native,model,index,X,load,raw_pressures)
+            imported_external_loads!(result,native,model,index,X,load,raw_pressures,catalog)
+            imported_global_beam_loads!(result,native,model,index,X,load,raw_pressures)
             result
         end)
+        imported_force_case_warnings!(loads,controls[get(spec,"load_source_case_id",sid)])
         if loads["available"]
             get(spec,"load_source_case_id",sid)!=sid&&(loads["note"]*=" Loads belong to static preload subcase $(spec["load_source_case_id"]).")
             any(haskey(row,key) for key in ("TEMP","TEMPERATURE"))&&(loads["note"]*=" Thermal equivalent loads are computed by the solver; they are not included in these arrows.")
@@ -551,6 +575,8 @@ end
 include("reference_import_solids.jl")
 include("reference_import_cases.jl")
 include("reference_import_pressures.jl")
+include("reference_import_forces.jl")
+include("reference_import_beam_accel.jl")
 include("reference_import_analysis.jl")
 
 imported_public_params(m)=Dict(k=>v for (k,v) in m.params if !startswith(k,"imported."))

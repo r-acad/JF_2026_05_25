@@ -58,11 +58,20 @@ function imported_load_selection(native,model,control)
         push!(warnings,sprint(showerror,err));Dict{Int,Float64}()
     end
     counts=Dict{Tuple{String,Int},Int}()
-    for (key,fallback) in (("FORCEs","FORCE"),("MOMENTs","MOMENT"),("PLOAD4s","PLOAD4/PLOAD2"),("PLOADs","PLOAD"),("PLOAD1s","PLOAD1"),("GRAVs","GRAV"),("RFORCEs","RFORCE"),("ACCEL1s","ACCEL1"),("ACCELs","ACCEL"),("SPCDs","SPCD"),("LOAD_COMBOS","LOAD"))
+    for (key,fallback) in (("FORCEs","FORCE"),("MOMENTs","MOMENT"),
+            ("FORCE1s","FORCE1"),("FORCE2s","FORCE2"),("MOMENT1s","MOMENT1"),("MOMENT2s","MOMENT2"),
+            ("PLOAD4s","PLOAD4/PLOAD2"),("PLOADs","PLOAD"),("PLOAD1s","PLOAD1"),("GRAVs","GRAV"),
+            ("RFORCEs","RFORCE"),("ACCEL1s","ACCEL1"),("ACCELs","ACCEL"),("SPCDs","SPCD"),("LOAD_COMBOS","LOAD"))
         for row in get(model,key,[])
             sid=Int(row["SID"]);haskey(scales,sid)||continue
             pair=(String(get(row,"TYPE",fallback)),sid);counts[pair]=get(counts,pair,0)+1
         end
+    end
+    for card in get(model,"_display_sload",())
+        sid=imported_raw_load_sid(card)
+        haskey(scales,sid) || continue
+        pair=("SLOAD",sid)
+        counts[pair]=get(counts,pair,0)+1
     end
     rows=[Dict{String,Any}("type"=>kind,"set_id"=>sid,"count"=>count,"scale"=>scales[sid]) for ((kind,sid),count) in sort!(collect(counts);by=first)]
     load_id!==nothing&&isempty(rows)&&push!(warnings,"LOAD $load_id has no recognized source load entries; inspect the source and unsupported-card diagnostics.")
