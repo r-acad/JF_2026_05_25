@@ -256,6 +256,7 @@ async function checkSections(page){
     assert.equal(await page.locator('#panel-displayloads #show-pload-vectors').count(),0);
     await page.locator('#panel-displayloads [data-workspace-target="ploads"]').click();
     assert(await page.locator('#panel-ploads').isVisible());
+    assert.match(await page.locator('#tab-ploads').innerText(),/Global Loads/i);
     assert(await vectors.isVisible() && await contour.isVisible() && await sets.isHidden());
     assert(!await vectors.isChecked() && !await contour.isChecked());
     const source=await page.evaluate(()=>JSON.stringify(state.data.load_cases));
@@ -490,6 +491,50 @@ async function checkSections(page){
     await couples.check();
     await radio('ALL').check();
 
+    // Components are independent of total arrows and share their scale. Read
+    // the actual GPU input in FE coordinates, including the second moment head.
+    const component=(axis,choice)=>page.locator('#global-vector-'+axis+'-'+choice);
+    const componentLabels=page.locator('#show-global-component-values');
+    const componentMeshes=()=>page.evaluate(()=>{
+      const entries=state.scene.meshes.filter(m=>/^GLOBAL_(FORCE|MOMENT)_[XYZ]$/.test(m.name));
+      const out={};
+      for (const mesh of entries) {
+        if(out[mesh.name])throw new Error('Duplicate component '+mesh.name);
+        const [y,z,x,ty,tz,tx]=mesh.getVerticesData('position');
+        out[mesh.name]={origin:[x,y,z],vector:[tx-x,ty-y,tz-z],vertices:mesh.getTotalVertices()};
+      }
+      return out;
+    });
+    assert.deepEqual(await componentMeshes(),{});
+    const [[, , ,sumY,sumZ,sumX]]=await arrowGeometry('PLOAD_RESULTANT');
+    const [[, , ,torqueY,torqueZ,torqueX]]=await arrowGeometry('PLOAD_MOMENT');
+    await resultant.uncheck();await moment.uncheck();
+    await component('x','force').check();
+    await component('z','moment').check();
+    const separate=await componentMeshes();
+    assert.deepEqual(Object.keys(separate).sort(),['GLOBAL_FORCE_X','GLOBAL_MOMENT_Z']);
+    closeVector(separate.GLOBAL_FORCE_X.vector,[sumX,0,0]);
+    closeVector(separate.GLOBAL_MOMENT_Z.vector,[0,0,torqueZ]);
+    assert.equal(separate.GLOBAL_FORCE_X.vertices,6);
+    assert.equal(separate.GLOBAL_MOMENT_Z.vertices,10);
+    assert.deepEqual((await capture()).drawn,['PLOAD_FORCES','PLOAD_COUPLES']);
+    await componentLabels.check();
+    const compText=async()=>(await capture()).labels.filter(l=>l.quantity.endsWith('-component')).map(l=>l.text);
+    assert.deepEqual(await compText(),['Fx = 4','Mz = -4']);
+    await component('x','both').check();await component('y','both').check();await component('z','both').check();
+    const together=await componentMeshes();
+    assert.equal(Object.keys(together).length,5); // Fy is zero
+    closeVector(together.GLOBAL_MOMENT_X.vector,[torqueX,0,0]);
+    closeVector(together.GLOBAL_MOMENT_Y.vector,[0,torqueY,0]);
+    closeVector(together.GLOBAL_FORCE_Z.vector,[0,0,sumZ]);
+    await page.locator('#pload-resultant-scale').fill('3.4');
+    const doubled=await componentMeshes();
+    assert(Math.abs(doubled.GLOBAL_FORCE_X.vector[0]/sumX-2)<1e-5);
+    assert.deepEqual(doubled.GLOBAL_MOMENT_X,together.GLOBAL_MOMENT_X);
+    await page.locator('#pload-resultant-scale').fill('1.7');
+    await resultant.check();await moment.check();
+    assert.deepEqual(await componentMeshes(),together);
+
     const axisPanel=page.locator('#global-axis-panel'),axisToggle=page.locator('#show-global-axis');
     const plots=page.locator('#global-force-plots'),forcePlot=plots.locator('[data-quantity="force"] svg');
     const forceComponent=page.locator('#global-force-component'),bendComponent=page.locator('#global-bending-component');
@@ -532,9 +577,43 @@ async function checkSections(page){
     assert.equal(csv.length,11);
     assert.deepEqual(csv.slice(-2).map(row=>row.split(',').slice(0,2)),[['1','inclusive'],['1','outboard']]);
 
+    const light=page.locator('#global-plots-light');
+    const exportPlot=async(id,quantities,background)=>{
+      const [file]=await Promise.all([page.waitForEvent('download'),page.locator('#'+id).click()]);
+      assert.match(file.suggestedFilename(),/\.svg$/);
+      const xml=fs.readFileSync(await file.path(),'utf8');
+      const layout=await page.evaluate(text=>{
+        const doc=new DOMParser().parseFromString(text,'image/svg+xml');
+        if(doc.querySelector('parsererror'))throw Error('Invalid SVG export');
+        return {quantities:Array.from(doc.querySelectorAll('g[data-quantity]'),g=>g.getAttribute('data-quantity')),
+          background:doc.querySelector('rect').getAttribute('fill'),
+          paths:[...doc.querySelectorAll('path.gf-series')].map(p=>p.getAttribute('d')),
+          decorations:doc.querySelectorAll('script,foreignObject,.gf-cursor,image').length};
+      },xml);
+      assert.equal(layout.background,background);
+      assert.deepEqual(layout.quantities,quantities);
+      assert.equal(layout.paths.length,quantities.length);
+      assert(layout.paths.every(d=>(d.match(/[ML]/g)||[]).length===10 && !/NaN|Infinity/.test(d)));
+      assert.equal(layout.decorations,0);
+      assert.match(xml,/Case 40/);
+      return xml;
+    };
+    assert(!await light.isChecked());
+    await exportPlot('global-torsion-svg',['torsion'],'#111c27');
+    await light.check();
+    await forceComponent.selectOption('shear');
+    assert.match(await exportPlot('global-plots-svg',['force','bending','torsion'],'#ffffff'),/Shear force/);
+    await exportPlot('global-force-svg',['force'],'#ffffff');
+    assert.match(await exportPlot('global-bending-svg',['bending'],'#ffffff'),/Bx/);
+    assert.deepEqual(await axisValues(),axisInitial);
+
     // Changing the overall moment reference leaves all station axes unchanged.
     await enterReference(1,1,0);
     closeVector((await capture()).moment,[-1.5,-3,0]);
+    const shiftedComponents=await componentMeshes();
+    assert(!shiftedComponents.GLOBAL_MOMENT_Z);
+    assert(shiftedComponents.GLOBAL_MOMENT_X.vector[0]<0);
+    for (const item of Object.values(shiftedComponents)) closeVector(item.origin,[1,1,0]);
     assert.deepEqual(await axisValues(),axisInitial);
     await page.locator('#global-origin-copy').click();
     closeVector((await axisValues()).origin,[1,1,0]);
@@ -550,6 +629,12 @@ async function checkSections(page){
     closeVector(oblique.axis,[0,Math.SQRT1_2,Math.SQRT1_2]);
     closeVector(oblique.samples[0].bending,[2,-1.25,1.25]);
     assert(Math.abs(oblique.samples[0].torsion+10.5*Math.SQRT1_2)<1e-8);
+    await forcePlot.press('Home');
+    const shear=Number(await plots.locator('[data-quantity="force"] output strong').getAttribute('title'));
+    assert(Math.abs(shear-Math.hypot(4,3.5*Math.SQRT1_2))<1e-9);
+    await forceComponent.selectOption('z');
+    await component('x','force').check();
+    await component('z','off').check();
 
     await radio('MOMENT').check();
     await page.locator('#global-origin-x').fill('.25');
@@ -562,6 +647,7 @@ async function checkSections(page){
       return view;
     });
     await radio('ALL').check();
+    await light.uncheck();await componentLabels.uncheck();await component('y','off').check();
     await axisToggle.uncheck();
     assert.equal(await axisLine(),undefined);
     await page.locator('#global-axis-reset').click();
@@ -571,6 +657,10 @@ async function checkSections(page){
     await couples.uncheck();await coupleValues.uncheck();
     await page.evaluate(view=>restoreWorkspaceView(view),globalView);
     assert(await radio('MOMENT').isChecked());
+    assert(await light.isChecked() && await plots.locator('.gf-diagrams.gf-light').isVisible());
+    assert(await componentLabels.isChecked() && await component('x','force').isChecked() && await component('y','both').isChecked());
+    assert.deepEqual(Object.keys(await componentMeshes()),['GLOBAL_MOMENT_Y']);
+    assert.deepEqual(await compText(),['My = -6']);
     assert(await couples.isChecked() && await coupleValues.isChecked() && await axisToggle.isChecked());
     assert.equal(await page.locator('#pload-couple-scale').inputValue(),'2');
     assert.equal(await forceComponent.inputValue(),'z');
@@ -581,6 +671,8 @@ async function checkSections(page){
     assert.equal(await page.evaluate(()=>JSON.stringify(state.data.load_cases)),source);
 
     await load('punch');
+    assert(!await componentLabels.isChecked() && !await light.isChecked());
+    assert.deepEqual(await componentMeshes(),{});
     assert.equal(await axisLine(),undefined);
     assert(await sets.isVisible());
     assert.deepEqual(await sets.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),['110','120','130','140']);
@@ -670,7 +762,7 @@ async function checkSections(page){
     assert.equal(reset.arrows.length+reset.corners.length+reset.drawn.length+reset.labels.length,0);
     assert.doesNotMatch(reset.legend,/PLOAD/);
     assert.deepEqual(errors,[]);
-    console.log('Global Forces passed (pressure sections, FORCE, MOMENT, filters, axis diagrams, annotations, cases, deformation, punch sets, Study restore, replacement).');
+    console.log('Global Loads passed (components, SVG, light mode, shear, pressure sections, FORCE, MOMENT, filters, diagrams, annotations, cases, deformation, punch sets, Study restore, replacement).');
   } finally {
     await browser?.close();
     fs.rmSync(out,{recursive:true,force:true});

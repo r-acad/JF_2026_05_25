@@ -34,7 +34,7 @@ function imported_force_case_warnings!(loads,control)
     warnings=loads["external_warnings"]=copy(loads["external_warnings"])
     for key in ("DLOAD","LOADSET")
         sid=imported_case_selector(control,key)
-        sid!==nothing && sid>0 && push!(warnings,"$key=$sid excluded. Global Forces covers static mechanical load sets only.")
+        sid!==nothing && sid>0 && push!(warnings,"$key=$sid excluded. Global Loads covers static mechanical load sets only.")
     end
     for key in ("TEMP","TEMPERATURE")
         sid=imported_case_selector(control,key)

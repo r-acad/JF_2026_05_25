@@ -7,14 +7,27 @@
 })(globalThis,function(){
   "use strict";
   const specs=[
-    {key:"force",title:"Total force",symbol:"F",color:"#63ddb1"},
-    {key:"bending",title:"Bending moment",symbol:"B",color:"#f7bd66"},
-    {key:"torsion",title:"Torsion",symbol:"T",color:"#c7a0ff"}
+    {key:"force",title:"Total force",symbol:"F"},
+    {key:"bending",title:"Bending moment",symbol:"B"},
+    {key:"torsion",title:"Torsion",symbol:"T"}
   ];
+  const dark={background:"#111c27",text:"#e0eaf2",muted:"#aec2d3",grid:"#293f53",zero:"#7894ab",
+    force:"#63ddb1",bending:"#f7bd66",torsion:"#c7a0ff"};
+  const light={background:"#ffffff",text:"#20384d",muted:"#415b70",grid:"#dce5ec",zero:"#718394",
+    force:"#00785b",bending:"#a95b00",torsion:"#7b3fb0"};
 
-  function value(sample,key,component="magnitude"){
+  function value(sample,key,component="magnitude",axis){
     if(key==="torsion")return sample.torsion;
     const vector=sample[key];
+    if(component==="shear"){
+      // The integration axis is a unit vector. The cross product avoids
+      // subtracting nearly equal squared magnitudes for mostly axial loads.
+      const [x,y,z]=vector,[a,b,c]=axis;
+      // Suppress roundoff on collinear cuts without losing a real small
+      // transverse load next to a much larger axial one.
+      const diff=(p,q)=>Math.abs(p-q)<=8*Number.EPSILON*(Math.abs(p)+Math.abs(q)) ? 0 : p-q;
+      return Math.hypot(diff(y*c,z*b),diff(z*a,x*c),diff(x*b,y*a));
+    }
     return component==="magnitude" ? Math.hypot(...vector) : vector["xyz".indexOf(component)];
   }
 
@@ -62,31 +75,49 @@
     };
     let data=null,index=0,lastWidth=0;
     const body=element("div","gf-diagrams"),tools=element("div","gf-plot-tools");
-    const label=element("strong"),save=element("button","mini","Export CSV");
-    save.type="button";save.id="global-force-csv";
-    save.title="Save every station, including all force and moment components in deck units.";
-    save.onclick=()=>{
-      if(!data)return;
-      const url=win.URL.createObjectURL(new win.Blob([csv(data)],{type:"text/csv;charset=utf-8"}));
+    const label=element("strong"),theme=element("label"),toggle=element("input");
+    toggle.type="checkbox";toggle.id="global-plots-light";
+    toggle.onchange=()=>{redraw();onChange();};
+    theme.append(toggle,doc.createTextNode("Light mode"));
+    const palette=()=>toggle.checked ? light : dark;
+    function download(file,content,type){
+      const url=win.URL.createObjectURL(new win.Blob([content],{type:type+";charset=utf-8"}));
       const link=element("a");
-      link.href=url;link.download="global-forces-"+String(data.label||"stations").replace(/[^a-z0-9_-]+/gi,"_")+".csv";
+      link.href=url;link.download=file;
       link.click();win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
-    };
-    tools.append(label,save);
+    }
+    const fileLabel=()=>String(data.label||"stations").replace(/[^a-z0-9_-]+/gi,"_");
+    function saveButton(id,text,title,action){
+      const button=element("button","mini",text);
+      button.type="button";button.id=id;button.title=title;
+      button.onclick=()=>{if(data)action();};
+      return button;
+    }
+    const save=saveButton("global-force-csv","Export CSV",
+      "Save all stations and force and moment components in deck units.",
+      ()=>download("global-forces-"+fileLabel()+".csv",csv(data),"text/csv"));
+    const saveAll=saveButton("global-plots-svg","Export SVG",
+      "Save all three diagrams in one SVG with the current components and colors.",()=>exportSVG(cards));
+    tools.append(label,theme,saveAll,save);
     const grid=element("div","gf-plot-grid"),note=element("p","gf-plot-note");
     body.hidden=true;body.append(tools,grid,note);host.replaceChildren(body);
     const cards=specs.map(spec=>{
       const card=element("section","gf-plot"),head=element("div","gf-plot-heading");
-      card.dataset.quantity=spec.key;card.style.setProperty("--gf-ink",spec.color);
-      head.append(element("strong","",spec.title));
+      card.dataset.quantity=spec.key;
+      head.append(element("strong","",spec.key==="force"?"Force / shear":spec.title));
       let select=null;
       if(spec.key!=="torsion"){
         select=element("select");
         select.id="global-"+spec.key+"-component";
-        select.setAttribute("aria-label",spec.title+" component in BASIC axes");
+        select.setAttribute("aria-label",spec.key==="force"?"Total force, shear or BASIC component":spec.title+" component in BASIC axes");
+        if(spec.key==="force")select.title="Shear is the force perpendicular to the integration axis. X, Y and Z are signed global force components.";
         for(const name of ["magnitude","x","y","z"]){
           const text=name==="magnitude" ? "|"+spec.symbol+"| Magnitude" : spec.symbol+name+" · BASIC "+name.toUpperCase();
           const option=element("option","",text);option.value=name;select.append(option);
+        }
+        if(spec.key==="force"){
+          const shear=element("option","","|V| Shear");
+          shear.value="shear";select.append(shear);
         }
         select.onchange=()=>{redraw();onChange();};head.append(select);
       }else head.append(element("span","","Signed about +axis"));
@@ -94,7 +125,12 @@
       const output=element("output"),station=element("span"),reading=element("strong");
       output.setAttribute("aria-live","off"); // The focused slider announces the sample.
       output.append(station,reading);card.append(head,svg,output);grid.append(card);
-      return {...spec,svg,select,station,reading};
+      const plot={...spec,panel:card,svg,select,station,reading};
+      const title="Export "+(spec.key==="force"?"force or shear":spec.title.toLowerCase())+" diagram as SVG";
+      const saveOne=saveButton("global-"+spec.key+"-svg","SVG",title,()=>exportSVG([plot]));
+      saveOne.setAttribute("aria-label",title);
+      head.append(saveOne);
+      return plot;
     });
 
     function inspect(i){
@@ -115,22 +151,18 @@
       }
     }
 
-    function draw(card,values,{min,max,ticks},left){
-      const {svg,select,symbol}=card;
-      const component=select?.value;
-      card.name=select ? (component==="magnitude" ? "|"+symbol+"|" : symbol+component) : symbol;
-      svg.replaceChildren();
-      svg.setAttribute("aria-label",card.title+" "+card.name+" by station. Use the arrow keys to inspect samples.");
-      svg.setAttribute("aria-valuemax",data.samples.length-1);
-      const width=Math.max(235,svg.clientWidth),height=Math.round(Math.min(340,Math.max(164,width*.5)));
-      svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("height",height);
+    // Both the viewport and exported file use the same samples and scales.
+    // Presentation attributes also work in editors without the app's CSS.
+    function graph(svg,card,width,height,left,exporting=false){
+      const {min,max,ticks}=card.range;
+      const theme=palette(),ink=theme[card.key];
       const right=width-9,top=10,bottom=height-38;
       const a=data.samples[0].s,b=data.samples[data.samples.length-1].s;
       const sx=s=>a===b ? (left+right)/2 : left+(s-a)/(b-a)*(right-left);
       const sy=v=>bottom-(v-min)/(max-min)*(bottom-top);
-      const line=(x1,y1,x2,y2,cls)=>graphic("line",{x1,y1,x2,y2,class:cls});
-      const tick=(x,y,text,anchor)=>graphic("text",{x,y,"text-anchor":anchor},text);
-      const segments=a===b ? 0 : Math.min(10,Math.max(2,Math.floor((right-left)/86)));
+      const line=(x1,y1,x2,y2,cls)=>graphic("line",{x1,y1,x2,y2,class:cls,stroke:cls==="gf-zero"?theme.zero:theme.grid});
+      const tick=(x,y,text,anchor)=>graphic("text",{x,y,"text-anchor":anchor,fill:theme.muted,"font-size":exporting?13:11},text);
+      const segments=a===b ? 0 : Math.min(10,Math.max(2,Math.floor((right-left)/(exporting?102:86))));
       const relative=segments && eng(a,4)===eng(a+(b-a)/segments,4);
       if(a<0 && b>0)svg.append(line(sx(0),top,sx(0),bottom,"gf-zero"));
       for(let i=0;i<=segments;i++){
@@ -143,12 +175,57 @@
         const y=sy(v);
         svg.append(line(left,y,right,y,v===0?"gf-zero":"gf-grid"),tick(left-6,y+4,eng(v,4),"end"));
       }
-      const points=card.points=data.samples.map((p,i)=>({x:sx(p.s),y:sy(values[i]),v:values[i]}));
-      const path=points.map(({x,y},i)=>(i?"L":"M")+x.toFixed(2)+","+y.toFixed(2)).join("");
+      const points=data.samples.map((p,i)=>({x:sx(p.s),y:sy(card.values[i]),v:card.values[i]}));
+      const precision=exporting ? 6 : 2;
+      const path=points.map(({x,y},i)=>(i?"L":"M")+x.toFixed(precision)+","+y.toFixed(precision)).join("")+
+        (points.length===1 ? "l0,0" : "");
+      svg.append(graphic("path",{class:"gf-area",fill:ink,"fill-opacity":.11,d:path+"L"+sx(b)+","+sy(0)+"H"+sx(a)+"Z"}),
+        graphic("path",{class:"gf-series",d:path,stroke:ink,"stroke-width":2,"stroke-linejoin":"round","stroke-linecap":"round",fill:"none"}));
+      return points;
+    }
+
+    function margin(plots,space){
+      return Math.max(32,...plots.flatMap(c=>c.range.ticks.map(v=>eng(v,4).length*space+9)));
+    }
+
+    // Rebuild at a fixed page width even when the editor pane is narrow.
+    function exportSVG(plots){
+      const theme=palette(),width=1000,pad=30,height=plots.length===1 ? 360 : 266;
+      const row=height+62,pageHeight=96+plots.length*row+14;
+      const title="Global Loads · "+label.textContent;
+      const svg=graphic("svg",{width,height:pageHeight,viewBox:"0 0 "+width+" "+pageHeight,
+        "font-family":"Arial, Helvetica, sans-serif",role:"img","aria-label":title});
+      const caption=(x,y,size,fill,text,extra={})=>graphic("text",{x,y,"font-size":size,fill,...extra},text);
+      const coords=v=>"("+v.map(n=>eng(n,9)).join(", ")+")";
+      svg.append(graphic("title",{},title),graphic("rect",{width,height:pageHeight,fill:theme.background}),
+        caption(pad,36,22,theme.text,title,{"font-weight":600}),
+        caption(pad,63,14,theme.muted,"Origin "+coords(data.origin)+"    ·    Axis "+coords(data.axis)+"    ·    Global XYZ, deck units"));
+      const left=margin(plots,8.5);
+      plots.forEach((card,i)=>{
+        const top=96+i*row;
+        const unit=card.key==="force" ? "Force" : "Force × length";
+        const group=graphic("g",{transform:"translate("+pad+","+(top+29)+")","data-quantity":card.key});
+        svg.append(graphic("line",{x1:pad,x2:width-pad,y1:top-16,y2:top-16,stroke:theme.grid}),
+          caption(pad,top+11,18,theme[card.key],card.heading+"  ·  "+card.name,{"font-weight":600}),
+          caption(width-pad,top+11,14,theme.muted,unit,{"text-anchor":"end"}),group);
+        graph(group,card,width-2*pad,height,left,true);
+      });
+      win.WingStudyWatermark?.stampSVG(svg);
+      const tag=plots.length===1 ? plots[0].key+"-"+(plots[0].select?.value||"signed") : "diagrams";
+      download("global-loads-"+fileLabel()+"-"+tag+".svg",new win.XMLSerializer().serializeToString(svg),"image/svg+xml");
+    }
+
+    function draw(card,left){
+      const {svg}=card;
+      svg.replaceChildren();
+      svg.setAttribute("aria-label",card.heading+" "+card.name+" by station. Use the arrow keys to inspect samples.");
+      svg.setAttribute("aria-valuemax",data.samples.length-1);
+      const width=Math.max(235,svg.clientWidth),height=Math.round(Math.min(340,Math.max(164,width*.5)));
+      svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("height",height);
+      const points=card.points=graph(svg,card,width,height,left);
       const marker=card.marker=graphic("g",{class:"gf-cursor"});
-      marker.append(line(0,top,0,bottom,"gf-guide"),graphic("circle",{cx:0,r:3.5}));
-      svg.append(graphic("path",{class:"gf-area",d:path+"L"+sx(b)+","+sy(0)+"H"+sx(a)+"Z"}),
-        graphic("path",{class:"gf-series",d:path}),marker);
+      marker.append(graphic("line",{x1:0,y1:10,x2:0,y2:height-38,class:"gf-guide"}),graphic("circle",{cx:0,r:3.5}));
+      svg.append(marker);
       svg.onpointermove=svg.onpointerdown=e=>{
         const rect=svg.getBoundingClientRect();
         const i=nearest(points,(e.clientX-rect.left)*width/rect.width,(e.clientY-rect.top)*height/rect.height);
@@ -164,18 +241,29 @@
     function redraw(){
       if(!data)return;
       lastWidth=host.clientWidth;
+      const colors=palette();
+      body.classList.toggle("gf-light",toggle.checked);
+      body.style.setProperty("--gf-background",colors.background);
+      body.style.setProperty("--gf-text",colors.text);
+      body.style.setProperty("--gf-muted",colors.muted);
+      for(const card of cards){
+        const {select,symbol}=card,component=select?.value;
+        card.heading=component==="shear"?"Shear force":card.title;
+        card.name=!select ? symbol : component==="shear" ? "|V|" : component==="magnitude" ? "|"+symbol+"|" : symbol+component;
+        card.panel.style.setProperty("--gf-ink",colors[card.key]);
+        card.values=data.samples.map(p=>value(p,card.key,component,data.axis));
+        card.range=scale(card.values);
+      }
       // Share a left margin so the station guides line up in a narrow pane.
-      const values=cards.map(c=>data.samples.map(p=>value(p,c.key,c.select?.value)));
-      const axes=values.map(scale);
-      const left=Math.max(32,...axes.flatMap(axis=>axis.ticks.map(v=>eng(v,4).length*6.8+9)));
-      cards.forEach((card,i)=>draw(card,values[i],axes[i],left));
+      const left=margin(cards,6.8);
+      for(const card of cards)draw(card,left);
       inspect(index);
     }
     function clear(){
       data=null;body.hidden=true;label.textContent="";note.textContent="";
       for(const card of cards){
         card.svg.replaceChildren();card.svg.onkeydown=card.svg.onpointermove=card.svg.onpointerdown=null;
-        card.points=card.marker=null;card.station.textContent=card.reading.textContent="";
+        card.values=card.range=card.points=card.marker=null;card.station.textContent=card.reading.textContent="";
       }
     }
     function render(next){

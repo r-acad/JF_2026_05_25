@@ -332,6 +332,14 @@
           // resultant force and moment can share the same reference point.
           rect = [rectAt(point.x + 5, point.y + 3), rectAt(point.x - w - 5, point.y - h - 3),
             rectAt(point.x - w - 5, point.y + 3)].find(box => !occupied(box));
+          // Components of two parallel vectors can project onto the same
+          // tip. Allow a second row on either side for these six badges.
+          if (!rect && candidate.component) {
+            for (const dy of [h+7,-2*h-7,2*h+11,-3*h-11]) {
+              rect = [rectAt(point.x+5,point.y+dy),rectAt(point.x-w-5,point.y+dy)].find(box=>!occupied(box));
+              if (rect) break;
+            }
+          }
           if (!rect) return false;
         }
         // Reference axes and load overlays can originate inside a closed shell.
@@ -397,7 +405,7 @@
       let coordinateSelected=false;
       if(pickedCoordinate){const point=project(pickedCoordinate.point);if(point)coordinateSelected=badge(pickedCoordinate.text,point,COLORS.selected,true,pickedCoordinate);}
       const coordinateGroups=showCoordinates?WingModelEntities.coordinateLabelGroups(coordinateLabels):[];
-      // The load display supplies resultants first. Reserve their space before
+      // The load display supplies global quantities first. Reserve their space before
       // placing individual face values and ordinary depth-sorted annotations.
       if (showPloads) {
         for (const item of state.pressureDisplay.labels(positions)) {

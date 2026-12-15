@@ -3070,9 +3070,9 @@ the viewport. Click a GRID in the tables to inspect its conditions and results.
 Tables can be filtered and paged for large models. Constraint cones and rotation
 boxes follow each GRID's displacement axes, including non-BASIC coordinates.
 
-#### Global Forces
+#### Global Loads
 
-Open **Utils / Global Forces** (formerly **PLOADS**) or use the shortcut in
+Open **Utils / Global Loads** (formerly **Global Forces**) or use the shortcut in
 **Display / Loads&Constraints**. Select a BDF load case. For a bulk deck with
 no LOAD selection, inspect one **Load set** at a time. **All loads** combines
 the resolved mechanical loads, including nested LOAD factors and SOL 105
@@ -3110,6 +3110,14 @@ values use the deck's units and global BASIC X, Y, Z axes.
 | Total force | The green arrow shows the sum of all selected forces at the reference point. |
 | Total moment | The violet double arrow shows the right-hand moment axis about the reference point. Moment units are force times length. |
 
+Under **Global vector components**, select **Off**, **Force**, **Moment** or
+**Both** independently for X (red), Y (green) and Z (blue). For example,
+choose **Force** on X and **Moment** on Z to see Fx and Mz. The single and
+double arrows start at the moment reference and follow the signed BASIC
+components. Each uses the scale of its corresponding total, so hiding one
+axis leaves the others unchanged. The two total arrows can be toggled
+separately. **Component values** adds signed labels to the component arrows.
+
 Enter **Moment reference** coordinates in model length units. The default is
 the FE origin (0, 0, 0). **Reset to origin** restores it. Changing the point
 from O to R gives **M(R) = M(O) − (R − O) × F**. A zero vector has no arrow,
@@ -3125,7 +3133,7 @@ without a unique owning element appear under their grid IDs and contribute
 once to the total. Display deformation moves the face and element anchors.
 Hiding elements, filtering the table, and scaling arrows leave totals unchanged.
 
-Expand **Force, bending and torsion diagrams**. The axis has its own origin
+Expand **Force, shear, bending and torsion diagrams**. The axis has its own origin
 **O** (default 0, 0, 0) and direction (default 0, 1, 0). **Use moment
 reference** copies the current reference into O. Enter any nonzero direction
 to define the positive unit vector **n**. Turn on **Show axis** to check
@@ -3143,12 +3151,19 @@ part. Balancing section reactions have the opposite sign.
 Use **Stations** for 2–2001 equally spaced cuts (default 81). Extra samples
 capture station zero, line endpoints and both sides of concentrated loads.
 **Inclusive** includes loads on the plane and **outboard** excludes them.
-Pick a magnitude or a signed BASIC component for force and bending. Move
+Pick a magnitude or a signed BASIC component for force and bending.
+Choose **Shear** in the force selector to plot the force magnitude
+perpendicular to the unit integration axis, **|V| = |F × n|**. Move
 the cursor across any curve or use the arrow keys to inspect all three
 curves together. **Maximize** expands the charts. **Export CSV** saves all
 station values, components and the axis definition in deck units.
+**Light mode** switches just the diagrams to a white background.
+**Export SVG** saves all three plots together. Use **SVG** on a single plot
+to save it separately. The files retain the displayed components, selected
+colors, case or load set, load type, axis and origin. Saved Studies restore
+the plot selections, light mode and component arrows.
 
-**Pressure sections** in **Utils / Global Forces** draws the pressure distribution
+**Pressure sections** in **Utils / Global Loads** draws the pressure distribution
 along parallel cuts through the loaded surfaces. Turn on **Show pressure
 lines**, then enter the plane array in global coordinates.
 

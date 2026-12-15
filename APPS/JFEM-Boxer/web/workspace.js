@@ -22,11 +22,12 @@
     "show-pload-values","show-pload-force-values","show-pload-resultant-values","show-pload-moment-values",
     "global-load-type","show-pload-couple-values","pload-couple-scale","global-origin-x","global-origin-y","global-origin-z",
     "global-axis-x","global-axis-y","global-axis-z","global-stations","show-global-axis","global-force-component","global-bending-component",
+    "global-vector-x","global-vector-y","global-vector-z","show-global-component-values","global-plots-light",
     "show-pload-cuts","show-pload-cut-diagram","show-pload-cut-planes","pload-cut-nx","pload-cut-ny","pload-cut-nz",
     "pload-cut-x","pload-cut-y","pload-cut-z","pload-cut-count","pload-cut-step","pload-cut-scale",
     "show-aero-wakes","aero-wake-length","vlm-force-scale","show-vlm-panel-forces","show-fuel-tank","show-panels","show-panel-ids","result-palette","result-basis","show-support-forces","show-support-force-values","show-support-moments","show-support-moment-values","support-force-scale","support-force-diameter","show-support-fx","show-support-fy","show-support-fz","show-support-mx","show-support-my","show-support-mz",
     "deform-scale","animate","show-undeformed","undeformed-color","show-celas-labels","show-actuator-stiffness","show-reference-aero","show-deformed-aero","contour-select","compare-results","auto-mesh","auto-save","show-picked-axes","measure-snap-nodes"];
-  const CHECK_IDS = new Set(CONTROL_IDS.filter((id) => id.startsWith("show-") || id.startsWith("mesh-labels-") || ["animate","auto-mesh","auto-save","compare-results","measure-snap-nodes"].includes(id)));
+  const CHECK_IDS = new Set(CONTROL_IDS.filter((id) => id.startsWith("show-") || id.startsWith("mesh-labels-") || ["global-plots-light","animate","auto-mesh","auto-save","compare-results","measure-snap-nodes"].includes(id)));
   const LEGACY_LABEL_IDS = new Set(["mesh-labels-none","mesh-labels-both"]);
   const SELECTS = {"movable-preview-style":["translucent","solid","wireframe","metallic"],"surface-mode":["solid","translucent"],"shell-geometry":["midsurface","thickness"],"beam-style":["lines","sections"],"aero-deformed-style":["auto","wireframe","solid","steel","metallic","translucent"],
     "inspect-entity":["all","nodes","solid","shells","quad","tria","bar","stringer","cap","rbe3","connection","spring","conm2","coordinate"],"vlm-field":["none","pressure","cp"],
@@ -126,7 +127,9 @@
       if (id==="global-load-type" && !/^[A-Z][A-Z0-9 ]{0,31}$/.test(value)) throw new Error("Invalid global load family.");
       if (/^global-(origin|axis)-[xyz]$/.test(id) && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Invalid global integration axis coordinate.");
       if (id==="global-stations" && (!Number.isInteger(Number(value)) || Number(value)<2 || Number(value)>2001)) throw new Error("Use 2 to 2001 axis stations.");
-      if (["global-force-component","global-bending-component"].includes(id) && !["magnitude","x","y","z"].includes(value)) throw new Error("Invalid diagram component.");
+      if (/^global-vector-[xyz]$/.test(id) && !["off","force","moment","both"].includes(value)) throw new Error("Invalid global vector selection.");
+      if (["global-force-component","global-bending-component"].includes(id) &&
+          !["magnitude","x","y","z"].includes(value) && !(id==="global-force-component" && value==="shear")) throw new Error("Invalid diagram component.");
       if (id.startsWith("pload-cut-")) {
         const n = Number(value);
         if (!value.trim() || !Number.isFinite(n)) throw new Error("Use finite numbers for all pressure section settings.");

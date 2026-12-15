@@ -9,6 +9,12 @@ const before=JSON.stringify(data),p=data.samples[0];
 assert.equal(plots.value(p,"force"),5);
 assert.equal(plots.value(p,"bending"),13);
 assert.equal(plots.value(p,"torsion"),-7);
+assert.equal(plots.value(p,"force","shear",[0,1,0]),3);
+assert.equal(plots.value(p,"force","shear",data.axis),5);
+assert.equal(plots.value({force:[3,4,0]},"force","shear",[.6,.8,0]),0);
+assert.equal(plots.value({force:[3,1e15,4]},"force","shear",[0,-1,0]),5);
+const oblique=[0,Math.SQRT1_2,Math.SQRT1_2];
+assert(Math.abs(plots.value(p,"force","shear",oblique)-Math.sqrt(17))<1e-13);
 for(const key of ["force","bending"]){
   assert.deepEqual(["x","y","z"].map(axis=>plots.value(p,key,axis)),p[key]);
 }
@@ -32,4 +38,4 @@ assert(rows.every(row=>row.length===headers.length));
 assert.deepEqual(rows.map(row=>row.slice(0,2)),[["-2","inclusive"],["1","inclusive"],["1","outboard"]]);
 assert.deepEqual(rows[0].slice(2).map(Number),[...p.position,...p.force,5,...p.moment,...p.bending,13,-7,...data.axis,...data.origin]);
 assert.equal(JSON.stringify(data),before);
-console.log("PASS global force diagrams, signed components, zero baseline, repeated stations and full CSV");
+console.log("PASS global load diagrams, transverse shear, signed components, zero baseline, repeated stations and full CSV");

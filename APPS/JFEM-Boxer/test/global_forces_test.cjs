@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {sourceSets,select,gridCoordinates}=require('../web/global_forces.js');
-const {field,resultants}=require('../web/pressure_loads.js');
+const {field,resultants,components}=require('../web/pressure_loads.js');
 const {integrate}=require('../web/global_force_axis.js');
 const workspace=require('../web/workspace.js');
 
@@ -47,6 +47,16 @@ assert.equal(JSON.stringify(source),snapshot);
 const center=[1,2,3];
 const shifted=resultants(field(source.pressure_faces,4).faces,center,[],source.external_loads);
 assert.deepEqual(shifted.moment,[-5,-2,1]);
+const totals={force:[-4,0,3],moment:[5,-7,-1]};
+assert.deepEqual(components(totals,['both','both','off']).map(e=>[e.kind,e.axis,e.vector]),[
+  ['force','x',[-4,0,0]],['moment','x',[5,0,0]],['moment','y',[0,-7,0]]
+]);
+assert.deepEqual(components(totals,['moment','force','force']).map(e=>e.value),[5,3]);
+assert.deepEqual(components(totals,['off','off','off']),[]);
+for(const kind of ['force','moment']){
+  const vectors=components(totals,['both','both','both']).filter(e=>e.kind===kind);
+  assert.deepEqual([0,1,2].map(i=>vectors.reduce((s,e)=>s+e.vector[i],0)),totals[kind]);
+}
 // A 4.8-unit span rounds up in Float32, otherwise creating a spurious
 // extra sample just past an interior load boundary at station 1.8.
 const bytes=new Uint8Array(49).subarray(1);
@@ -75,7 +85,10 @@ const view=controls=>({controls,layers:{},loadLayers:{PLOAD_COUPLES:true},
 workspace.validateView(view({'global-load-type':'PLOAD4 LINE','show-global-axis':true,
   'global-axis-x':'-3','global-axis-y':'0','global-origin-z':'5.06e4','global-stations':'2',
   'global-force-component':'magnitude','global-bending-component':'x','show-pload-couple-values':true}));
+workspace.validateView(view({'global-vector-x':'force','global-vector-y':'both','global-vector-z':'moment',
+  'show-global-component-values':true,'global-force-component':'shear','global-plots-light':true}));
 for(const [id,value] of Object.entries({'global-load-type':'bad','global-stations':'2002',
+  'global-vector-y':'x','global-vector-x':true,'global-plots-light':'false','global-bending-component':'shear',
   'global-axis-y':'-0','global-origin-x':'','global-force-component':'xx','global-bending-component':'4',
   'show-global-axis':'false','show-pload-couple-values':2,'pload-couple-scale':'0'})){
   assert.throws(()=>workspace.validateView(view({[id]:value})));

@@ -157,8 +157,8 @@
       <div id="form"><p class="muted">reading parameters&hellip;</p></div>
       <section id="panel-feedit" class="workspace-panel" data-workspace-panel="feedit" role="tabpanel" aria-labelledby="tab-feedit" hidden></section>
       <section id="panel-ploads" class="workspace-panel" data-workspace-panel="ploads" role="tabpanel" aria-labelledby="tab-ploads" hidden>
-        <div class="parameter-heading"><h2>External loads</h2></div>
-        <label class="display-control">Load case <select id="pload-case-select" aria-label="Global forces load case" disabled></select></label>
+        <div class="parameter-heading"><h2>Global Loads</h2></div>
+        <label class="display-control">Load case <select id="pload-case-select" aria-label="Global loads case" disabled></select></label>
         <label class="display-control" id="pload-set-row" hidden>Load set
           <select id="pload-set-select"></select>
         </label>
@@ -189,13 +189,22 @@
               <label class="pload-resultant" for="show-pload-resultant">Total force</label>
               <input id="show-pload-resultant" type="checkbox" aria-label="Resultant force vector">
               <input id="show-pload-resultant-values" type="checkbox" aria-label="Resultant force values">
-              <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Resultant force arrow scale">
+              <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global force arrow scale">
               <label class="pload-moment" for="show-pload-moment">Total moment</label>
               <input id="show-pload-moment" type="checkbox" aria-label="Resultant moment vector">
               <input id="show-pload-moment-values" type="checkbox" aria-label="Resultant moment values">
-              <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Resultant moment arrow scale">
+              <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global moment arrow scale">
             </div>
             <label class="layer pload-contour"><input id="show-pload-contour" type="checkbox"><span>Pressure color contour</span></label>
+          </fieldset>
+          <fieldset id="global-components">
+            <legend>Global vector components</legend>
+            <input id="global-vector-x" type="text" readonly hidden value="off">
+            <input id="global-vector-y" type="text" readonly hidden value="off">
+            <input id="global-vector-z" type="text" readonly hidden value="off">
+            <div id="global-vector-choices"></div>
+            <label class="global-component-values"><input id="show-global-component-values" type="checkbox"> Component values</label>
+            <p class="pick-note">Single arrows show force, double arrows show moment. Use the total force and moment scales above.</p>
           </fieldset>
           <details id="pload-cuts">
             <summary>Pressure sections</summary>
@@ -237,7 +246,7 @@
             <p class="pick-note">Force and force × length in deck units. Includes the selected loads on hidden and visible elements of the undeformed model.</p>
           </fieldset>
           <details id="global-axis-panel">
-            <summary>Force, bending and torsion diagrams</summary>
+            <summary>Force, shear, bending and torsion diagrams</summary>
             <p class="pick-note">Each cut includes loads farther along the positive axis. Moments are taken about the point where the axis crosses the cut.</p>
             <div class="pload-coordinates">
               <label>Origin X<input id="global-origin-x" type="number" step="any" value="0" required></label>
@@ -333,10 +342,10 @@
 
       <section id="panel-displayloads" class="workspace-panel display-pane" data-workspace-panel="displayloads" role="tabpanel" aria-labelledby="tab-displayloads" hidden>
         <div class="parameter-heading"><h2>Loads&amp;Constraints</h2></div>
-        <p class="pick-note">Display applied forces, moments, connections and constraints. External load resultants and diagrams are in Utils → Global Forces.</p>
+        <p class="pick-note">Display applied forces, moments, connections and constraints. External load resultants and diagrams are in Utils → Global Loads.</p>
         <label class="display-control">Load case <select id="load-case-select" aria-label="Displayed load case"></select></label>
         <div class="hud-row"><button class="mini" data-workspace-target="cases">Define load cases</button><button class="mini" data-workspace-target="supports">Define constraints</button></div>
-        <button class="mini" data-workspace-target="ploads">Open Global Forces</button>
+        <button class="mini" data-workspace-target="ploads">Open Global Loads</button>
         <div id="load-constraint-layers"></div>
         <fieldset id="panel-vlm-view"><legend>Applied loads and aerodynamic results</legend>
         <select id="vlm-case-select" aria-label="VLM load case" hidden></select>

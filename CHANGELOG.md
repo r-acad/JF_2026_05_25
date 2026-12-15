@@ -10,9 +10,11 @@
 - JFEM now loads AlgebraicMultigrid when the iterative solver needs it, reducing startup and compact image compilation work for direct solves.
 - The iterative preconditioner now receives the sparse matrix format expected by AlgebraicMultigrid, including for symmetric matrices stored as one triangle.
 
-### JFEM-Boxer Global Forces
+### JFEM-Boxer Global Loads
 
-- Utils / Global Forces replaces PLOADS. Inspect all supported static mechanical loads or select an individual card type for each imported load case. The totals and per-type table use a common editable moment reference at the FE origin by default.
+- Renamed Utils / Global Forces to Global Loads. Choose force, moment, both or neither for each global axis independently of the resultant arrows. Signed component labels and selections are saved with the Study.
+- The diagrams offer transverse shear magnitude, light mode and standalone SVG export for a single diagram or all three. Exports follow the current case, load type, axis, components and colors.
+- Inspect all supported static mechanical loads or select an individual card type for each imported load case. The totals and per-type table use a common editable moment reference at the FE origin by default.
 - Added applied force and moment vectors for FORCE, MOMENT, their GRID-defined variants, GRID SLOAD, PLOAD1, PLOAD4 LINE, GRAV, ACCEL, ACCEL1 and RFORCE. Inspection leaves analysis inputs unchanged. Warnings identify skipped loads and native analysis limitations.
 - Plot cumulative force, bending and signed torsion along a user-defined axis and export the station data to CSV. The default axis starts at (0, 0, 0) and points along (0, 1, 0).
 - PLOAD, PLOAD2 and surface PLOAD4 retain their independent contours, net element forces and parallel pressure sections. Pressure, applied loads and resultants have separate arrows, labels and scales. Study settings persist across sessions.

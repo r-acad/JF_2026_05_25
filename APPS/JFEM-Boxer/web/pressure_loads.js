@@ -10,6 +10,7 @@
   const xyz = [0,1,2];
   const finite3 = v => v?.length === 3 && v.every(Number.isFinite);
   const scenePoint = v => [v[1],v[2],v[0]];
+  const axisNames = ["x","y","z"], axisColors = ["#ff8787","#68e49a","#72baff"];
   const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 
   function field(rows, nodeCount, setId=null) {
@@ -106,6 +107,24 @@
     return {elements, force:total.value(), moment:momentAbout(faces,reference,actions), reference};
   }
 
+  // Keep the sign and the scale of the full resultant when hiding axes.
+  // These are projections in the FE model's BASIC frame, independent of the
+  // integration axis used in the station diagrams.
+  function components(totals, modes) {
+    const entries = [];
+    for (const i of xyz) {
+      for (const kind of ["force","moment"]) {
+        if (modes[i] !== "both" && modes[i] !== kind) continue;
+        const value = totals[kind][i];
+        if (!value) continue;
+        const vector = [0,0,0];
+        vector[i] = value;
+        entries.push({kind,axis:axisNames[i],color:axisColors[i],value,vector});
+      }
+    }
+    return entries;
+  }
+
   function create({state, addLayer, setLayerVisible, shellMesh, lineMesh, currentPositions,
                    fieldColor, contourGradient, updateViewportLegends, eng, markStudyViewModified}) {
     const get = id => document.getElementById(id);
@@ -125,6 +144,38 @@
     const resultant = series("PLOAD_RESULTANT","resultant","resultant","resultant-values","resultant","#66ee93",.2,"Total force");
     const moment = series("PLOAD_MOMENT","moment","moment","moment-values","moment","#d7a2ff",.17,"Total moment");
     const seriesList = [resultant,moment,force,couple,pressure];
+    const componentValues = get("show-global-component-values");
+    const componentMeshes = [], componentLabels = [];
+    const axisModes = axisNames.map((axis,i) => {
+      const setting = get("global-vector-"+axis);
+      const group = document.createElement("div"), title = document.createElement("strong");
+      title.textContent = axis.toUpperCase();
+      group.setAttribute("role","radiogroup");
+      group.setAttribute("aria-label","Global "+title.textContent+" vectors");
+      group.style.setProperty("--axis-color",axisColors[i]);
+      group.append(title);
+      for (const name of ["Off","Force","Moment","Both"]) {
+        const label = document.createElement("label"), radio = document.createElement("input");
+        radio.name = setting.id;
+        radio.type = "radio";
+        radio.value = name.toLowerCase();
+        radio.id = setting.id+"-"+radio.value;
+        const letters = "F"+axis+" and M"+axis;
+        const quantity = name==="Force" ? "F"+axis : name==="Moment" ? "M"+axis : letters;
+        radio.title = (name==="Off" ? "Hide " : "Show ")+quantity+" at the moment reference. Other axes and total arrows stay unchanged.";
+        radio.onchange = () => {
+          if (!radio.checked) return;
+          setting.value = radio.value;
+          drawComponents();
+          sync();
+          markStudyViewModified();
+        };
+        label.append(radio,document.createTextNode(name));
+        group.append(label);
+      }
+      get("global-vector-choices").append(group);
+      return setting;
+    });
     const controls = new Map(seriesList.map(s => [s.name,s.check]));
     controls.set(contour,get("show-pload-contour"));
     let data = null, totals = null, loads = null, page = 0, filtered = [];
@@ -192,26 +243,54 @@
       setEntries(moment,[{center,vector:totals.moment}]);
     }
     const arrowScale = s => s.peak ? s.size * state.diag * s.multiplier / s.peak : 0;
+    function arrowPoints(vector, scale, doubleHead) {
+      const arrow = WingLoadGlyphs.vectorArrow(vector, {scale,diag:state.diag});
+      if (doubleHead && arrow.length) {
+        const shift = arrow[1].map(x => .18*x);
+        for (const v of arrow.slice(2)) arrow.push(xyz.map(i => v[i]-shift[i]));
+      }
+      return arrow;
+    }
+    function arrowMesh(name, points, color) {
+      const mesh = lineMesh(name, points, Int32Array.from({length:points.length/3}, (_,i)=>i), color, 1, false);
+      mesh.renderingGroupId = 2;
+      mesh.material.depthFunction = BABYLON.Constants.ALWAYS;
+      mesh.material.disableDepthWrite = true;
+      return mesh;
+    }
+    function clearComponents() {
+      for (const mesh of componentMeshes) mesh.dispose(false,true);
+      componentMeshes.length = componentLabels.length = 0;
+    }
+    function drawComponents() {
+      clearComponents();
+      if (!totals) return;
+      // Like the resultant, the origin is fixed in the undeformed model.
+      for (const entry of components(totals,axisModes.map(el=>el.value))) {
+        const {axis,kind,color,vector,value} = entry;
+        const isMoment = kind==="moment";
+        const arrow = arrowPoints(vector,arrowScale(isMoment ? moment : resultant),isMoment);
+        if (!arrow.length) continue;
+        const points = arrow.map(v=>scenePoint(v.map((x,i)=>x+totals.reference[i])));
+        const name = "GLOBAL_"+kind.toUpperCase()+"_"+axis.toUpperCase();
+        const mesh = arrowMesh(name,Float32Array.from(points.flat()),color);
+        componentMeshes.push(mesh);
+        componentLabels.push({kind:"pload",id:name,quantity:kind+"-component",component:true,point:points[1],color,
+          text:(isMoment ? "M" : "F")+axis+" = "+eng(value,5)});
+      }
+    }
     function makeVectors(layer, s) {
       if (!s.peak) return;
       const scale = arrowScale(s), glyphs = [], offsets = [];
       for (const e of s.entries) {
-        const arrow = WingLoadGlyphs.vectorArrow(e.vector, {scale,diag:state.diag});
+        const arrow = arrowPoints(e.vector,scale,s === moment || s === couple);
         if (!arrow.length) continue;
-        // A second arrowhead distinguishes the right-hand moment axis.
-        if (s === moment || s === couple) {
-          const shift = arrow[1].map(x => .18*x);
-          for (const v of arrow.slice(2)) arrow.push(xyz.map(i => v[i]-shift[i]));
-        }
         glyphs.push({...e, first_vertex:offsets.length/3, vertex_count:arrow.length});
         for (const p of arrow) offsets.push(p[1],p[2],p[0]);
       }
       if (!glyphs.length) return;
       const points = Float32Array.from(offsets);
-      const mesh = lineMesh(s.name, points, Int32Array.from({length:points.length/3}, (_,i)=>i), s.color, 1, false);
-      mesh.renderingGroupId = 2;
-      mesh.material.depthFunction = BABYLON.Constants.ALWAYS;
-      mesh.material.disableDepthWrite = true;
+      const mesh = arrowMesh(s.name,points,s.color);
       mesh.metadata = {glyphs, multiplier:s.multiplier, points, offsets:points.slice()};
       layer.meshes.push(mesh);
     }
@@ -232,10 +311,11 @@
       return point;
     }
     function hasLabels() {
-      return seriesList.some(s => s.value.checked && s.entries.length);
+      return (componentValues.checked && componentLabels.length>0) ||
+        seriesList.some(s => s.value.checked && s.entries.length);
     }
     function labels(positions) {
-      const items = [];
+      const items = componentValues.checked ? componentLabels.slice() : [];
       for (const s of seriesList) {
         if (!s.value.checked) continue;
         const scale = s.check.checked ? arrowScale(s) : 0;
@@ -288,6 +368,9 @@
     }
 
     function sync() {
+      get("global-components").hidden = !totals;
+      for (const setting of axisModes) get(setting.id+"-"+setting.value).checked=true;
+      const selected = kind => totals && axisModes.some(el => el.value===kind || el.value==="both");
       for (const [name, control] of controls) {
         const layer = state.layers.get(name);
         control.disabled = !layer;
@@ -298,11 +381,12 @@
       }
       for (const s of seriesList) {
         s.value.disabled = !s.entries.length;
-        s.scale.disabled = !s.check.checked;
+        s.scale.disabled = !s.check.checked && !(s===resultant && selected("force")) && !(s===moment && selected("moment"));
       }
       state.annotations?.invalidate();
     }
     function clear() {
+      clearComponents();
       sections.clear();
       diagrams.refresh(null);
       for (const name of controls.keys()) {
@@ -313,6 +397,7 @@
       data = totals = null;
     }
     function redraw(...changed) {
+      if (changed.includes(resultant) || changed.includes(moment)) drawComponents();
       for (const s of changed)
         state.layers.get(s.name)?.meshes.splice(0).forEach(m=>m.dispose(false,true));
       sync();
@@ -435,6 +520,7 @@
       warning.textContent = warnings.join(" ");
       showTotals();
       filterElements();
+      drawComponents();
       sync();
       if (active) update(currentPositions());
       if (totals) diagrams.refresh({loads:actions,faces:data.faces,
@@ -465,6 +551,8 @@
       if (!preserve) {
         sections.reset();
         diagrams.reset();
+        for (const setting of axisModes) setting.value = "off";
+        componentValues.checked = false;
         typeInput.value="ALL";
         selector.replaceChildren();
         for (const name of controls.keys()) state.loadLayerVisibility.delete(name);
@@ -478,6 +566,7 @@
     }
     for (const [name, control] of controls) control.onchange = () => setLayerVisible(name, control.checked);
     selector.onchange = selectionChanged;
+    componentValues.onchange = () => { state.annotations?.invalidate(); markStudyViewModified(); };
     get("global-breakdown").ontoggle = showTotals;
     for (const s of seriesList) {
       s.value.onchange = () => { state.annotations?.invalidate(); markStudyViewModified(); };
@@ -501,5 +590,5 @@
     get("pload-next").onclick = () => { page++; showPage(); };
     return {refresh, reset, rebuild, update, legend, recolor, sync, labels, hasLabels, summary:()=>totals, sections:sections.snapshot, axis:diagrams.values};
   }
-  return {create, field, resultants, momentAbout};
+  return {create, field, resultants, momentAbout, components};
 });

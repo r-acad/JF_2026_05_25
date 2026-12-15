@@ -292,7 +292,7 @@ function imported_pressure_faces!(loads,native,model,index,X,load,unselected)
         end
     end
     skipped>5 && push!(warnings,"$(skipped-5) more pressure faces skipped.")
-    line_count>0 && push!(warnings,"PLOAD4 LINE entries ($line_count) are edge loads. Inspect them under Global Forces.")
+    line_count>0 && push!(warnings,"PLOAD4 LINE entries ($line_count) are edge loads. Inspect them under Global Loads.")
     if any(group->length(group)>1 && count(i->!all(iszero,faces[i]["pressures"]),group)>1,values(seen))
         push!(warnings,"Coincident pressures with distinct owners or directions are drawn separately.")
     end

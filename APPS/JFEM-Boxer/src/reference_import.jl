@@ -282,7 +282,7 @@ function imported_model(native,source,p;cards=Dict())
         if !(get(row,"origin",nothing)==AL2024_DEFAULT_ORIGIN&&get(row,"mode",nothing)=="stress"&&get(row,"stress",nothing)==AL2024_DESIGN_ALLOWABLE)]
     params["output.title"]=source["name"];params["output.solution"]=string(native["SOL"])
     # The native parser folds beam load types, omits SLOAD and fills blank
-    # pressures. Preserve these display-only distinctions for Global Forces.
+    # pressures. Preserve these display-only distinctions for Global Loads.
     haskey(cards,"PLOAD1") && (native["_display_pload1"]=cards["PLOAD1"])
     haskey(cards,"SLOAD") && (native["_display_sload"]=cards["SLOAD"])
     imported_line_masks!(native,cards)

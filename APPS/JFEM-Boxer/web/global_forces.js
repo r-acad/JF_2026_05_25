@@ -64,6 +64,8 @@
         input.type="radio";
         input.name="global-load-family";
         input.value=type;
+        input.title=type==="ALL" ? "Include every resolved mechanical load in this case or set." :
+          "Limit the global totals, diagrams and load overlays to "+typeLabel(type)+".";
         input.onchange=()=>{ if (input.checked) change(type); };
         label.append(input,document.createTextNode(typeLabel(type)));
         host.append(label);
@@ -154,6 +156,7 @@
     };
     return {refresh,values:()=>values,reset:()=>{
       defaults(); show.checked=false;
+      get("global-plots-light").checked=false;
       for (const id of ["global-force-component","global-bending-component"]) get(id).value="magnitude";
     }};
   }

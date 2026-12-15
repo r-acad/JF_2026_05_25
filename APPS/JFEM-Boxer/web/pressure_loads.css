@@ -50,6 +50,21 @@
 }
 #global-load-types label:has(input:checked) { border-color:#4ca3e0; color:white; background:#204363; }
 #global-load-types input[type=radio] { margin:0; width:13px; height:13px; accent-color:#68c0ff; cursor:pointer; }
+#global-vector-choices { display:grid; gap:5px; }
+#global-vector-choices [role=radiogroup] {
+  display:grid; grid-template-columns:16px .8fr 1fr 1.33fr .95fr; align-items:center; gap:3px;
+}
+#global-vector-choices strong { color:var(--axis-color); font-size:13px; }
+#global-vector-choices label {
+  display:flex; align-items:center; justify-content:center; gap:4px; cursor:pointer; min-width:0;
+  padding:5px 0; border:1px solid #3b5064; border-radius:5px; color:#bfcede; background:#14202d; font-size:11px;
+}
+#global-vector-choices input[type=radio] { width:12px; height:12px; margin:0; cursor:pointer; accent-color:var(--axis-color); }
+#global-vector-choices label:has(:checked) { color:white; background:#243c51; border-color:var(--axis-color); }
+#global-vector-choices label:has([value="off"]:checked) { border-color:#69839c; }
+#global-vector-choices label:focus-within { outline:2px solid #85cafa; outline-offset:1px; }
+#global-components .global-component-values { display:flex; align-items:center; gap:7px; cursor:pointer; margin:9px 0 0; }
+#panel-ploads #global-components .pick-note { margin-bottom:0; }
 #global-axis-panel .model-warning { color:#efbd76; }
 .global-axis-controls, .global-axis-controls label { display:flex; align-items:center; gap:6px; }
 .global-axis-controls { justify-content:space-between; margin:9px 0; flex-wrap:wrap; }
