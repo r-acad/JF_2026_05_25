@@ -1,0 +1,118 @@
+{
+  "id": "NAFEMS_LE05",
+  "title": "Z-section cantilever",
+  "benchmark": "LE5",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "axial_stress_A",
+      "unit": "MPa",
+      "value": -111.187853476,
+      "reference": -108.0,
+      "error_percent": 2.95171618135,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE05",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 5120,
+      "nodes": 5265,
+      "name": "axial_stress_A",
+      "unit": "MPa",
+      "value": -111.187853476,
+      "reference": -108.0,
+      "error_percent": 2.95171618135,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.187853476000001,
+      "signed_error_percent": -2.9517161814814825,
+      "relative_residual": 4.7691578510260945e-11,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE05",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 320,
+      "nodes": 357,
+      "name": "axial_stress_A",
+      "unit": "MPa",
+      "value": -111.506141158,
+      "reference": -108.0,
+      "error_percent": 3.2464269978800004,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.5061411580000055,
+      "signed_error_percent": -3.246426998148153,
+      "relative_residual": 4.873566018816222e-12,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE05",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 1280,
+      "nodes": 1353,
+      "name": "axial_stress_A",
+      "unit": "MPa",
+      "value": -111.299350603,
+      "reference": -108.0,
+      "error_percent": 3.05495426161,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.2993506029999935,
+      "signed_error_percent": -3.054954262037031,
+      "relative_residual": 1.6259288693260634e-11,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Axial membrane stress at A",
+  "geometry": "A 10 m Z-section has a 2 m horizontal web, two opposing 1 m legs and a uniform 0.1 m wall. X is the cantilever axis.",
+  "material": "E = 210 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Clamp every degree of freedom on the x = 0 section. Connect the three shell strips along common fold lines.",
+  "loading": "At x = 10 m, distribute opposite 0.6 MN vertical forces over the two flange edges. Their resultant is zero and their couple is +1.2 MN m about X.",
+  "extraction": "At x = 2.5 m on the lower free edge, average across the two axial neighbours and extrapolate the first two flange rows to the edge. Average the two fibres to recover membrane stress.",
+  "reference_page": 15,
+  "target_point_m": [
+    2.5,
+    -1,
+    -1
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 15, LE5, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=16"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference -2.952% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "The connected shell midsurfaces idealize the corners. The finite wall thickness and stress recovery at the free edge can affect this torsional warping stress."
+  ]
+}

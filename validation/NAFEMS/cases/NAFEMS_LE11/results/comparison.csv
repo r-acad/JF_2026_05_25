@@ -1,0 +1,4 @@
+case_id,run,element,elements,nodes,name,unit,value,reference,error_percent,tolerance_percent,status,delta,signed_error_percent,relative_residual,input_file,result_file
+NAFEMS_LE11,fine,CHEXA,6144,7497,sigma_y_A,MPa,-102.591855263,-105.0,2.29347117833,5.0,PASS,2.4081447370000006,2.293471178095239,1.0485704426850785e-14,model.bdf,results/static.jfem
+NAFEMS_LE11,coarse,CHEXA,324,532,sigma_y_A,MPa,-98.5048654566,-105.0,6.18584242225,5.0,FAIL,6.495134543399999,6.185842422285713,1.951753633608962e-15,convergence/coarse/model.bdf,convergence/coarse/results/static.jfem
+NAFEMS_LE11,medium,CHEXA,1500,2046,sigma_y_A,MPa,-100.969256384,-105.0,3.83880344382,5.0,PASS,4.030743615999995,3.8388034438095193,4.651526876131525e-15,convergence/medium/model.bdf,convergence/medium/results/static.jfem

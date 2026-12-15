@@ -130,8 +130,6 @@ function physical_checks!()
         end
         mm=deepcopy(m);mm["backend"]="tacs_formulation"
         @test !S._quad4_normal_moment_mean_shear_enabled(mm,c.pq,nothing)
-        mm=deepcopy(m);only(values(mm["CSHELLs"]))["TYPE"]="CQUADR"
-        @test !S._quad4_normal_moment_mean_shear_enabled(mm,c.pq,nothing)
         for option in ("JFEM_SNORM_DIRECTOR"=>"true","JFEM_Q4_SNORM_TRANSFORM_ONLY"=>"true",
             "JFEM_Q4_WARP_TRANSFORM"=>"false","JFEM_Q4_KERNEL_STATIC"=>"default",
             "JFEM_Q4_MARGUERRE_COUPLING"=>"true","JFEM_Q4_MACNEAL_RIGID_SHEAR_FORCE"=>"true",
@@ -139,6 +137,33 @@ function physical_checks!()
             withenv(option) do
                 @test !S._quad4_normal_moment_mean_shear_enabled(m,c.pq,nothing)
             end
+        end
+    end
+    @testset "Shared nodes keep CQUAD4 and CQUADR recovery independent" begin
+        for c in CASES
+            occursin("_skew_theta_",c.name) || continue
+            # Compare exactly the same prescribed field on the two cards.
+            # No stiffness from a second panel enters this recovery test.
+            u=first(patterns(c))
+            mixed=deepcopy(c.model)
+            mixed["backend"]="reference_parity"
+            qr=deepcopy(only(values(mixed["CSHELLs"])))
+            qr["TYPE"]="CQUADR"
+            qr["ID"]=2
+            mixed["CSHELLs"]["2"]=qr
+            both=merge(c,(model=mixed,))
+            normals=copy(c.normals)
+            original=recover(c,u)
+            actual=recover(both,u)
+            bare=recover(merge(both,(normals=empty(c.normals),)),u)
+            for key in ("forces","forces_bilin","stresses","strains")
+                rows=actual[key]["quad4"]
+                @test filter(r->r["eid"]==1,rows)==original[key]["quad4"]
+                reduced=filter(r->r["eid"]==2,rows)
+                @test !isempty(reduced)
+                @test reduced==filter(r->r["eid"]==2,bare[key]["quad4"])
+            end
+            @test !isempty(normals) && c.normals==normals
         end
     end
 end

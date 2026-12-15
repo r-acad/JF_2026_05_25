@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+radial_displacement_A,m,0.188874256367,0.185,2.09419263085,5.0,PASS

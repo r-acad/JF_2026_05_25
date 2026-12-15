@@ -370,7 +370,11 @@ end
 function _buckling_full_sensitivity_fd_group_labels(dv, model, id_map, node_coords, node_R, u_global)
     dv_type = dv["type"]
     if dv_type in ("shell_thickness", "material_NU", "material_E") &&
-       _buckling_has_blank_mid3_rigid_shear(model)
+       (_buckling_has_blank_mid3_rigid_shear(model) ||
+        (any(el -> get(el,"TYPE","") == "CQUADR", values(get(model,"CSHELLs",Dict()))) &&
+         _uses_reference_cquadr(model)))
+        # Even another property's design change affects CQUADR preload.
+        # The local Q4 adjoint RHS omits its two varying normal resultants.
         return _buckling_dKdx_group_labels(dv)
     end
     if !(dv_type in ("shell_thickness", "material_NU"))

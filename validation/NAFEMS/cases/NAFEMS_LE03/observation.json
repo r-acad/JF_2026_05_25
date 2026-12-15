@@ -1,0 +1,28 @@
+{
+  "id": "NAFEMS_LE03",
+  "title": "Closed hemispherical shell",
+  "mesh_parameter": 16,
+  "nodes": 817,
+  "elements": 768,
+  "target_point_m": [
+    10,
+    0,
+    0
+  ],
+  "selector": {
+    "node": 1,
+    "dof": 1
+  },
+  "elastic_modulus_pa": 68250000000.0,
+  "thickness_m": 0.04,
+  "force_N": [
+    2000.0,
+    -2000.0,
+    0.0
+  ],
+  "moment_Nm": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

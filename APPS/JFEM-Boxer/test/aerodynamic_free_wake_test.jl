@@ -25,6 +25,19 @@ free_wake_settings(;kw...)=merge(Dict{String,Any}("compressibility"=>"incompress
     @test FW.aerodynamic_core_segment(point,a,b,1.,core) ≈ quad rtol=1e-7
     @test FW.aerodynamic_core_segment((a+b)/2,a,b,1.,core)==zero(point)
     @test all(isfinite,FW.aerodynamic_core_segment(a,a,b,1.,core))
+    receivers=[point,point+a+b,point-b,point+2b]
+    segments=[(a,b,1.,Inf),(b,a+point,-0.5,core/2),(a,point,0.2,0.)]
+    rays=[(a,0.2)]
+    for radius in (0.,core)
+        serial=[FW.aerodynamic_wake_velocity(p,segments,rays,radius) for p in receivers]
+        @test FW.aerodynamic_column_velocities(receivers,segments,rays,radius) ≈ serial rtol=1e-14
+    end
+    Y=[0.,0.,0.02,0.01,-0.1,0.05]
+    buffers=(Int[],Int[],Float64[])
+    for strength in ([1.,-0.8,0.2],zeros(3))
+        direct=FW.aerodynamic_crossflow(Y,strength,.25,core;jac=true)
+        @test FW.aerodynamic_crossflow(Y,strength,.25,core;jac=true,triplets=buffers)==direct
+    end
     @test FW.aerodynamic_core_segment(point,a,b,1.,1e-7) ≈ FW.VortexLattice.bound_induced_velocity(point-a,point-b,false,0.) rtol=1e-10
     @test all(isfinite,FW.aerodynamic_core_tail(a,a,1.,core))
     p=free_wake_fixture();_,_,rows=FW.aerodynamic_geometry(p)

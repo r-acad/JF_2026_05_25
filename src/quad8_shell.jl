@@ -1,4 +1,4 @@
-# Eight-node shell (CQUAD8) stiffness for flat parallelogram elements.
+# Eight-node shell (CQUAD8) stiffness on a bilinear midsurface.
 #
 # Integration on flat parallelograms uses the following local operators.
 #
@@ -15,8 +15,7 @@
 #   xi, linear in eta, bilinear) of each strain component;
 # * no stiffness about the normal.
 #
-# Elements that are not flat parallelograms with centred midside nodes are not
-# included in this formulation; `quad8_shell_parallelogram` tells them apart.
+# Tapered and warped surfaces use the corresponding local tangent operators.
 
 const _Q8S_G2 = ((-1/sqrt(3), 1/sqrt(3)), (1.0, 1.0))
 const _Q8S_G3 = ((-sqrt(0.6), 0.0, sqrt(0.6)), (5/9, 8/9, 5/9))
@@ -45,9 +44,9 @@ end
 """
     quad8_shell_axes(xyz) -> (R, centre)
 
-Element axes of a flat CQUAD8 as the columns of `R`: the bisector of the two
+Centre axes of a CQUAD8 as the columns of `R`: the bisector of the two
 natural directions at the centre turned by -45 degrees gives x, the normal
-G1G2 × G1G4 gives z.
+at the centre gives z.
 """
 function quad8_shell_axes(xyz::AbstractMatrix)
     p(k) = SVector(xyz[k, 1], xyz[k, 2], xyz[k, 3])
@@ -61,141 +60,240 @@ function quad8_shell_axes(xyz::AbstractMatrix)
     return hcat(ex, ey, ez), centre
 end
 
-# Shape functions and local derivatives at (r, s) for local coordinates xy (8×2).
-function _q8s_point(xy::AbstractMatrix, r::Float64, s::Float64)
-    N, dr, ds = shape_quad8(r, s)
-    j11 = 0.0; j12 = 0.0; j21 = 0.0; j22 = 0.0
-    @inbounds for k in 1:8
-        j11 += dr[k]*xy[k, 1]; j12 += dr[k]*xy[k, 2]
-        j21 += ds[k]*xy[k, 1]; j22 += ds[k]*xy[k, 2]
+"""
+    quad8_shell_supported(xyz; tolerance=1e-6)
+
+The native surface has straight edges and centred midsides. The projected
+Jacobian of a bilinear surface is affine, so positivity at all four corners
+rules out folds over the whole patch. Curved edges require another check.
+"""
+function quad8_shell_supported(xyz::AbstractMatrix; tolerance::Float64=1e-6)
+    size(xyz) == (8, 3) && all(isfinite, xyz) || return false
+    p(i) = SVector(xyz[i, 1], xyz[i, 2], xyz[i, 3])
+    scale = maximum(norm(p(mod1(i+1, 4)) - p(i)) for i in 1:4)
+    scale > 0 || return false
+    n = cross(p(3)-p(1), p(4)-p(2))
+    norm(n) > 1e-12*scale^2 || return false
+    n = normalize(n)
+    for i in 1:4
+        a, b = p(i), p(mod1(i+1, 4))
+        norm(p(i+4) - (a+b)/2) <= tolerance*scale || return false
+        dot(n, cross(b-a, p(mod1(i-1, 4))-a)) > 1e-12*scale^2 || return false
     end
-    detJ = j11*j22 - j12*j21
-    dx = zeros(8); dy = zeros(8)
-    @inbounds for k in 1:8
-        dx[k] = (j22*dr[k] - j12*ds[k])/detJ
-        dy[k] = (-j21*dr[k] + j11*ds[k])/detJ
+    return true
+end
+
+const _Q8S_NODES = ((-1.,-1.),(1.,-1.),(1.,1.),(-1.,1.),(0.,-1.),(1.,0.),(0.,1.),(-1.,0.))
+
+# Bilinear surface derivatives in terms of edge vectors, avoiding absolute
+# position in the interpolation of the normals.
+function _q8s_surface(xyz)
+    p(i) = SVector(xyz[i, 1], xyz[i, 2], xyz[i, 3])
+    gr = ((p(2)-p(1)) + (p(3)-p(4)))/4
+    gs = ((p(4)-p(1)) + (p(3)-p(2)))/4
+    twist = ((p(3)-p(4)) - (p(2)-p(1)))/4
+    directors = ntuple(8) do i
+        r, s = _Q8S_NODES[i]
+        normalize(cross(gr + s*twist, gs + r*twist))
     end
-    return N, dx, dy, detJ, (j11, j12, j21, j22)
+    angle = (atan(norm(cross(gr,gs)), dot(gr,gs)) - pi/2)/2
+    return (;gr, gs, twist, directors, angle)
 end
 
 """
-    stiffness_quad8_shell(xyz; membrane, bending, shear, bending_reference) -> 48×48 Matrix
+    _q8s_kinematics(xyz, r, s)
 
-Stiffness of a flat parallelogram CQUAD8 in the frame of `xyz` (8×3 node
-coordinates), degrees of freedom (u, v, w, θx, θy, θz) per node.
+Membrane, curvature and shear operators on the original 48 grid freedoms.
+The local tangents are doubly bisected at the sample. The material axis
+follows the first parametric tangent, so axis_delta is the additional
+rotation from the centre section into this sample's axes, in radians.
+"""
+function _q8s_kinematics(xyz, r, s, surf=_q8s_surface(xyz))
+    N, dr, ds = shape_quad8(Float64(r), Float64(s))
+    gr = surf.gr + s*surf.twist
+    gs = surf.gs + r*surf.twist
+    normal = cross(gr, gs)
+    detJ = norm(normal)
+    detJ > 0 || throw(ArgumentError("singular CQUAD8 surface"))
+    ez = normal / detJ
+    a = normalize(normalize(gr) + normalize(gs))
+    b = cross(ez, a)
+    ex = (a-b)/sqrt(2)
+    ey = (a+b)/sqrt(2)
+    jac = (dot(gr, ex), dot(gr, ey), dot(gs, ex), dot(gs, ey))
+    dx = (jac[4]*dr - jac[2]*ds)/detJ
+    dy = (jac[1]*ds - jac[3]*dr)/detJ
+    axis_delta = surf.angle - (atan(detJ, dot(gr,gs)) - pi/2)/2
 
-`membrane` and `bending` are the 3×3 in-plane and bending matrices in element
-axes (`nothing` leaves the part out). `shear` is the transverse shear stiffness
-G·ts per unit area, `Inf` when the property has no MID3. `bending_reference`
-is the plate bending stiffness that scales the bending-dependent part of the
-shear flexibility (D11 of an isotropic plate).
+    # Linearise x(r,s,z) = sum_i N_i (x_i + z*n_i). A director changes
+    # by theta_i cross n_i. Use the same interpolated field d in shear and
+    # its gradients in bending so that rigid rotations cancel identically.
+    d = zero(ex); nx = zero(ex); ny = zero(ex)
+    for i in 1:8
+        ni = surf.directors[i]
+        d += N[i]*ni
+        nx += dx[i]*ni
+        ny += dy[i]*ni
+    end
+    Bm, Bb, Bs = zeros(3,48), zeros(3,48), zeros(2,48)
+    @inbounds for i in 1:8
+        ax = cross(surf.directors[i], ex)
+        ay = cross(surf.directors[i], ey)
+        for k in 1:3
+            j = 6(i-1)+k
+            Bm[1,j] = dx[i]*ex[k]
+            Bm[2,j] = dy[i]*ey[k]
+            Bm[3,j] = dx[i]*ey[k] + dy[i]*ex[k]
+            Bb[1,j] = dx[i]*nx[k]
+            Bb[2,j] = dy[i]*ny[k]
+            Bb[3,j] = dx[i]*ny[k] + dy[i]*nx[k]
+            Bb[1,j+3] = dx[i]*ax[k]
+            Bb[2,j+3] = dy[i]*ay[k]
+            Bb[3,j+3] = dx[i]*ay[k] + dy[i]*ax[k]
+            Bs[1,j] = dx[i]*d[k]
+            Bs[2,j] = dy[i]*d[k]
+            Bs[1,j+3] = N[i]*ax[k]
+            Bs[2,j+3] = N[i]*ay[k]
+        end
+    end
+    return (;N, dx, dy, detJ, jac, Bm, Bb, Bs, axes=hcat(ex,ey,ez), axis_delta)
+end
+
+# Rotate the sample strains into the centre section's material convention.
+function _q8s_transform(angle)
+    c, s = cos(angle), sin(angle)
+    T = @SMatrix [c*c s*s c*s; s*s c*c -c*s; -2c*s 2c*s c*c-s*s]
+    R = @SMatrix [c s; -s c]
+    return T,R
+end
+
+function _q8s_strains(pt, angle=pt.axis_delta)
+    T,R = _q8s_transform(angle)
+    return T*pt.Bm, T*pt.Bb, R
+end
+
+
+# Orthogonal strips maximizing the sum of the squared projections of g_r
+# on x and g_s on y. Their x axis is the principal direction of
+# g_r*g_r' - g_s*g_s'. Widths are half spans in the parent coordinates.
+function _q8s_strips(pt)
+    a,b,c,d = pt.jac
+    phi = atan(2*(a*b - c*d), a*a - b*b - c*c + d*d)/2
+    sn,cs = sincos(phi)
+    return a*cs + b*sn, d*cs - c*sn
+end
+
+function _q8s_quadratic_modes(visit, xyz, surf)
+    g2,g3 = _Q8S_G2,_Q8S_G3
+    # Integrate the unresolved quadratic strain, not the difference of two
+    # large element energies. For a line strain f at -sqrt(3/5), 0, sqrt(3/5)
+    # the coefficient of P2 is 5/9 times its second difference. Since
+    # integral(P2^2) = 2/5 this contributes 10/81 times the squared
+    # difference. The affine case is the exact mixed-rule excess. This
+    # projection also stays nonnegative when the surface metric varies.
+    # Take second differences in a common in-plane frame. Following the
+    # local fibre rotation here would penalize a constant physical strain
+    # on a tapered plate. Project the centre x axis onto each tangent plane.
+    frame, _ = quad8_shell_axes(xyz)
+    ex0 = frame[:,1]
+    dm = zeros(48)
+    db = zeros(3,48)
+    for row in 1:2, (sample,t) in enumerate(g2[1])
+        fill!(dm, 0.0)
+        fill!(db, 0.0)
+        measure = 0.0
+        for (i,u) in enumerate(g3[1])
+            r, s = row == 1 ? (t,u) : (u,t)
+            pt = _q8s_kinematics(xyz,r,s,surf)
+            angle = atan(dot(ex0,pt.axes[:,2]), dot(ex0,pt.axes[:,1]))
+            m,b,_ = _q8s_strains(pt,angle)
+            factor = i == 2 ? -2.0 : 1.0
+            @views dm .+= factor .* m[row,:]
+            db .+= factor .* b
+            measure += g3[2][i] * ((3u^2-1)/2)^2 * pt.detJ
+        end
+        # The direct membrane mode has half amplitude, the twist has
+        # double amplitude. Use the same fields for energy and prestress.
+        dm .*= 5/18
+        db .*= 5/9
+        @views db[3,:] .*= 2
+        visit(row,sample,dm,db,measure)
+    end
+    return nothing
+end
+
+"""
+    stiffness_quad8_shell(xyz; membrane, bending, shear, bending_reference, coupling)
+
+CQUAD8 stiffness in the frame of the grid coordinates, with three translations
+and three rotations per grid. The 3×3 section matrices A, D and B refer to the
+centre element axes. Supply the transverse shear stiffness as a scalar or
+a symmetric 2×2 matrix. Inf omits the physical shear flexibility.
 """
 function stiffness_quad8_shell(xyz::AbstractMatrix; membrane=nothing, bending=nothing,
-                               shear::Float64=Inf, bending_reference::Float64=0.0)
-    quad8_shell_parallelogram(xyz) || throw(ArgumentError("stiffness_quad8_shell requires a flat parallelogram with centred midside nodes"))
-    R, centre = quad8_shell_axes(xyz)
-    xy = zeros(8, 2)
-    @inbounds for k in 1:8
-        d = SVector(xyz[k, 1], xyz[k, 2], xyz[k, 3]) - centre
-        xy[k, 1] = dot(d, R[:, 1]); xy[k, 2] = dot(d, R[:, 2])
+                               shear=Inf, bending_reference::Real=0.0, coupling=nothing)
+    quad8_shell_supported(xyz) || throw(ArgumentError("CQUAD8 requires a nonfolded bilinear surface with centred midside nodes"))
+    surf = _q8s_surface(xyz)
+    A, B, D = membrane, coupling, bending
+    B !== nothing && (A === nothing || D === nothing) &&
+        throw(ArgumentError("CQUAD8 coupling requires membrane and bending laws"))
+    K = zeros(48,48)
+    g2 = _Q8S_G2
+    F = zeros(8,8)
+    S = zeros(8,48)
+    Cs_inv = if D === nothing
+        nothing
+    elseif shear isa Real
+        shear > 0 || throw(ArgumentError("nonpositive CQUAD8 shear stiffness"))
+        inv(Float64(shear))*Matrix{Float64}(I,2,2)
+    else
+        size(shear) == (2,2) || throw(ArgumentError("expected 2×2 CQUAD8 shear stiffness"))
+        inv(cholesky(Symmetric(Matrix{Float64}(shear))))
     end
-    Kl = zeros(48, 48)
-    g2p, g2w = _Q8S_G2; g3p, g3w = _Q8S_G3
-
-    if membrane !== nothing
-        A = membrane
-        B = zeros(3, 48)
-        for r in g2p, s in g2p
-            _, dx, dy, detJ, _ = _q8s_point(xy, r, s)
-            fill!(B, 0.0)
-            @inbounds for k in 1:8
-                c = 6(k - 1)
-                B[1, c+1] = dx[k]; B[2, c+2] = dy[k]; B[3, c+1] = dy[k]; B[3, c+2] = dx[k]
-            end
-            Kl .+= detJ .* (B' * A * B)
+    for (i,r) in enumerate(g2[1]), (j,s) in enumerate(g2[1])
+        pt = _q8s_kinematics(xyz,r,s,surf)
+        m, b, R = _q8s_strains(pt)
+        A === nothing || (K .+= pt.detJ .* (m'*A*m))
+        if B !== nothing
+            cross_energy = m'*B*b
+            K .+= pt.detJ .* (cross_energy + cross_energy')
         end
-        # a quarter of the direct-strain excess: x with three points along eta, y with three along xi
-        b = zeros(48)
-        for (row, modulus) in ((1, A[1, 1]), (2, A[2, 2]))
-            for (pr, wr, ps, ws, sign) in (row == 1 ? ((g2p, g2w, g3p, g3w, 1.0), (g2p, g2w, g2p, g2w, -1.0)) :
-                                                      ((g3p, g3w, g2p, g2w, 1.0), (g2p, g2w, g2p, g2w, -1.0)))
-                for (i, r) in enumerate(pr), (j, s) in enumerate(ps)
-                    _, dx, dy, detJ, _ = _q8s_point(xy, r, s)
-                    fill!(b, 0.0)
-                    @inbounds for k in 1:8
-                        b[6(k - 1)+row] = row == 1 ? dx[k] : dy[k]
-                    end
-                    Kl .+= (0.25*sign*wr[i]*ws[j]*detJ*modulus) .* (b * b')
-                end
-            end
+        if D !== nothing
+            K .+= pt.detJ .* (b'*D*b)
+            rows = (4(i-1)+2j-1):(4(i-1)+2j)
+            S[rows,:] .= pt.Bs
+            F[rows,rows] .= (R'*Cs_inv*R) ./ pt.detJ
         end
     end
 
-    if bending !== nothing
-        D = bending
-        Dx = [D[1, 1] D[1, 2] 0.0; D[1, 2] D[2, 2] 0.0; 0.0 0.0 4D[3, 3]]
-        B = zeros(3, 48)
-        curvature!(dx, dy) = begin
-            fill!(B, 0.0)
-            @inbounds for k in 1:8
-                c = 6(k - 1)
-                B[1, c+5] = dx[k]; B[2, c+4] = -dy[k]; B[3, c+5] = dy[k]; B[3, c+4] = -dx[k]
+    _q8s_quadratic_modes(xyz,surf) do row,_,dm,db,w
+        A === nothing || (K .+= (w*A[row,row]) .* (dm*dm'))
+        if D !== nothing
+            K .+= w .* (db'*D*db)
+            if B !== nothing
+                cross_energy = dm * (B[row:row,:] * db)
+                K .+= w .* (cross_energy + cross_energy')
             end
-        end
-        for r in g2p, s in g2p
-            _, dx, dy, detJ, _ = _q8s_point(xy, r, s)
-            curvature!(dx, dy)
-            Kl .+= detJ .* (B' * D * B) .- (2detJ) .* (B' * Dx * B)
-        end
-        for (pr, wr, ps, ws) in ((g2p, g2w, g3p, g3w), (g3p, g3w, g2p, g2w))
-            for (i, r) in enumerate(pr), (j, s) in enumerate(ps)
-                _, dx, dy, detJ, _ = _q8s_point(xy, r, s)
-                curvature!(dx, dy)
-                Kl .+= (wr[i]*ws[j]*detJ) .* (B' * Dx * B)
-            end
-        end
-
-        # transverse shear sampled at the 2 x 2 points
-        bending_reference > 0 || throw(ArgumentError("stiffness_quad8_shell needs a positive bending_reference with bending"))
-        Bs = zeros(8, 48)
-        detJ0 = 0.0; jac = (0.0, 0.0, 0.0, 0.0)
-        sample = 0
-        for r in g2p, s in g2p
-            N, dx, dy, detJ, jj = _q8s_point(xy, r, s)
-            detJ0 = detJ; jac = jj
-            @inbounds for k in 1:8
-                c = 6(k - 1)
-                Bs[2sample+1, c+3] = dx[k]; Bs[2sample+1, c+5] = N[k]
-                Bs[2sample+2, c+3] = dy[k]; Bs[2sample+2, c+4] = -N[k]
-            end
-            sample += 1
-        end
-        rx = detJ0/jac[1]^2; ry = detJ0/jac[4]^2
-        # patterns over the samples (-,-), (-,+), (+,-), (+,+): constant, xi, eta, xi eta
-        patterns = ((1.0, 1.0, 1.0, 1.0), (-1.0, -1.0, 1.0, 1.0), (-1.0, 1.0, -1.0, 1.0), (1.0, -1.0, -1.0, 1.0))
-        sx = (12rx + 1200ry, 9.6rx, 12rx + 400ry, 12rx + 120ry)
-        sy = (12ry + 1200rx, 12ry + 400rx, 9.6ry, 12ry + 120rx)
-        F = zeros(8, 8)
-        base = isfinite(shear) ? 1/(shear*detJ0) : 0.0
-        for q in 1:8
-            F[q, q] = base
-        end
-        for (component, stiff) in ((1, sx), (2, sy)), k in 1:4
-            f = 1/(stiff[k]*bending_reference)/4
-            for a in 1:4, c in 1:4
-                F[2(a - 1)+component, 2(c - 1)+component] += f*patterns[k][a]*patterns[k][c]
-            end
-        end
-        Kl .+= Bs' * (F \ Bs)
-    end
-
-    T = zeros(48, 48)
-    @inbounds for k in 1:8, blk in 0:1
-        c = 6(k - 1) + 3blk
-        for a in 1:3, bb in 1:3
-            T[c+a, c+bb] = R[bb, a]          # local = R' * frame
         end
     end
-    K = T' * Kl * T
-    return (K + K')/2
+    if D !== nothing
+        # The element-scale residual flexibility uses the centre metric.
+        # The physical shear term above uses each sample's own measure.
+        pt = _q8s_kinematics(xyz,0.,0.,surf)
+        hx,hy = _q8s_strips(pt)
+        rx = pt.detJ / hx^2
+        ry = pt.detJ / hy^2
+        sx = (12rx+1200ry, 9.6rx, 12rx+400ry, 12rx+120ry)
+        sy = (12ry+1200rx, 12ry+400rx, 9.6ry, 12ry+120rx)
+        patterns = ((1.,1.,1.,1.), (-1.,-1.,1.,1.), (-1.,1.,-1.,1.), (1.,-1.,-1.,1.))
+        for (component,stiff) in ((1,sx),(2,sy))
+            ref = component == 1 && bending_reference > 0 ? bending_reference : D[component,component]
+            ref > 0 || throw(ArgumentError("nonpositive CQUAD8 directional bending rigidity"))
+            for k in 1:4, a in 1:4, c in 1:4
+                F[2(a-1)+component,2(c-1)+component] += patterns[k][a]*patterns[k][c]/(4stiff[k]*ref)
+            end
+        end
+        K .+= S' * (cholesky(Symmetric(F)) \ S)
+    end
+    return (K+K')/2
 end

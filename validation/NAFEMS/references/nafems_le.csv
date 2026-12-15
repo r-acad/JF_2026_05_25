@@ -1,0 +1,10 @@
+case_id,quantity_name,value,unit,source,pdf_page
+NAFEMS_LE01,sigma_y_D,92.7,MPa,ESRD 2018 guide p. 4 LE1 NAFEMS reference solution,5
+NAFEMS_LE02,outer_hoop_stress,60.0,MPa,ESRD 2018 guide p. 8 LE2 NAFEMS reference solution,9
+NAFEMS_LE03,radial_displacement_A,0.185,m,ESRD 2018 guide p. 12 LE3 NAFEMS reference solution,13
+NAFEMS_LE05,axial_stress_A,-108.0,MPa,ESRD 2018 guide p. 15 LE5 NAFEMS reference solution,16
+NAFEMS_LE06,max_principal_lower_E,0.802,MPa,ESRD 2018 guide p. 19 LE6 NAFEMS reference solution,20
+NAFEMS_LE07,outer_axial_stress_D,25.86,MPa,ESRD 2018 guide p. 23 LE7 NAFEMS reference solution,24
+NAFEMS_LE08,outer_hoop_stress_D,94.55,MPa,ESRD 2018 guide p. 26 LE8 NAFEMS reference solution,27
+NAFEMS_LE10,sigma_y_top_D,-5.38,MPa,ESRD 2018 guide p. 29 LE10 NAFEMS reference solution,30
+NAFEMS_LE11,sigma_y_A,-105.0,MPa,ESRD 2018 guide p. 32 LE11 NAFEMS reference solution,33

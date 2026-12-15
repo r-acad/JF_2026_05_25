@@ -1,0 +1,114 @@
+{
+  "id": "NAFEMS_LE02",
+  "title": "Cylindrical bending patch",
+  "benchmark": "LE2",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "outer_hoop_stress",
+      "unit": "MPa",
+      "value": 60.000000001,
+      "reference": 60.0,
+      "error_percent": 1.7079907858400001e-09,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE02",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 256,
+      "nodes": 289,
+      "name": "outer_hoop_stress",
+      "unit": "MPa",
+      "value": 60.000000001,
+      "reference": 60.0,
+      "error_percent": 1.7079907858400001e-09,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 9.999965300266922e-10,
+      "signed_error_percent": 1.6666608833778205e-09,
+      "relative_residual": 1.4923327199398597e-10,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE02",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 16,
+      "nodes": 25,
+      "name": "outer_hoop_stress",
+      "unit": "MPa",
+      "value": 60.0,
+      "reference": 60.0,
+      "error_percent": 1.41161156838e-11,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0,
+      "signed_error_percent": 0.0,
+      "relative_residual": 1.6363658840072323e-11,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE02",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 64,
+      "nodes": 81,
+      "name": "outer_hoop_stress",
+      "unit": "MPa",
+      "value": 60.0000000002,
+      "reference": 60.0,
+      "error_percent": 2.6220211187400004e-10,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 1.999964638343954e-10,
+      "signed_error_percent": 3.333274397239923e-10,
+      "relative_residual": 4.9557989698335474e-11,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Outer tangential stress",
+  "geometry": "Cylindrical patch of radius 1 m, angle 30 degrees, axial length 0.5 m and thickness 10 mm.",
+  "material": "E = 210 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Clamp one straight generator. Both curved edges have axial symmetry conditions. The cylinder axis is global Z.",
+  "loading": "Apply 1000 N m per metre about Z to the opposite generator. Endpoint nodes receive half the interior share.",
+  "extraction": "The expected stress is uniform. Average the positive-fibre, local circumferential normal stress over all shell centroids. The section check is 6 M / t^2.",
+  "reference_page": 8,
+  "target_point_m": null,
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 8, LE2, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=9"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference +0.000% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "This is a constant bending patch test. Agreement here does not establish accuracy under a stress gradient."
+  ]
+}

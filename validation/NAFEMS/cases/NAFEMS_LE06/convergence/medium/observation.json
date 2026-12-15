@@ -1,0 +1,41 @@
+{
+  "id": "NAFEMS_LE06",
+  "title": "Simply supported skew plate",
+  "mesh_parameter": 16,
+  "nodes": 289,
+  "elements": 256,
+  "target_point_m": [
+    0.9330127018922193,
+    0.25,
+    -0.005
+  ],
+  "selector": {
+    "element_type": "quad4",
+    "field": "major",
+    "location": "lower",
+    "element_ids": [
+      120,
+      121,
+      136,
+      137
+    ],
+    "weights": [
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": 0.01,
+  "force_N": [
+    0.0,
+    0.0,
+    -350.0
+  ],
+  "moment_Nm": [
+    -87.5,
+    326.5544456622768,
+    0.0
+  ]
+}

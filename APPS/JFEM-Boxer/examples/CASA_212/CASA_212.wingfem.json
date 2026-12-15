@@ -713,6 +713,35 @@
   "references": [],
   "notes": {
     "text": "Instructional CASA C-212 half-wing. The two maneuver cases use a 7,300 kg aircraft and a 500 kg engine assembly on the modeled half. Generate the FEM and solve locally. Values illustrate the workshop and are not certified aircraft data.",
-    "visible": false
+    "history": []
+  },
+  "view": {
+    "controls": {
+      "contour-select": "0",
+      "auto-mesh": false
+    },
+    "layers": {},
+    "activeCase": 1,
+    "camera": {
+      "target": [
+        4.75,
+        0.01328846784219434,
+        1.249030709191559
+      ],
+      "alpha": -0.7853981633974483,
+      "beta": 0.9553166181245092,
+      "radius": 14.140425111936546,
+      "mode": 0,
+      "fov": 0.8,
+      "orthoLeft": null,
+      "orthoRight": null,
+      "orthoTop": null,
+      "orthoBottom": null
+    },
+    "workspace": {
+      "activeTab": "analysis",
+      "width": 360,
+      "collapsed": false
+    }
   }
 }

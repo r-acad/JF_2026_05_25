@@ -12,6 +12,7 @@
 #     julia --project=.. run_public_suite.jl                # full run
 #     julia --project=.. run_public_suite.jl --verbose      # extra detail
 #     julia --project=.. run_public_suite.jl --family classical
+#     julia --project=.. run_public_suite.jl --family nafems --include-supplemental
 #     julia --project=.. run_public_suite.jl --dry-run      # references only,
 #                                                           # no JFEM call
 #     julia --project=.. run_public_suite.jl --skip-jfem    # alias of --dry-run
@@ -43,11 +44,18 @@ function public_suite_fs_path(path)
     return startswith(full,"\\\\") ? "\\\\?\\UNC\\"*full[3:end] : "\\\\?\\"*full
 end
 
-function expand_public_cases(cases)
+function expand_public_cases(cases; supplemental=false)
     expanded=Any[]
     for case in cases
         push!(expanded,case)
-        append!(expanded,expand_public_cases(get(case,"convergence",Any[])))
+        append!(expanded,expand_public_cases(get(case,"convergence",Any[]); supplemental))
+        if supplemental
+            # A refinement or an alternate formulation may reuse the published
+            # target but must provide its own deck and observation stencil.
+            for variant in get(case,"supplemental",Any[])
+                push!(expanded,merge(case,variant))
+            end
+        end
     end
     ids=[case["id"] for case in expanded]
     length(unique(ids))==length(ids) || error("Duplicate public case ID in manifest")
@@ -63,10 +71,11 @@ mutable struct Opts
                      # is emitted, but JFEM is not invoked
     write_outputs::Bool
     output_dir::Union{Nothing,String}
+    supplemental::Bool
 end
 
 function parse_args(args)
-    opts = Opts(false, nothing, false, true, nothing)
+    opts = Opts(false, nothing, false, true, nothing, false)
     i = 1
     while i <= length(args)
         a = args[i]
@@ -80,6 +89,8 @@ function parse_args(args)
             opts.family = args[i]
         elseif a == "--no-write"
             opts.write_outputs = false
+        elseif a == "--include-supplemental"
+            opts.supplemental = true
         elseif a == "--output-dir"
             i += 1
             i > length(args) && error("--output-dir requires a folder")
@@ -225,10 +236,42 @@ const _DOF_FIELD = Dict(1 => "t1", 2 => "t2", 3 => "t3", 4 => "r1", 5 => "r2", 6
 
 # Extract the scalar JFEM value for one quantity from the loaded results data.
 # Returns (value::Union{Float64,Nothing}, note::String).
+function centroid_stress(data, sel)
+    family, field, location = sel["element_type"], sel["field"], sel["location"]
+    ids, weights = sel["element_ids"], sel["weights"]
+    !isempty(ids) && length(ids)==length(weights) && all(isfinite,weights) &&
+        isapprox(sum(weights),1.0;atol=1e-10,rtol=0.0) || error("invalid stress observation weights")
+    rows = Dict(r["eid"]=>r for r in data["stresses"][family])
+    value = 0.0
+    for (eid,weight) in zip(ids,weights)
+        row = rows[eid]
+        if family=="chexa" && location=="solid"
+            stress = row[field]
+        elseif family=="quad4" && location in ("membrane","upper","lower")
+            lo,hi = row["z1"],row["z2"]
+            lo["fiber_dist"] < 0 < hi["fiber_dist"] || error("expected negative and positive shell fibres")
+            stress = location=="membrane" ? (lo[field]+hi[field])/2 :
+                     location=="upper" ? hi[field] : lo[field]
+        else
+            error("unsupported stress location $family/$location")
+        end
+        value += weight*stress
+    end
+    isfinite(value) || error("non-finite centroid stress")
+    return value / 1e6  # deck stresses in Pa, benchmark values in MPa
+end
+
 function extract_quantity(data::AbstractDict, q::AbstractDict)
     kind = get(q, "kind", "")
     sel  = get(q, "selector", Dict())
-    if kind == "eigenvalue"
+    if kind == "centroid_stress_MPa"
+        try
+            return (centroid_stress(data,sel),"")
+        catch err
+            err isa InterruptException && rethrow()
+            return (nothing,"stress extraction failed: " * sprint(showerror,err))
+        end
+    elseif kind == "eigenvalue"
         evs = get(data, "eigenvalues", nothing)
         evs === nothing && return (nothing, "no eigenvalues in JFEM output")
         mode = Int(get(sel, "mode", 1))
@@ -482,7 +525,7 @@ end
 function main(args)
     opts = parse_args(args)
     isfile(MANIFEST_PATH) || error("manifest not found: $MANIFEST_PATH")
-    cases = expand_public_cases(YAML.load_file(MANIFEST_PATH))
+    cases = expand_public_cases(YAML.load_file(MANIFEST_PATH); supplemental=opts.supplemental)
 
     rows = ResultRow[]
     for case in cases
@@ -506,6 +549,12 @@ function main(args)
             continue
         end
 
+        if haskey(case,"observation")
+            path = public_suite_fs_path(joinpath(SUITE_ROOT,case["observation"]))
+            obs = JSON.parsefile(path)
+            length(case["quantities"])==1 || error("Expected one observation in $path")
+            case["quantities"] = [merge(only(case["quantities"]), Dict("selector"=>obs["selector"]))]
+        end
         jfem_state = run_jfem(case, opts)
         for q in get(case, "quantities", [])
             push!(rows, build_row(case, q, jfem_state, opts))

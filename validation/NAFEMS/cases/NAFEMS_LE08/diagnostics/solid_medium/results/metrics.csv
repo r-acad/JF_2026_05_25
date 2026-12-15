@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+outer_hoop_stress_D,MPa,89.8335093042,94.55,4.98835610341,5.0,PASS

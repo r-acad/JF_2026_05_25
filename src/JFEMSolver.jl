@@ -2194,43 +2194,18 @@ Returns a Dict with keys:
 """
 function solve_model(model::Dict)
     _require_import_analysis(model)
-    backend = backend_from_model(model)
-    if backend isa ReferenceParityBackend && _model_has_cquadr_shells(model)
-        forced_model = deepcopy(model)
-        forced_model["backend"] = JFEM_BACKEND_TACS
-        results = solve_model(TACSFormulationBackend(), forced_model)
-        results["requested_backend"] = backend_name(backend)
-        results["backend_forced_by"] = "CQUADR"
-        results["backend_selection_note"] = "CQUADR shell elements are always formulated through the TACS backend."
-        diagnostics = get(results, "solver_diagnostics", nothing)
-        if diagnostics isa AbstractDict
-            diagnostics["requested_backend"] = backend_name(backend)
-            diagnostics["backend_forced_by"] = "CQUADR"
-        elseif diagnostics isa AbstractVector
-            push!(diagnostics, Dict{String,Any}(
-                "phase" => "backend_selection",
-                "backend" => results["backend"],
-                "requested_backend" => backend_name(backend),
-                "backend_forced_by" => "CQUADR",
-            ))
-        elseif diagnostics === nothing
-            results["solver_diagnostics"] = Dict{String,Any}(
-                "backend" => results["backend"],
-                "requested_backend" => backend_name(backend),
-                "backend_forced_by" => "CQUADR",
-            )
-        end
-        return results
-    end
-    return solve_model(backend, model)
+    return solve_model(backend_from_model(model), model)
 end
 
-function _model_has_cquadr_shells(model::AbstractDict)::Bool
-    for (_, el_any) in get(model, "CSHELLs", Dict())
-        el = el_any::AbstractDict
-        uppercase(string(get(el, "TYPE", ""))) == "CQUADR" && return true
-    end
-    return false
+# Explicit dispatch takes precedence over the model and environment. Pass
+# the selected backend to shared load, inertia and recovery routines without
+# changing the caller's model or a subsequent solve of the same input.
+function _model_for_backend(model::Dict, backend::AbstractJFEMBackend)
+    name = backend_name(backend)
+    get(model,"backend",nothing) == name && return model
+    scoped = copy(model)
+    scoped["backend"] = name
+    return scoped
 end
 
 function _subcase_mpc_selection(cc, sub)
@@ -2262,6 +2237,7 @@ end
 
 function solve_model(backend::TACSFormulationBackend, model::Dict)
     _require_import_analysis(model)
+    model = _model_for_backend(model,backend)
     return _solve_model_tacs(backend, _model_with_selected_mpc(model))
 end
 
@@ -2308,6 +2284,7 @@ end
 
 function solve_model(backend::ReferenceParityBackend, model::Dict)
     _require_import_analysis(model)
+    model = _model_for_backend(model,backend)
     cc = get(model, "CASE_CONTROL", Dict())
     sol = _canonical_sol_type(get(model, "SOL", get(cc, "SOL", 101)))
     return _solve_model_parity(backend,

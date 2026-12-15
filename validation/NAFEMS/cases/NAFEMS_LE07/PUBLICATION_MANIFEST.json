@@ -1,0 +1,162 @@
+{
+  "schema": "jfem.validation.published_case.v1",
+  "case_id": "NAFEMS_LE07",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "built_utc": "2026-12-14T14:03:48.908415+00:00",
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "artifact_provenance": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+  "files": {
+    "case.json": {
+      "sha256": "d0eb22316e2fc76f48835a6c9bf8a8ccbe831b7ec0fb08c75a031aad653ecd0c",
+      "bytes": 6569
+    },
+    "case_card.pdf": {
+      "sha256": "556e9ef63616cfb319e5ae23c2a12f1778185d5720825bc066e48e11dfb6b77c",
+      "bytes": 129789
+    },
+    "case_card_receipt.json": {
+      "sha256": "9ce6ff4372ab8726f183df40ed93c9f2f577689aa931d5cc165b628b9af06d99",
+      "bytes": 1105
+    },
+    "convergence/coarse/model.bdf": {
+      "sha256": "fb7f8794b3a8504ce9ed5f5220b80fa5249182ccb337f43b29e4265b8b1e3322",
+      "bytes": 28741
+    },
+    "convergence/coarse/observation.json": {
+      "sha256": "f0223a7e5b0f6de826cd640dd9be52be35f43322b71807865194dae2da9c31c1",
+      "bytes": 743
+    },
+    "convergence/coarse/results/metrics.csv": {
+      "sha256": "30c05e9ad3aff081c2c8799183dae2f0d861095869e73b683b4c51a2be5f4540",
+      "bytes": 138
+    },
+    "convergence/coarse/results/static.jfem": {
+      "sha256": "552e004f220603f29f975dc1c7b30d0352b8416b317d5eb5f4f617da74c87e1a",
+      "bytes": 20264
+    },
+    "convergence/medium/model.bdf": {
+      "sha256": "d462afad0cee5e322071ba96fff5fcd2ce9e32bf6406be13c2200fda3d063b18",
+      "bytes": 58015
+    },
+    "convergence/medium/observation.json": {
+      "sha256": "3d42db33855ebf5230f4e353420a7a18d2e74f9ff4f2f616077ac74815ec1373",
+      "bytes": 746
+    },
+    "convergence/medium/results/metrics.csv": {
+      "sha256": "23afdbaf5415d39ec43e728421571deac1e0e2d6de6ae01954025c3f25e50678",
+      "bytes": 139
+    },
+    "convergence/medium/results/static.jfem": {
+      "sha256": "8552c231c9c4cab4df88263962ce0dfb59ceb6c0388024b24a7159006f997dff",
+      "bytes": 40392
+    },
+    "diagnostics/solid_coarse/model.bdf": {
+      "sha256": "f5251420088472c7d8ac1b4160f54fb407fe0e515fa758ed6b0ccf869ad79de7",
+      "bytes": 62690
+    },
+    "diagnostics/solid_coarse/observation.json": {
+      "sha256": "be340f1bc1c162fdc4579abf9156602e596791551af7a129b87c0f06e8cbb64b",
+      "bytes": 887
+    },
+    "diagnostics/solid_coarse/results/metrics.csv": {
+      "sha256": "1221dfc2942e4057c3f7dc6097167aec2c4cd4583ae9a22bf9c2ba9205538ed3",
+      "bytes": 138
+    },
+    "diagnostics/solid_coarse/results/static.jfem": {
+      "sha256": "296817c8664201a53c66e27ff2a2b8bfa52898111e35df266dfc6386680d61ac",
+      "bytes": 43200
+    },
+    "diagnostics/solid_fine/model.bdf": {
+      "sha256": "780dcd7266331a03f3ae3890552c766c3e67192fabafc6c3376a9ec3882c72ec",
+      "bytes": 764787
+    },
+    "diagnostics/solid_fine/observation.json": {
+      "sha256": "f2f14fbe234a5a3de99fe96ea634f4ed096a74feafd9d76e9ae368915a8b3725",
+      "bytes": 898
+    },
+    "diagnostics/solid_fine/results/metrics.csv": {
+      "sha256": "39eb56a03182a90c3337ad7809b4f59c72b198e2f17a99e8dda3014f1729048f",
+      "bytes": 138
+    },
+    "diagnostics/solid_fine/results/static.jfem": {
+      "sha256": "db24cff9c34f24c62788092ca5b67febd061ad4742d480cf963cd4cb0e521c2e",
+      "bytes": 537936
+    },
+    "diagnostics/solid_medium/model.bdf": {
+      "sha256": "91e25c17b05c0bd093579af98e85d292f3501bbbc272b0442feb29f45e2b4a9e",
+      "bytes": 210489
+    },
+    "diagnostics/solid_medium/observation.json": {
+      "sha256": "6f4c379eabd519f559377975f042516007fffeb1fabe05e242b4879cab600c70",
+      "bytes": 896
+    },
+    "diagnostics/solid_medium/results/metrics.csv": {
+      "sha256": "c3b6f542adb5b7325fe16129b4c9dfb534500bd4443ad98a794d9af3c56fcca5",
+      "bytes": 133
+    },
+    "diagnostics/solid_medium/results/static.jfem": {
+      "sha256": "56346a54bbf0fee81faf4a1e81ca4520852f4d6288abfbe44c9cfd6fde30ebda",
+      "bytes": 147184
+    },
+    "figures/deformation.png": {
+      "sha256": "b167e4b2e08210d09060b647374c9af3d57ddb3c27525d06c1ba008f50fa449b",
+      "bytes": 47972
+    },
+    "figures/deformation.svg": {
+      "sha256": "8fb2a73d5d0ba251ef20e6a2b79a7d84bea0a6b2767e0853aa86e8440e16e342",
+      "bytes": 67825
+    },
+    "figures/response.png": {
+      "sha256": "676e00d304780c4ca3cfc03b5890765f36cd7fa21f4e6d8b35824817e7ea71ee",
+      "bytes": 33105
+    },
+    "figures/response.svg": {
+      "sha256": "4bee435448ff10576f8fdd846d9bc17b9488e9191ac5ff9ab3f92025824fbcbb",
+      "bytes": 25506
+    },
+    "metrics.csv": {
+      "sha256": "c8ece7baaedf49a7238dbe30a04f9dd1bdc70028286a4a3ee74cda27ff7c4f29",
+      "bytes": 133
+    },
+    "model.bdf": {
+      "sha256": "351783975c44d36f3a9823d228be5fdd703ad19d483ebf6cf529c365e3fc7ac1",
+      "bytes": 116787
+    },
+    "observation.json": {
+      "sha256": "4527982d9d4a40201928d7301ee0b96695965c51ac7c786ef5975874904d08de",
+      "bytes": 750
+    },
+    "README.md": {
+      "sha256": "1976cd775a503601c963e3d8ea2efe7b15769ba0ab02519e10ce6f8fdff277fa",
+      "bytes": 3120
+    },
+    "results/comparison.csv": {
+      "sha256": "4c69c17b4f4d0aace4d00fc8ccd078fe21b38ec8b06b313368b50da49acf7adf",
+      "bytes": 1645
+    },
+    "results/metrics.csv": {
+      "sha256": "c8ece7baaedf49a7238dbe30a04f9dd1bdc70028286a4a3ee74cda27ff7c4f29",
+      "bytes": 133
+    },
+    "results/results.json": {
+      "sha256": "8b5a307f142bc5c1bc090ad496be25d43ddc802c708c8daa569efe779282f5de",
+      "bytes": 3967
+    },
+    "results/run_receipts.json": {
+      "sha256": "06f02dfd51a0dabf1bf8d7aaaec57af03d9212e4503960713b9a8e7f4571838e",
+      "bytes": 5514
+    },
+    "results/solver_source_sha256.json": {
+      "sha256": "cd5508ce380c7ec07083aa5b31939438fb5967c03f8f8d984376ab95c434b7fa",
+      "bytes": 7874
+    },
+    "results/static.jfem": {
+      "sha256": "9a81574d3070849dbc5c5e6700183eda8beb26740f1af0cfbe6b36eafdb9abff",
+      "bytes": 80648
+    },
+    "results/visual_data.json": {
+      "sha256": "a5eed23606291963d4afdfce69dd58c0f26490d4dbb855e0128c6509a01bf87a",
+      "bytes": 144938
+    }
+  }
+}

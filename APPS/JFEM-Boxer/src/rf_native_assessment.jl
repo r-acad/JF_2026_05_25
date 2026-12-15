@@ -96,8 +96,9 @@ function rf_native_cases(input)
     out,excluded
 end
 
-function rf_response(b,id,mode,scope,kernel;derivatives=true,metadata=Dict{String,Any}(),source=nothing,gradient=nothing)
-    x=vcat(b.feature_values,b.capacity_values);value=Float64(kernel(x))
+function rf_response(b,id,mode,scope,kernel;derivatives=true,metadata=Dict{String,Any}(),source=nothing,gradient=nothing,baseline_value=nothing)
+    x=vcat(b.feature_values,b.capacity_values)
+    value=Float64(baseline_value===nothing ? kernel(x) : baseline_value)
     isfinite(value)&&value>=0||throw(ArgumentError("RF utilization is not finite and nonnegative"))
     nf=length(b.feature_values)
     zero_equivalent=iszero(value)&&mode in ("von_mises","principal_strain")
@@ -537,6 +538,8 @@ function rf_blade_response(input,item,raw,mode;derivatives=true)
     end
 end
 
+rf_plate_utilization(B,G,Q,scale)=scale*sum(dot(q,G*q)/dot(q,B*q) for q in eachcol(Q))/size(Q,2)
+
 function rf_plate_response(input,item,raw,mode;derivatives=true,frozen_modes=nothing)
     scope="$mode:$(rf_get(raw,"key","unknown"))";id="$scope:$(item["case_key"])";case_id=item["case_id"]
     try
@@ -585,7 +588,7 @@ function rf_plate_response(input,item,raw,mode;derivatives=true,frozen_modes=not
             Q=hasproperty(pair,:cluster) ? copy(pair.cluster) : reshape(copy(pair.q),:,1);modes=pair.modes
             v->begin
                 z=matrices(v);B,G=rf_plate_matrices(z.L,z.W,z.D,z.N,modes;cells=z.cells)
-                factor/c*sum(dot(q,G*q)/dot(q,B*q) for q in eachcol(Q))/size(Q,2)
+                rf_plate_utilization(B,G,Q,factor/c)
             end
         end
         assessed_history=[merge(h,Dict("reserveFactor"=>rf_get(h,"reserveFactor",nothing)===nothing ? nothing : h["reserveFactor"]*c/factor)) for h in pair.history]
@@ -602,24 +605,35 @@ function rf_plate_response(input,item,raw,mode;derivatives=true,frozen_modes=not
         local_gradient=zeros(length(x))
         if derivatives&&resolved&&!isempty(pair.modes)
             Q=hasproperty(pair,:cluster) ? pair.cluster : reshape(pair.q,:,1);modes=pair.modes
+            integrals=rf_plate_integrals(a.cells,modes)
             for q in eachcol(Q)
                 den=rf_plate_bending_quadratic(a.L,a.W,a.D,modes,q);scale=factor/c/den/size(Q,2)
                 dB=ForwardDiff.gradient(v->rf_plate_bending_quadratic(a.L,a.W,v,modes,q),a.D)
                 for i in eachindex(elements)
-                    dG=ForwardDiff.gradient(v->rf_plate_geometric_quadratic(a.L,a.W,v,modes,q;bounds=spatial ? bounds[i] : nothing),[0.,0.,0.])
+                    dG=ForwardDiff.gradient(v->rf_plate_geometric_quadratic(a.L,a.W,v,modes,q;
+                        bounds=spatial ? bounds[i] : nothing,integrals,cell_index=i),[0.,0.,0.])
                     weightsG=spatial ? 1. : weights[i]
                     local_gradient[feature_ids[i]].+=-scale*weightsG.*(transpose(transforms[i])*dG)
                     for j in 1:9;local_gradient[nf+D_indices[i][j]]+=-scale*pair.mu*weights[i]*dB[j];end
                 end
                 length_gradient=ForwardDiff.gradient(v->begin
-                    num=spatial ? sum(rf_plate_geometric_quadratic(v[1],v[2],cell.N,modes,q;bounds=cell.bounds) for cell in a.cells) : rf_plate_geometric_quadratic(v[1],v[2],a.N,modes,q)
+                    num=spatial ? sum(rf_plate_geometric_quadratic(v[1],v[2],cell.N,modes,q;
+                        bounds=cell.bounds,integrals,cell_index=i) for (i,cell) in enumerate(a.cells)) : rf_plate_geometric_quadratic(v[1],v[2],a.N,modes,q)
                     factor/c*num/rf_plate_bending_quadratic(v[1],v[2],a.D,modes,q)/size(Q,2)
                 end,[a.L,a.W])
                 local_gradient[nf+li]+=length_gradient[1];local_gradient[nf+wi]+=length_gradient[2]
             end
         end
         row=if resolved
-            rf_response(b,id,mode,scope,kernel;derivatives,source=(;kind=:plate,raw,elements),metadata=meta,gradient=local_gradient)
+            # Only the unperturbed state may reuse the accepted Ritz matrices.
+            # The stored evaluator must still rebuild them for modified inputs.
+            # Near-zero coupling or uniform shear can be rounded away only
+            # for the eigensolve. Replay the original law in those branches.
+            reuse=spatial && !isempty(pair.modes) && (frozen_modes!==nothing ||
+                all(j->iszero(a.D[j]) || abs(a.D[j])>64eps()*maximum(abs,a.D),(3,6)))
+            baseline_value=reuse ? rf_plate_utilization(pair.B,pair.G,Q,factor/c) : nothing
+            rf_response(b,id,mode,scope,kernel;derivatives,source=(;kind=:plate,raw,elements),
+                metadata=meta,gradient=local_gradient,baseline_value)
         else
             # An indefinite membrane tensor can need shorter waves than the
             # retained basis resolves. Its largest retained Rayleigh quotient

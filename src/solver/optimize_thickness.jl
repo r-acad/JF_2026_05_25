@@ -1853,7 +1853,8 @@ function _grouped_compliance_gradient(results, model, groups, thickness_method, 
     products = Dict{String,Any}()
     for (i, group) in enumerate(groups)
         for dv in _grouped_sizing_dvs(group, thickness_method, area_method)
-            if _sol101_warped_thickness_dv(dv, model, id_map, X)
+            if _sol101_warped_thickness_dv(dv, model, id_map, X) &&
+               !_targets_reference_cquadr(dv, model)
                 _guard_mapped_quad4_local_dkdx!(dv, model, id_map, X; allow_warp=true)
                 if get_dv_method(dv)==:ad_forward && isempty(_pcomp_dv_properties(dv,model)) &&
                    !(_sol101_blank_mid3_dv_candidate(dv,model) && _sol101_blank_mid3_policy_active())
@@ -2111,6 +2112,7 @@ function _grouped_warped_shells(results,model,groups)
     isempty(ids) && return false
     dv=Dict{String,Any}("type"=>"shell_thickness","pids"=>ids)
     _sol101_warped_thickness_dv(dv,model,results["id_map"],results["node_coords"]) &&
+        !_targets_reference_cquadr(dv,model) &&
         isempty(_pcomp_dv_properties(dv,model)) &&
         !(_sol101_blank_mid3_policy_active() && _sol101_blank_mid3_dv_candidate(dv,model))
 end
@@ -2138,6 +2140,22 @@ function _evaluate_grouped_static_response(results, model, response_family::Symb
     error("[OPT] Unsupported static grouped response family: $response_family")
 end
 
+# Each call is scoped to one solved design and subcase. A single config
+# shares the verified operator, Cholesky factor and dK/dx products across
+# constraints without carrying any of them to the next optimization step.
+function _grouped_warped_responses(results, groups, specs, thickness_method, area_method)
+    sid = first(results["subcases"])["sid"]
+    dvs = [_grouped_sizing_dvs(g, thickness_method, area_method; include_id=true) for g in groups]
+    responses = [merge(spec,Dict("id"=>"sizing_$i","subcase"=>sid)) for (i,spec) in enumerate(specs)]
+    answer = _solve_adjoint_config(results,Dict("responses"=>responses,"design_variables"=>reduce(vcat,dvs)))
+    results["sensitivity_diagnostics"] = answer["path_diagnostics"]
+    return map(responses) do response
+        id = response["id"]
+        gradient = answer["sensitivities"][id]
+        answer["response_values"][id], [sum(sum(values(gradient[d["id"]])) for d in group) for group in dvs]
+    end
+end
+
 function _grouped_static_response_and_sensitivity(results, model, groups, response_family::Symbol, response_spec::Dict{String,Any};
     solve_fn=_adjoint_forward_solve,
     thickness_derivative_method=nothing,
@@ -2151,14 +2169,8 @@ function _grouped_static_response_and_sensitivity(results, model, groups, respon
     ndof = results["ndof"]
 
     if response_family in (:displacement,:ks_displacement,:ks_von_mises) && _grouped_warped_shells(results,model,groups)
-        dvs=[_grouped_sizing_dvs(g, thickness_derivative_method, bar_area_derivative_method;include_id=true) for g in groups]
-        spec=merge(response_spec,Dict("id"=>"sizing","subcase"=>sc["sid"]))
-        config=Dict("responses"=>[spec],"design_variables"=>reduce(vcat,dvs))
-        answer=_solve_adjoint_config(results,config)
-        gradient=answer["sensitivities"]["sizing"]
-        results["sensitivity_diagnostics"]=answer["path_diagnostics"]
-        return answer["response_values"]["sizing"],
-            [sum(sum(values(gradient[d["id"]])) for d in group) for group in dvs]
+        return only(_grouped_warped_responses(results, groups, (response_spec,),
+            thickness_derivative_method, bar_area_derivative_method))
     end
     response_value = _evaluate_grouped_static_response(results, model, response_family, response_spec,groups)
     grad = zeros(length(groups))
@@ -2856,16 +2868,22 @@ function _grouped_static_constraints_and_sensitivity(
     normalized_grads = Vector{Vector{Float64}}()
     ratios = Float64[]
 
+    batch = if length(response_constraints)>1 &&
+               all(c->c["family"] in (:displacement,:ks_displacement,:ks_von_mises),response_constraints) &&
+               _grouped_warped_shells(results,model,groups)
+        _grouped_warped_responses(results, groups, [c["spec"] for c in response_constraints],
+            thickness_derivative_method, bar_area_derivative_method)
+    end
     for (idx, constraint) in enumerate(response_constraints)
         family = constraint["family"]
         spec = constraint["spec"]
         upper_bound = Float64(constraint["upper_bound"])
         upper_scale = max(abs(upper_bound), 1e-30)
-        response_value, response_grad = _grouped_static_response_and_sensitivity(
+        response_value, response_grad = batch===nothing ? _grouped_static_response_and_sensitivity(
             results, model, groups, family, spec; solve_fn,
             thickness_derivative_method=thickness_derivative_method,
             bar_area_derivative_method=bar_area_derivative_method,
-        )
+        ) : batch[idx]
         response_ratio = response_value / upper_scale
         entry = Dict{String,Any}(
             "constraint_index" => idx,

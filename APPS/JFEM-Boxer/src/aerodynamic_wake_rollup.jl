@@ -3,10 +3,11 @@ using SparseArrays
 # tip vortex through several radians in one step. Precondition with the
 # transverse field of locally parallel vortices. v is half the transverse
 # motion, M approximates I - dv/dY. Only the Jacobian drops weak interactions.
-function aerodynamic_crossflow(Y,strength,halfstep,core;jac=false)
+function aerodynamic_crossflow(Y,strength,halfstep,core;jac=false,triplets=nothing)
     n=length(strength)
     v=zeros(2n)
-    Irow=Int[];Jcol=Int[];vals=Float64[]
+    Irow,Jcol,vals=triplets===nothing ? (Int[],Int[],Float64[]) : triplets
+    empty!(Irow);empty!(Jcol);empty!(vals)
     for i in 1:n
         for j in 1:n
             i==j&&continue
@@ -63,19 +64,22 @@ function aerodynamic_rollup_trial(grids,current,core,w,speed)
         end
     end
     out=deepcopy(grids)
+    # sparse() owns the resulting matrix. Reuse the triplet capacity while
+    # rebuilding the active interaction pattern at each Newton step.
+    triplets=(Int[],Int[],Float64[])
     for (next,g,t) in zip(out,grids,current.targets)
         n=size(g,3)
         strength=[shed[aerodynamic_wake_origin_key(g[:,1,j],w.mac)]/(2pi*speed) for j in 1:n]
         for k in 2:size(g,2)
             step=(g[1,k,1]-g[1,k-1,1])/2
             Y=vec(g[2:3,k-1,:]+g[2:3,k,:])/2
-            old=first(aerodynamic_crossflow(Y,strength,step,core))
+            old=first(aerodynamic_crossflow(Y,strength,step,core;triplets))
             prev=vec(next[2:3,k-1,:])
             rhs=prev+vec(t[2:3,k,:]-t[2:3,k-1,:])/2-old
             guess=copy(prev)
             best=copy(guess);err=Inf
             for itr in 1:12
-                v,M=aerodynamic_crossflow(guess,strength,step,core;jac=true)
+                v,M=aerodynamic_crossflow(guess,strength,step,core;jac=true,triplets)
                 defect=rhs+v-guess
                 if maximum(abs,defect)<err
                     err=maximum(abs,defect);best.=guess

@@ -60,6 +60,8 @@ end
     p=aero_fixture();s=small_settings(Dict("compressibility"=>"prandtl_glauert","alpha"=>5.))
     p["aero.alpha"]=5.;p["aero.speed"]=30.;p["aero.density"]=1.225;p["aero.speed_of_sound"]=340.;p["aero.atmosphere"]="manual";p["loads.load_factor"]=1.
     p["aero.chord_panels"]=4;p["aero.span_panels"]=8
+    # Compare both solvers at the specified incidence, including when trim is the UI default.
+    p["loads.match_aircraft_lift"]=false
     _,w,controls=W.aerodynamic_geometry(p);settings=W.aerodynamic_settings(s,controls)
     patch=only(filter(p->p.side=="right",W.aerodynamic_mesh(w,controls,settings)))
     mesh=(grid=patch.grid,metrics=patch.metrics,xcs=patch.xis,etas=patch.etas,initial_span_panels=8,max_strip_twist_deg=0.)
@@ -67,6 +69,15 @@ end
     @test isapprox(new["coefficients"]["wind"]["force"][3],old.summary["CL"];rtol=1e-8)
     @test isapprox(new["CDi_trefftz"],old.summary["CDi"];rtol=1e-8)
     @test all(isapprox.(new["force_N"],2 .*collect(old.summary["force_N"]);rtol=1e-8,atol=1e-10))
+    p["engines.items"]=[Dict("name"=>"Pod","x"=>.25,"y"=>1.75,"z"=>-.6,"length"=>1.2,"aerodynamic_diameter"=>.45)]
+    half=W.solve_vlm(w,p;aerodynamic_mesh=mesh).summary
+    full=only(W.run_aerodynamic_study(p,s)["cases"])
+    @test full["coefficients"]["wind"]["force"][3] ≈ half["CL"] rtol=1e-8
+    @test full["CDi_trefftz"] ≈ half["CDi"] rtol=1e-8
+    right=only(filter(e->e["side"]=="right",full["engine_loads"]))
+    for key in ("force_N","moment_Nm")
+        @test right[key] ≈ only(half["engine_loads"])[key] rtol=1e-8
+    end
 end
 @testset "Aerodynamic controls, mirroring, sweeps and provenance" begin
     p=aero_fixture();p["movable_surfaces.items"]=[Dict{String,Any}("name"=>"Control A","kind"=>"flap","edge"=>"trailing","eta_start"=>.25,"eta_end"=>.75,

@@ -23,7 +23,7 @@
     quarter:row.quarter_chord_position.slice(),force:zero(),momentReference:zero(),panelCount:0});
   }
   // Stable native order makes a reordered copy of A subtract to exact zero.
-  const panels=c.panels.slice().sort((a,b)=>key(a).localeCompare(key(b))||a.chord-b.chord);
+  const panels=c.panels.filter(p=>!p.engine_name).sort((a,b)=>key(a).localeCompare(key(b))||a.chord-b.chord);
   for(const p of panels){
    const strip=strips.get(key(p));
    if(!strip||!vector(p.force_N)||!vector(p.moment_Nm))throw Error(message);

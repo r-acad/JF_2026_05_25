@@ -152,12 +152,12 @@ function extract_shells(cards)
         n_nodes = m !== nothing ? parse(Int, m.captures[1]) : (startswith(card_name, "CTRIA") ? 3 : 4)
         # Collect node IDs, skipping continuation markers
         nodes = _collect_node_ids(c, 5, n_nodes)
-        # THETA/MCID field: immediately after node fields (approximate position)
-        theta_pos = 5 + n_nodes
-        # For 8-node elements, theta might be after a continuation marker
+        # CQUAD8 places T1 to T4 between G8 and THETA/MCID. In particular
+        # an integer thickness must never become a material coordinate ID.
+        theta_pos = 5 + n_nodes + (card_name == "CQUAD8" ? 4 : 0)
         theta_raw = safe_get(c, theta_pos, "")
         theta_str = strip(string(theta_raw))
-        if !isempty(theta_str) && (startswith(theta_str, "+") || startswith(theta_str, "*"))
+        if _is_continuation_marker(theta_str)
             theta_pos += 1  # skip continuation marker
             theta_str = strip(string(safe_get(c, theta_pos, "")))
         end

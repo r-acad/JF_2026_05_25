@@ -1791,7 +1791,7 @@ function parameterEdited(key,{minimumDraft=false,minimumComponent=null}={}) {
     if(compactHost&&typeof WingBucklingOutputs!=="undefined")WingBucklingOutputs.render(compactHost,state.results,{format:value=>eng(value,6),assessmentPolicy:readAssessmentPolicy()});
     return;
   }
-  if(/^(planform|airfoil|loft|movable_surfaces)\./.test(key))state.aerodynamicStudy?.sync();
+  if(/^(planform|airfoil|loft|movable_surfaces|engines)\./.test(key))state.aerodynamicStudy?.sync();
   if(state.importedDeck && key==="jfem.timeout_minutes") {
     const input=document.getElementById("p-"+key);
     if(!input?.checkValidity()||input.value.trim()==="")return;
@@ -3054,7 +3054,7 @@ function collectParams({includeView = false, allowReserveFactorDraft = false} = 
       const airfoilField = /^airfoil\.(root|tip)(_profile)?$/.exec(spec.key);
       const airfoilSource = airfoilField && document.getElementById("p-airfoil." + airfoilField[1] + "_source")?.value;
       const inactiveAirfoilField = airfoilField && (airfoilField[2] ? airfoilSource === "naca" : ["uiuc","file"].includes(airfoilSource));
-      if (v === "" && !["jfem.repo", "leading_edge.disabled_bays", "fuel.disabled_bays"].includes(spec.key) && !inactiveAirfoilField) {
+      if (v === "" && !["jfem.repo", "box.internal_spars", "leading_edge.disabled_bays", "fuel.disabled_bays"].includes(spec.key) && !inactiveAirfoilField) {
         row.classList.add("invalid");
         bad.push(spec.label);
         continue;
@@ -8036,7 +8036,13 @@ function installAerodynamicStudy(){
   if(state.aerodynamicStudy||typeof WingAerodynamicStudy==='undefined')return;
   const host=document.getElementById('aerodynamic-study');if(!host||!state.schema?.length)return;
   state.aerodynamicStudy=WingAerodynamicStudy.install(host,{
-    readGeometry:readAuthoredGeometry,
+    readGeometry:()=>{
+      const values=readAuthoredGeometry();
+      const engines=state.enginesEditor?.readDrafts?.()?.['engines.items']??readEditorParams(['engines.items'])['engines.items']??[];
+      const tubes=WingEngines.aerodynamicGeometry(engines);
+      if(tubes.length)values['engines.items']=tubes;
+      return values;
+    },
     readFlight:()=>effectiveCase(state.loadCases?.find(c=>Number(c.id)===Number(state.editingCase))||null),
     onChange:markStudyViewModified,
     onDefinitionChange:markStudyModified,

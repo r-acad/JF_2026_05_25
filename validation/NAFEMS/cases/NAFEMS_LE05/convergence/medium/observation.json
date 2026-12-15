@@ -1,0 +1,41 @@
+{
+  "id": "NAFEMS_LE05",
+  "title": "Z-section cantilever in torsion",
+  "mesh_parameter": 8,
+  "nodes": 1353,
+  "elements": 1280,
+  "target_point_m": [
+    2.5,
+    -1,
+    -1
+  ],
+  "selector": {
+    "element_type": "quad4",
+    "field": "normal_x",
+    "location": "membrane",
+    "element_ids": [
+      289,
+      290,
+      321,
+      322
+    ],
+    "weights": [
+      0.75,
+      -0.25,
+      0.75,
+      -0.25
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": 0.1,
+  "force_N": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "moment_Nm": [
+    1200000.0,
+    0.0,
+    0.0
+  ]
+}

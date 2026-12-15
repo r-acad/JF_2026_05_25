@@ -1,8 +1,8 @@
 # JFEM Public Validation and Regression Report
 
-Generated: 2026-11-24T19:21:11.732
+Generated: 2026-12-14T14:39:53.047
 
-Summary: 44 quantity rows (34 PASS, 2 FAIL, 0 JFEM_SKIPPED, 0 ERROR_REF)
+Summary: 53 quantity rows (43 PASS, 2 FAIL, 0 JFEM_SKIPPED, 0 ERROR_REF)
 Historical primary targets: 8 REGRESSION_PASS, 0 REGRESSION_FAIL.
 
 Secondary targets: 17 rows (0 PARITY_PASS, 0 PARITY_FAIL, 17 HISTORICAL_PASS).
@@ -81,5 +81,19 @@ the primary verdict. Every nested convergence case is included in a full run.
 | ACA04_modal | modal_eigenvalue_6 | 1.75781e+06 | 1.76053e+06 | 0.00154521 | 0.04 | PASS |  |  |  |  |
 | ACA05_nonlinear | tip_x | 0.1 | 0.1 | 5.55112e-16 | 0.0001 | PASS |  |  |  |  |
 | ACA05_nonlinear | lateral_contraction | -0.012805 | -0.012805 | 3.17006e-14 | 0.0001 | PASS |  |  |  |  |
+
+## Family: nafems
+
+| case_id | quantity | reference | JFEM | rel_err | tol | verdict | historical value | relative difference | regression tolerance | regression check |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| NAFEMS_LE01 | sigma_y_D | 92.7 | 92.5588 | 0.00152361 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE02 | outer_hoop_stress | 60 | 60 | 1.70799e-11 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE03 | radial_displacement_A | 0.185 | 0.185376 | 0.00203473 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE05 | axial_stress_A | -108 | -111.188 | 0.0295172 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE06 | max_principal_lower_E | 0.802 | 0.811066 | 0.011304 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE07 | outer_axial_stress_D | 25.86 | 25.7969 | 0.00244164 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE08 | outer_hoop_stress_D | 94.55 | 91.172 | 0.0357267 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE10 | sigma_y_top_D | -5.38 | -5.54764 | 0.0311596 | 0.05 | PASS |  |  |  |  |
+| NAFEMS_LE11 | sigma_y_A | -105 | -102.592 | 0.0229347 | 0.05 | PASS |  |  |  |  |
 
 _Note: rows with an empty parity column declare no `parity` block in `public_suite.yaml` -- no reference-solver value has been verified for that quantity. An empty parity cell means unmeasured, not passing._

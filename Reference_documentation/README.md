@@ -6,7 +6,7 @@
 | [JFEM-Boxer user's guide (PDF)](00_Getting_Started/jfem_2026_fgen_user_guide.pdf) | Illustrated workflow for studies, geometry, meshes, properties, loads, analyses, results, sensitivities and display controls. |
 | [JFEM-Boxer reserve-factor calculation methods (PDF, v1.1)](06_JFEM-Boxer/Structures/JFEM_Boxer_Reserve_Factor_Methods_2026-12-08_v1.1.pdf) | LIMIT loads, independent strength and buckling policies, internal-load recovery, local checks and worked examples. |
 | [Adjoint sensitivities of reserve factors and minimum-mass optimization (PDF, v1.0)](06_JFEM-Boxer/Structures/JFEM_Boxer_RF_Adjoint_Sensitivities_and_Mass_Optimization_2026-12-08_v1.0.pdf) | How Boxer differentiates a physical RF, sizes one design across selected cases and verifies the final dimensions. Includes two sizing examples. |
-| [CASA C-212 tutorial (PDF)](06_JFEM-Boxer/Tutorials/JFEM_Boxer_CASA_212_Tutorial_2026-12-08_v1.0.pdf) | Illustrated modeling, load cases, results and sizing workflow. |
+| [CASA C-212 tutorial v1.1 (PDF)](06_JFEM-Boxer/Tutorials/JFEM_Boxer_CASA_212_Tutorial_2026-12-14_v1.1.pdf) | Restore the baseline on page 25, compare engine aerodynamic loads on pages 123–129 and explore adjoint sizing on pages 208–210. |
 | [Solver adjoint and SOL200 methods (PDF)](03_Formulation_and_Sensitivities/JFEM_AD_Adjoint_Optimization_SOL200_2026-12-08_v1.0.pdf) | Derivative equations, fixed-mass accounting and supported design responses. |
 | [Boxer aerodynamics (PDF)](06_JFEM-Boxer/Aerodynamics/JFEM_Boxer_Aerodynamics_User_Guide_2026-12-08_v1.0.pdf) | Geometry, lifting surfaces, convergence and load recovery. |
 

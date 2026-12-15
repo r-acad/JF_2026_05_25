@@ -1,0 +1,37 @@
+{
+  "id": "NAFEMS_LE11",
+  "title": "Thermal expansion of a cylinder, taper and spherical segment",
+  "mesh_parameter": 8,
+  "nodes": 7497,
+  "elements": 6144,
+  "target_point_m": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "selector": {
+    "element_type": "chexa",
+    "field": "syy",
+    "location": "solid",
+    "element_ids": [
+      1,
+      17
+    ],
+    "weights": [
+      1.5,
+      -0.5
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": null,
+  "force_N": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "moment_Nm": [
+    0.0,
+    0.0,
+    0.0
+  ]
+}

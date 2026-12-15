@@ -1,0 +1,4 @@
+case_id,run,element,elements,nodes,name,unit,value,reference,error_percent,tolerance_percent,status,delta,signed_error_percent,relative_residual,input_file,result_file
+NAFEMS_LE05,fine,CQUAD4,5120,5265,axial_stress_A,MPa,-111.187853476,-108.0,2.95171618135,5.0,PASS,-3.187853476000001,-2.9517161814814825,4.7691578510260945e-11,model.bdf,results/static.jfem
+NAFEMS_LE05,coarse,CQUAD4,320,357,axial_stress_A,MPa,-111.506141158,-108.0,3.2464269978800004,5.0,PASS,-3.5061411580000055,-3.246426998148153,4.873566018816222e-12,convergence/coarse/model.bdf,convergence/coarse/results/static.jfem
+NAFEMS_LE05,medium,CQUAD4,1280,1353,axial_stress_A,MPa,-111.299350603,-108.0,3.05495426161,5.0,PASS,-3.2993506029999935,-3.054954262037031,1.6259288693260634e-11,convergence/medium/model.bdf,convergence/medium/results/static.jfem

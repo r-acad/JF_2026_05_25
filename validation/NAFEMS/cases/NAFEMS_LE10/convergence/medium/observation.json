@@ -1,0 +1,41 @@
+{
+  "id": "NAFEMS_LE10",
+  "title": "Thick elliptic plate under pressure",
+  "mesh_parameter": 6,
+  "nodes": 2275,
+  "elements": 1728,
+  "target_point_m": [
+    2,
+    0,
+    0.3
+  ],
+  "selector": {
+    "element_type": "chexa",
+    "field": "syy",
+    "location": "solid",
+    "element_ids": [
+      6,
+      5,
+      150,
+      149
+    ],
+    "weights": [
+      2.068393712441399,
+      -0.6894645708137997,
+      -0.5683937124413994,
+      0.18946457081379978
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": null,
+  "force_N": [
+    0.0,
+    0.0,
+    -5444205.521354896
+  ],
+  "moment_Nm": [
+    -7515242.959851748,
+    8340149.266136875,
+    0.0
+  ]
+}

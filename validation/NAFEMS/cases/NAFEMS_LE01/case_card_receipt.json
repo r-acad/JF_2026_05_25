@@ -1,0 +1,18 @@
+{
+  "schema": "jfem.validation.case_card.v1",
+  "case_id": "NAFEMS_LE01",
+  "built_utc": "2026-12-14T13:42:29.014044+00:00",
+  "pdf_pages": 2,
+  "case_metadata_sha256": "3c449b3677bcdbfbc3200a87764b648728f89cc07c2a690110ac9a26562075d6",
+  "visual_data_sha256": "963928d4fc199e6cd64dc2b7a85b8bf207d7d51f42779b162bced176bf35dc5c",
+  "builder_sha256": "7ead26755b22132bbdf9dd16416fd4043354a7d5dc266bcc19863ae11df2d115",
+  "source": "Recorded JFEM displacement fields and signed benchmark comparisons",
+  "artifacts": {
+    "figures/deformation.svg": "38276cec73f868532846e8265f7e938d4c9f64c93008bc89867c6fc7ace4ce7f",
+    "figures/response.svg": "132a8659e4296c011b8d69ae696106159c4de547e204350f7aace0761f622d05",
+    "figures/deformation.png": "79a7e6de45769a95d5e30d72cc32b21cb33ab7527cd32cb468bb063093f51123",
+    "figures/response.png": "05ad855d4356fa3bbf4f419e47dd33fcf93e3651c6de67d8712038ceb6880a3e",
+    "case_card.pdf": "7fe9fb6f43ab1ddb8141e7b1491fe298c619c955e0f0e2eae2aca51ce8b545b0",
+    "metrics.csv": "bdba3784416d179d225d4551ff68eb6dfb858bb28d72ecc0e7260dad379ca5ef"
+  }
+}

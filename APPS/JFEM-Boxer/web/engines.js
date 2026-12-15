@@ -6,13 +6,14 @@
   'use strict';
   const KEY = 'engines.items';
   const defaults = { name: 'Engine 1', enabled: true, x: 0, y: 1, z: -1,
-    mass: 1000, length: 3, E: 70e9, G: 26e9, A: 0.01, I1: 1e-4, I2: 1e-4, J: 2e-4,
+    mass: 1000, length: 3, aerodynamic_diameter: 0, E: 70e9, G: 26e9, A: 0.01, I1: 1e-4, I2: 1e-4, J: 2e-4,
     front_rib: 0, aft_rib: 0, aft_xc: 0.55 };
   // Rib number 0 is automatic: Boxer attaches to the interior rib in line with the engine,
   // the one nearest the engine's BASIC Y (the engine axis lies along BASIC X).
   const AUTOMATIC = 0;
   const HELP = [
     'The engine is a flexible beam aligned with BASIC X, the line-of-flight direction, with two CBAR elements meeting at the centre of gravity. Its midpoint and centre of gravity share the entered BASIC X, Y and Z coordinates in metres. The endpoints are X minus half the length and X plus half the length. These coordinates are independent of the wing planform; they do not move automatically when the wing changes. A newly added engine starts with example values; replace its location, mass, length and stiffness data with the actual installation data.',
+    'Aerodynamic diameter in metres sets the distance between opposite vertices of an open octagonal tube. Zero omits the tube. Each of the eight faces spans the engine length and uses the VLM chordwise subdivision. The wing and engines share the same flow solution. The tube applies its resultant force and moment at the engine CG. Thrust is a separate load. The tube does not simulate intake flow, jets or viscous drag.',
     'The engine mass is concentrated once at the centre of gravity. The two elastic beam elements are massless. The CG inertia uses a uniform slender-line estimate: Iyy = Izz = mass times length squared / 12 and Ixx = 0. This inertia estimate does not distribute the mass over the beam elements and does not represent axial spin inertia. Engine mass is independent of the elastic beam area and material density.',
     'Young\'s modulus E and shear modulus G are entered in GPa and saved in Pa. Area A is in square metres; bending inertias I1 and I2 and torsional constant J are in m to the fourth power. Both CBAR halves point along BASIC +X, with local Y along BASIC Y and local Z along BASIC Z. I1 is about Z (bending in XY); I2 is about Y (bending in XZ). These values define the finite axial, bending and torsional stiffnesses EA, EI1, EI2 and GJ. The defaults are illustrative rather than measured engine properties. Both halves share these values. The CG follows the upper-cap RBE3; the aft end follows the lower attachment RBE3. The forward beam end is free.',
     'The front RBE3 joins the beam midpoint / CG directly to the upper front-spar-cap nodes at the physical ribs immediately inboard and outboard of the selected front rib: two nodes, excluding intermediate mesh nodes and the node on the selected rib. The aft RBE3 joins the aft beam end directly to the corresponding two lower front-spar-cap nodes at the adjacent physical ribs around the selected aft rib, plus the existing lower-surface node on that rib nearest the requested x/c. Both attachments may use the same rib. There are no intermediate rigid mounting arms.',
@@ -35,9 +36,10 @@
       if (names.has(row.name)) throw Error('Engine names must be distinct: ' + row.name + '.');
       names.add(row.name);
       if (typeof row.enabled !== 'boolean') throw Error(row.name + ': Include in FEM must be on or off.');
-      for (const key of ['x', 'y', 'z', 'mass', 'length', 'aft_xc', 'E', 'G', 'A', 'I1', 'I2', 'J'])
+      for (const key of ['x', 'y', 'z', 'mass', 'length', 'aerodynamic_diameter', 'aft_xc', 'E', 'G', 'A', 'I1', 'I2', 'J'])
         if (typeof row[key] !== 'number' || !Number.isFinite(row[key])) throw Error(row.name + ': enter a finite ' + key + ' value.');
       if (!(row.mass > 0) || !(row.length > 0)) throw Error(row.name + ': engine mass and length must be positive.');
+      if (row.aerodynamic_diameter < 0) throw Error(row.name + ': aerodynamic diameter must be zero or positive.');
       for (const key of ['E', 'G', 'A', 'I1', 'I2', 'J'])
         if (!(row[key] > 0)) throw Error(row.name + ': beam ' + key + ' must be positive.');
       if (row.aft_xc < 0 || row.aft_xc > 1) throw Error(row.name + ': aft attachment x/c must be between 0 and 1.');
@@ -53,6 +55,11 @@
       if (typeof row.name === 'string') row.name = row.name.trim();
       return Object.keys(row).sort().map(key => [key, row[key]]);
     });
+  }
+
+  function aerodynamicGeometry(value) {
+    return normalize(value).filter(row => row.enabled && row.aerodynamic_diameter > 0)
+      .map(({name,x,y,z,length,aerodynamic_diameter}) => ({name,x,y,z,length,aerodynamic_diameter}));
   }
 
   function install(host, { onEdit = () => {}, onHelp, readRibs = () => [], readModel = () => null, isLocked = () => false, createFEM, onRename = () => {}, onRemove = () => {} } = {}) {
@@ -132,6 +139,7 @@
         input.value = ['E', 'G'].includes(key) ? row.value[key] / 1e9 : row.value[key];
         input.step = key.endsWith('_rib') || key === 'mass' ? '1' : ['A', 'I1', 'I2', 'J'].includes(key) ? 'any' : '.1';
         if (['mass', 'length', 'E', 'G', 'A', 'I1', 'I2', 'J'].includes(key)) input.min = '0.000000000001';
+        if (key === 'aerodynamic_diameter') { input.min = '0'; input.step = 'any'; }
         if (key.endsWith('_rib')) input.min = String(AUTOMATIC);
         if (key === 'aft_xc') { input.min = '0'; input.max = '1'; }
         wrap.append(input);
@@ -209,10 +217,11 @@
         inertia = make('p', 'pick-note'), remove = make('button', 'mini ghost', 'Remove engine');
       const row = { value, box, legend, inputs: {}, selects: {}, inertia, remove, committedName:value.name.trim() }; rows.push(row);
       field(identity, row, 'name', 'Name', 'Distinct engine name used in the model and Study.');
-      field(identity, row, 'enabled', 'Include in FEM', 'Off preserves this engine definition but omits its beam, attachments and mass from the FEM.');
+      field(identity, row, 'enabled', 'Include engine', 'Off preserves this engine definition but omits its structure, mass and aerodynamic tube.');
       for (const key of ['x', 'y', 'z']) field(locationGrid, row, key, 'BASIC ' + key.toUpperCase() + ' (m)', 'Engine beam midpoint and centre of gravity in the BASIC model coordinate system, in metres. X follows the line of flight; Y is spanwise; Z is normal to the reference planform.');
       field(beamGrid, row, 'mass', 'Engine mass (kg)', 'Complete engine mass concentrated once at the CG. Slender-line inertia is estimated from this mass and the beam length; the elastic beam elements are massless.');
       field(beamGrid, row, 'length', 'Engine length (m)', 'Full beam length along BASIC X, centred at the engine CG and split into two flexible CBAR elements.');
+      field(beamGrid, row, 'aerodynamic_diameter', 'Aerodynamic diameter (m)', 'Distance across opposite corners of the open octagonal tube. It follows the engine length along BASIC X. Vortex-lattice forces and moments act at the engine CG. Set to 0 to omit the tube.');
       for (const [key, label, tip] of [
         ['E', 'Young\'s modulus E (GPa)', 'Elastic modulus used for axial and bending stiffness. Saved in Pa. Default 70 GPa is an example; use equivalent engine-beam data.'],
         ['G', 'Shear modulus G (GPa)', 'Shear modulus used for torsional stiffness GJ. Saved in Pa. Default 26 GPa is an example.'],
@@ -287,5 +296,5 @@
       destroy() { destroyed = true; host.removeEventListener('parameterlockchange', refresh); editor.remove(); }
     };
   }
-  return { KEY, defaults, HELP, normalize, canonical, install };
+  return { KEY, defaults, HELP, normalize, canonical, aerodynamicGeometry, install };
 });

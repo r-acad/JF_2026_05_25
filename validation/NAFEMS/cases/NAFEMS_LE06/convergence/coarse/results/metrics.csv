@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+max_principal_lower_E,MPa,0.761665580083,0.802,5.029229416090001,5.0,FAIL

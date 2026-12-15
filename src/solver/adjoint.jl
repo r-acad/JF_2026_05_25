@@ -2286,6 +2286,7 @@ function _solve_adjoint_config(results,config)
     # Reuse the production element calls for ordinary warped PSHELLs.
     # Preserve the verified fallback for other formulations and explicit FD.
     capture_warp = any(warped_thickness) && !any(pcomp_candidates) &&
+        !any(d -> _targets_reference_cquadr(d,model),design_vars) &&
         !any(blank_candidates .& _sol101_blank_mid3_policy_active()) &&
         all(d -> d["type"]=="bar_area" ||
             d["type"]=="shell_thickness", design_vars) &&

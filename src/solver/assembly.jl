@@ -2524,55 +2524,7 @@ function coupled_pcomp_projected_enabled(coords,Bmb;is_pcomp=false,isotropic=fal
     return true
 end
 
-"""
-Section data of a CQUAD8 that qualifies for the eight-node stiffness, or
-`nothing`: a flat parallelogram with centred midside nodes whose PSHELL uses
-isotropic MAT1 materials and has no membrane-bending coupling (MID4).
-"""
-function _quad8_native_section(el, pshells, mats, id_vec, node_coords)
-    uppercase(string(get(el, "TYPE", ""))) == "CQUAD8" || return nothing
-    prop = get(pshells, string(el["PID"]), nothing)
-    prop === nothing && return nothing
-    haskey(prop, "BEND_RATIO") && !haskey(prop, "Cm") || return nothing
-    Int(get(prop, "MID4", 0)) == 0 || return nothing
-    nids = el["NODES"]
-    length(nids) == 8 || return nothing
-    xyz = zeros(8, 3)
-    for k in 1:8
-        nid = nids[k]
-        (nid isa Integer && nid >= 1) || return nothing
-        idx = get(id_vec, nid, 0)
-        idx == 0 && return nothing
-        xyz[k, 1] = node_coords[idx, 1]; xyz[k, 2] = node_coords[idx, 2]; xyz[k, 3] = node_coords[idx, 3]
-    end
-    FEM.quad8_shell_parallelogram(xyz) || return nothing
-    t = Float64(get(prop, "T", 0.0))
-    t > 0 || return nothing
-    isotropic(mid) = begin
-        mid == 0 && return nothing
-        mat = get(mats, string(mid), nothing)
-        (mat === nothing || haskey(mat, "TYPE")) && return missing
-        E = Float64(mat["E"]); nu = Float64(mat["NU"])
-        (E > 0 && -1 < nu < 0.5) || return missing
-        return (E/(1 - nu^2)) .* [1.0 nu 0.0; nu 1.0 0.0; 0.0 0.0 (1 - nu)/2]
-    end
-    Qm = isotropic(Int(get(prop, "MID", 0))); Qb = isotropic(Int(get(prop, "MID2", 0)))
-    (Qm === missing || Qb === missing) && return nothing
-    (Qm === nothing && Qb === nothing) && return nothing
-    membrane = Qm === nothing ? nothing : t .* Qm
-    bending = Qb === nothing ? nothing : (Float64(get(prop, "BEND_RATIO", 1.0))*t^3/12) .* Qb
-    shear = Inf
-    mid3 = Int(get(prop, "MID3", 0))
-    if bending !== nothing && mid3 != 0
-        mat3 = get(mats, string(mid3), nothing)
-        (mat3 === nothing || haskey(mat3, "TYPE")) && return nothing
-        G3 = Float64(mat3["G"])
-        G3 > 0 || return nothing
-        shear = G3*Float64(get(prop, "TS_T", 5/6))*t
-    end
-    return (xyz=xyz, membrane=membrane, bending=bending, shear=shear,
-            bending_reference=bending === nothing ? 0.0 : bending[1, 1])
-end
+include("quadratic_shells.jl")
 
 @solver_stage "assembly" "Assemble elastic stiffness" function assemble_stiffness(model; bending_incomp::Bool=true, shear_center_only::Bool=false,
                             membrane_incomp::Bool=true, pcomp_membrane_incomp::Bool=false,
@@ -3102,70 +3054,7 @@ end
     node_has_line = build_node_has_line_elements(model, id_map, n_nodes)
     node_has_frame = build_node_has_frame_elements(model, id_map, n_nodes)
 
-    # Expand higher-order shells (CQUAD8→4×CQUAD4, CTRIA6→4×CTRIA3) into sub-elements
-    # that feed into the existing CQUAD4/CTRIA3 pipeline with full accuracy.
-    raw_shells = collect(values(cshells))
-    shell_list = []
-    n_q8_expanded = 0; n_t6_expanded = 0
-    # Flat parallelogram CQUAD8 with an isotropic PSHELL get their own
-    # eight-node stiffness (FEM.stiffness_quad8_shell); they are assembled with
-    # the other dense elements further down.
-    q8_native = Any[]
-    q8_native_enabled = solver_env_bool("JFEM_CQUAD8_NATIVE", true)
-    for el in raw_shells
-        nids = el["NODES"]; n = length(nids)
-        if n == 8 && q8_native_enabled
-            section = _quad8_native_section(el, pshells, mats, id_vec, node_coords)
-            if section !== nothing
-                push!(q8_native, (el, section))
-                continue
-            end
-        end
-        if n == 8
-            # CQUAD8: corners 1-4, midsides 5-8 (5=mid(1-2), 6=mid(2-3), 7=mid(3-4), 8=mid(4-1))
-            # → 4 CQUAD4: [1,5,9,8], [5,2,6,9], [9,6,3,7], [8,9,7,4] with center 9
-            # Since there's no center node, use [1,5,6,8], [5,2,6,8] etc → simpler: 4 triangles
-            # Actually: split into 4 CQUAD4 using midside nodes as corners:
-            #   Q1: [n1, n5, center, n8], Q2: [n5, n2, n6, center], etc.
-            # Without a center node, split into 4 CTRIA3 instead (more robust):
-            #   T1: [n1, n5, n8], T2: [n5, n2, n6], T3: [n6, n3, n7], T4: [n7, n4, n8]
-            #   T5: [n5, n6, n8], T6: [n6, n7, n8]  (center triangles)
-            # Standard subdivision: 8-node quad → 6 triangles
-            g = nids
-            for tri_nodes in [[g[1],g[5],g[8]], [g[5],g[2],g[6]], [g[6],g[3],g[7]], [g[7],g[4],g[8]],
-                              [g[5],g[6],g[8]], [g[6],g[7],g[8]]]
-                push!(shell_list, Dict(
-                    "ID"=>el["ID"],
-                    "PID"=>el["PID"],
-                    "NODES"=>tri_nodes,
-                    "THETA"=>get(el,"THETA",0.0),
-                    "MCID"=>get(el,"MCID",0),
-                    "MCID_SPECIFIED"=>get(el,"MCID_SPECIFIED",false),
-                ))
-            end
-            n_q8_expanded += 1
-        elseif n == 6
-            # CTRIA6: corners 1-3, midsides 4-6 (4=mid(1-2), 5=mid(2-3), 6=mid(3-1))
-            # → 4 CTRIA3: [n1,n4,n6], [n4,n2,n5], [n5,n3,n6], [n4,n5,n6]
-            g = nids
-            for tri_nodes in [[g[1],g[4],g[6]], [g[4],g[2],g[5]], [g[5],g[3],g[6]], [g[4],g[5],g[6]]]
-                push!(shell_list, Dict(
-                    "ID"=>el["ID"],
-                    "PID"=>el["PID"],
-                    "NODES"=>tri_nodes,
-                    "THETA"=>get(el,"THETA",0.0),
-                    "MCID"=>get(el,"MCID",0),
-                    "MCID_SPECIFIED"=>get(el,"MCID_SPECIFIED",false),
-                ))
-            end
-            n_t6_expanded += 1
-        else
-            push!(shell_list, el)
-        end
-    end
-    if n_q8_expanded + n_t6_expanded > 0
-        log_msg("[SOLVER] Expanded $n_q8_expanded CQUAD8 + $n_t6_expanded CTRIA6 into sub-elements")
-    end
+    shell_list, quadratic_shells, cquadr_shells = _partition_shells(cshells, model, id_vec, node_coords)
     n_shells = length(shell_list)
 
     # Pass 1: count QUAD4 and TRIA3 elements
@@ -5731,36 +5620,14 @@ end
         log_msg("[SOLVER] Solids: $n_tetra CTETRA + $n_hexa CHEXA + $n_penta CPENTA assembled")
     end
 
-    # --- Eight-node shells with their own stiffness ---
-    if !isempty(q8_native)
-        T_q8 = zeros(48, 48); dofs_q8 = Vector{Int}(undef, 48)
-        for (el, section) in q8_native
-            nids = el["NODES"]
-            Ke_basic = FEM.stiffness_quad8_shell(section.xyz; membrane=section.membrane, bending=section.bending,
-                                                 shear=section.shear, bending_reference=section.bending_reference)
-            fill!(T_q8, 0.0)
-            for k in 1:8
-                idx = id_map[nids[k]]
-                for blk in 0:1
-                    r = 6(k - 1) + 3blk
-                    for a in 1:3, b in 1:3
-                        T_q8[r+a, r+b] = node_R[idx][a, b]
-                    end
-                end
-                for c in 1:6
-                    dofs_q8[6(k - 1)+c] = (idx - 1)*6 + c
-                end
-            end
-            Ke = T_q8' * Ke_basic * T_q8
-            for c in 1:48, r in 1:48
-                v = Ke[r, c]
-                v == 0.0 && continue
-                push!(I_idx, dofs_q8[r]); push!(J_idx, dofs_q8[c]); push!(V_val, v)
-            end
-            element_capture === nothing || element_capture(Int(el["ID"]), el["PID"], copy(dofs_q8), Ke)
-        end
-        log_msg("[SOLVER] Eight-node shells: $(length(q8_native)) CQUAD8 assembled with the eight-node stiffness")
+    for el in cquadr_shells
+        _assemble_cquadr!(I_idx,J_idx,V_val,model,el,id_map,node_coords,node_R; element_capture)
     end
+    isempty(cquadr_shells) || log_msg("[SOLVER] Assembled $(length(cquadr_shells)) reference CQUADR shells")
+    for (el,section) in quadratic_shells
+        _assemble_quadratic_shell!(I_idx,J_idx,V_val,el,section,id_map,node_R; element_capture)
+    end
+    isempty(quadratic_shells) || log_msg("[SOLVER] Assembled $(length(quadratic_shells)) native quadratic shells")
 
     # Save max element stiffness BEFORE constraint processing
     max_elem_stiff = 0.0
@@ -6282,9 +6149,13 @@ end
     I_idx = Vector{Int}(); J_idx = Vector{Int}(); V_val = Vector{Float64}()
 
     # --- QUAD4 geometric stiffness ---
-    shell_keys = collect(keys(cshells))
-    shell_list = [cshells[k] for k in shell_keys]
-    shell_eids = [something(tryparse(Int, string(k)), 0) for k in shell_keys]
+    shell_list, quadratic_shells, cquadr_shells = _partition_shells(cshells, model, id_vec, node_coords)
+    # Preserve IDs supplied only as dictionary keys in programmatic models.
+    shell_eids = if length(shell_list) == length(cshells) && isempty(quadratic_shells)
+        [something(tryparse(Int,string(k)),0) for k in keys(cshells)]
+    else
+        [Int(get(el,"ID",0)) for el in shell_list]
+    end
     n_shells = length(shell_list)
     # Count and pre-extract QUAD4/TRIA3 elements (same logic as assemble_stiffness)
     n_q4 = 0; n_t3 = 0
@@ -8323,6 +8194,14 @@ end
     finally
         # Element exceptions must not change downstream BLAS parallelism.
         LinearAlgebra.BLAS.set_num_threads(_prev_blas_threads_kg)
+    end
+
+    for el in cquadr_shells
+        _assemble_cquadr!(I_idx,J_idx,V_val,model,el,id_map,node_coords,node_R; displacement=u_global)
+    end
+    # The quadratic initial-stress matrices have their own integration rules.
+    for (el,section) in quadratic_shells
+        _assemble_quadratic_shell!(I_idx,J_idx,V_val,el,section,id_map,node_R; displacement=u_global)
     end
 
     # Reduce thread-local scalar counters.

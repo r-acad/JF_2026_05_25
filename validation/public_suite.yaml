@@ -856,3 +856,284 @@
   license: Project-authored analytical verification input; cited publications retain their copyright.
   reference_policy: Independent analytical equation verification. All coarse-mesh errors are retained in the convergence
     records; no external-solver scalar feeds acceptance.
+
+# NAFEMS linear elastic tests (ESRD guide, 2018). Supplemental levels are opt-in.
+- id: NAFEMS_LE01
+  bdf: NAFEMS/cases/NAFEMS_LE01/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE01/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: sigma_y_D
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE01
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 4,
+    LE1. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=5
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE01_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE01/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE01/convergence/coarse/observation.json
+  - id: NAFEMS_LE01_medium
+    bdf: NAFEMS/cases/NAFEMS_LE01/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE01/convergence/medium/observation.json
+- id: NAFEMS_LE02
+  bdf: NAFEMS/cases/NAFEMS_LE02/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE02/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: outer_hoop_stress
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE02
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 8,
+    LE2. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=9
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE02_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE02/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE02/convergence/coarse/observation.json
+  - id: NAFEMS_LE02_medium
+    bdf: NAFEMS/cases/NAFEMS_LE02/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE02/convergence/medium/observation.json
+- id: NAFEMS_LE03
+  bdf: NAFEMS/cases/NAFEMS_LE03/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE03/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: radial_displacement_A
+    kind: displacement
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE03
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: m
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 12,
+    LE3. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=13
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE03_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE03/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE03/convergence/coarse/observation.json
+  - id: NAFEMS_LE03_medium
+    bdf: NAFEMS/cases/NAFEMS_LE03/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE03/convergence/medium/observation.json
+- id: NAFEMS_LE05
+  bdf: NAFEMS/cases/NAFEMS_LE05/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE05/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: axial_stress_A
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE05
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 15,
+    LE5. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=16
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE05_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE05/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE05/convergence/coarse/observation.json
+  - id: NAFEMS_LE05_medium
+    bdf: NAFEMS/cases/NAFEMS_LE05/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE05/convergence/medium/observation.json
+- id: NAFEMS_LE06
+  bdf: NAFEMS/cases/NAFEMS_LE06/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE06/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: max_principal_lower_E
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE06
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 19,
+    LE6. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=20
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE06_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE06/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE06/convergence/coarse/observation.json
+  - id: NAFEMS_LE06_medium
+    bdf: NAFEMS/cases/NAFEMS_LE06/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE06/convergence/medium/observation.json
+- id: NAFEMS_LE07
+  bdf: NAFEMS/cases/NAFEMS_LE07/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE07/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: outer_axial_stress_D
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE07
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 23,
+    LE7. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=24
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE07_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE07/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE07/convergence/coarse/observation.json
+  - id: NAFEMS_LE07_medium
+    bdf: NAFEMS/cases/NAFEMS_LE07/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE07/convergence/medium/observation.json
+  - id: NAFEMS_LE07_solid_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_coarse/observation.json
+  - id: NAFEMS_LE07_solid_medium
+    bdf: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_medium/observation.json
+  - id: NAFEMS_LE07_solid_fine
+    bdf: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_fine/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE07/diagnostics/solid_fine/observation.json
+- id: NAFEMS_LE08
+  bdf: NAFEMS/cases/NAFEMS_LE08/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE08/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: outer_hoop_stress_D
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE08
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 26,
+    LE8. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=27
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE08_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE08/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE08/convergence/coarse/observation.json
+  - id: NAFEMS_LE08_medium
+    bdf: NAFEMS/cases/NAFEMS_LE08/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE08/convergence/medium/observation.json
+  - id: NAFEMS_LE08_solid_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_coarse/observation.json
+  - id: NAFEMS_LE08_solid_medium
+    bdf: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_medium/observation.json
+  - id: NAFEMS_LE08_solid_fine
+    bdf: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_fine/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE08/diagnostics/solid_fine/observation.json
+- id: NAFEMS_LE10
+  bdf: NAFEMS/cases/NAFEMS_LE10/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE10/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: sigma_y_top_D
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE10
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 29,
+    LE10. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=30
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE10_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE10/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE10/convergence/coarse/observation.json
+  - id: NAFEMS_LE10_medium
+    bdf: NAFEMS/cases/NAFEMS_LE10/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE10/convergence/medium/observation.json
+- id: NAFEMS_LE11
+  bdf: NAFEMS/cases/NAFEMS_LE11/model.bdf
+  observation: NAFEMS/cases/NAFEMS_LE11/observation.json
+  family: nafems
+  sol: 101
+  quantities:
+  - name: sigma_y_A
+    kind: centroid_stress_MPa
+    reference:
+      kind: csv
+      path: ../NAFEMS/references/nafems_le.csv
+      column: value
+      row_id: NAFEMS_LE11
+      classification: published_benchmark
+    tol_rel: 0.05
+    unit: MPa
+  citation: 'ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 32,
+    LE11. NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD).'
+  source_url: https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=33
+  license: Project-authored deck under AGPL-3.0. The source publication remains with its rights holder.
+  reference_policy: Signed NAFEMS target as tabulated by ESRD. Project comparison band of 5 percent. No vendor
+    solution used as target.
+  supplemental:
+  - id: NAFEMS_LE11_coarse
+    bdf: NAFEMS/cases/NAFEMS_LE11/convergence/coarse/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE11/convergence/coarse/observation.json
+  - id: NAFEMS_LE11_medium
+    bdf: NAFEMS/cases/NAFEMS_LE11/convergence/medium/model.bdf
+    observation: NAFEMS/cases/NAFEMS_LE11/convergence/medium/observation.json

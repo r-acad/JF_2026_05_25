@@ -217,6 +217,26 @@ and load multiplier to each engine CG. Weight summaries and load plots show
 the engine contribution separately; bay mass aggregation does not duplicate
 or relocate the engine mass.
 
+Set **Aerodynamic diameter (m)** under **Model > Engines** to include the
+engine in the vortex-lattice solution. The default **0** leaves it out of
+the aerodynamic mesh. A positive value gives the distance between opposite
+corners of a regular octagon. Eight flat faces run along BASIC X between
+the beam endpoints. Each face uses the case's chordwise panel count along
+the engine length. Both ends are open. Keep the tube clear of the wing,
+other tubes and the symmetry plane.
+
+The wing and tubes share one flow solution. The full-wing study mirrors each
+engine across the wing root and reports forces and moments at each engine CG
+in **Coefficients**. Overall coefficients use the usual wing references.
+Spanwise lift distributions and quarter-chord arrows describe the wing alone.
+For FEM load cases, choose **Vortex lattice** and regenerate the FEM after an
+engine edit. The aerodynamic resultant and its moment about the CG act at
+the existing engine center node. The same load multiplier applies to the
+wing and tube. Prescribed lift distributions leave the tube unloaded.
+
+This is an inviscid thin-sheet model. It excludes inlet suction, jet flow,
+propeller slipstream and viscous drag. Enter thrust separately.
+
 When engines are defined, **Loads > Cases > Engine thrust** provides a signed
 force in **N for each engine**, separately for each load case. Positive thrust
 acts forward along **BASIC -X** at the engine CG; negative thrust acts aft.

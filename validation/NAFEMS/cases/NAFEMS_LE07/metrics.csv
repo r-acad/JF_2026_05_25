@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+outer_axial_stress_D,MPa,25.7968592047,25.86,0.24416394179,5.0,PASS

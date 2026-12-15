@@ -126,9 +126,17 @@ end
     return false
 end
 
+# The ordinary four-node material kernels and captured strip derivatives
+# do not contain the independent CQUADR membrane and drilling work.
+function _targets_reference_cquadr(dv, model)
+    return any(get(el,"TYPE","") == "CQUADR" && _dkdx_targets_quad4(dv,eid,el,model)
+               for (eid,el) in get(model,"CSHELLs",Dict())) && _uses_reference_cquadr(model)
+end
+
 function _dkdx_has_constitutive_gap(dv, model)
     for (eid, el) in get(model, "CSHELLs", Dict())
         _dkdx_targets_quad4(dv, eid, el, model) || continue
+        get(el,"TYPE","") == "CQUADR" && _uses_reference_cquadr(model) && return true
         prop = get(get(model, "PSHELLs", Dict()), string(el["PID"]), nothing)
         prop !== nothing && _pshell_local_constitutive_gap(prop, model) && return true
     end
@@ -302,7 +310,7 @@ function compute_dKdx_u(dv, model, id_map, node_coords, node_R, u_global, ndof)
             end
             return pseudo_load
         end
-        throw(ArgumentError("[ADJOINT] $(dv_type) with anisotropic, independent-material or MID4 PSHELL requires full-model finite differences; this local derivative backend is unsupported."))
+        throw(ArgumentError("[ADJOINT] $(dv_type) with CQUADR or an anisotropic, independent-material or MID4 PSHELL requires full-model finite differences; this local derivative backend is unsupported."))
     end
     dv_method === :full_model_fd ||
         _guard_mapped_quad4_local_dkdx!(dv, model, id_map, node_coords)

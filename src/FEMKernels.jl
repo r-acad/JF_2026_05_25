@@ -3048,7 +3048,8 @@ function _stiffness_quad4_core!(
     )
     macneal_pcomp_kernel = q4_kernel_mode in ("macneal_pcomp", "macneal-pcomp", "macneal_aniso")
     macneal_pcomp_flat_ok = kernel_planar && (coords_3d === nothing || quad4_coords3d_is_planar(coords_3d))
-    macneal_kernel =
+    cquadr = kernel_mode === :cquadr
+    macneal_kernel = cquadr ||
         q4_kernel_mode in ("macneal", "macneal_all", "macneal-force", "macneal_force") ||
         (macneal_default_kernel && kernel_planar) ||
         (
@@ -3095,7 +3096,12 @@ function _stiffness_quad4_core!(
         # Use the same full compatible field in shape construction and ABD
         # energy. Explicit stationary/projected research paths retain their
         # historical center/extrapolated policy unless the user overrides it.
-        macneal_twist = !section_kinematic
+        macneal_twist = cquadr || !section_kinematic
+    end
+    if cquadr && !fem_env_has("JFEM_Q4_MACNEAL_TWIST_MODE")
+        # Complete the varying twist for the drilling shell. The constant
+        # curvature remains unchanged by the 2*GP - center extrapolation.
+        macneal_twist_center = false
     end
     bending_incomp_jac_mode = let raw = lowercase(strip(fem_env_str("JFEM_Q4_BENDING_INCOMP_JAC")))
         raw == "center" ? :center : raw == "gp" ? :gp : :qm6
@@ -3663,6 +3669,7 @@ function _stiffness_quad4_core!(
         add_quad4_macneal_shear_rbf!(
             ws.Ke, coords, Cb, Cs, h;
             rigid_shear=macneal_rigid_shear,
+            two_span=cquadr,
             flex_mode_override=macneal_rbf_flex_mode,
             Cm=Cm, Bmb=Bmb,
             distortion_corrections=distortion_corrections,
@@ -4063,7 +4070,8 @@ The physical shear flexibility follows MacNeal (1978), equations 23--25,
 including the sampled Jacobian volume factors before the work-coordinate
 transfer. The affine and uncoupled-shear limits equal the natural-field integral.
 """
-function quad4_natural_shear_flexibility!(mw, coords, Cb, Cs; rigid_shear=false, Cm=nothing, Bmb=nothing)
+function quad4_natural_shear_flexibility!(mw, coords, Cb, Cs; rigid_shear=false, Cm=nothing, Bmb=nothing,
+                                         two_span::Bool=false)
     T = eltype(mw.Z_total)
     D = mw.D_mat
     transport = fill!(mw.Gcan, zero(T))
@@ -4125,7 +4133,22 @@ function quad4_natural_shear_flexibility!(mw, coords, Cb, Cs; rigid_shear=false,
     denominator_y = dx2+39dy2
     denominator_x > 0 && denominator_y > 0 ||
         throw(ArgumentError("zero projected strip extent in natural shear flexibility"))
-    zb = (ux, 3dy2/denominator_x*ux, uy, 3dx2/denominator_y*uy)
+    # The two-span mean rotation has slopes of magnitude 4/L.
+    # For the shared differential displacement use the unit-mean clamped
+    # shape f(t) = 30t^2(1-t)^2. Its squared second derivative integrates
+    # to 720 on [0,1]. Approximate the active patch by limiting both
+    # strips to the shorter chord, keeping their projected widths. The
+    # physical transverse shear compliance is added separately below.
+    zb = if two_span
+        la, lb = hypot(ax,ay), hypot(bx,by)
+        patch_area = abs(4ax*by)*min(la,lb)/max(la,lb)
+        patch_area > 0 || throw(ArgumentError("zero projected CQUADR strip extent"))
+        vx = 3dy2/(720patch_area*max(abs(dx),1e-30))
+        vy = 3dx2/(720patch_area*max(abs(dy),1e-30))
+        (3ux/4, vx, 3uy/4, vy)
+    else
+        (ux, 3dy2/denominator_x*ux, uy, 3dx2/denominator_y*uy)
+    end
     Zb = fill!(mw.Zb,zero(T))
     @inbounds for j in 1:4, i in 1:4, k in 1:4
         Zb[i,j] += transport[i,k]*zb[k]*transport[j,k]
@@ -4328,6 +4351,7 @@ function add_quad4_macneal_shear_rbf!(
     Cs::AbstractMatrix,
     h;
     rigid_shear::Bool = false,
+    two_span::Bool = false,
     flex_mode_override::Symbol = :env,
     Cm = nothing,
     Bmb = nothing,
@@ -4635,7 +4659,8 @@ function add_quad4_macneal_shear_rbf!(
             "JFEM_Q4_TAPER_SHEAR_DIFF",
         ))
     if natural_shear_work
-        quad4_natural_shear_flexibility!(mw,coords,Cb,Cs;rigid_shear=rigid_shear,Cm=Cm,Bmb=Bmb)
+        quad4_natural_shear_flexibility!(mw,coords,Cb,Cs;rigid_shear=rigid_shear,
+                                        Cm=Cm,Bmb=Bmb,two_span=two_span)
         Zb = mw.Zb
         Zs = mw.Zs
         Z_total = mw.Z_total
@@ -10702,7 +10727,7 @@ end
 # =============================================================================
 
 """
-    consistent_mass_quad4(coords, rho, h; mass_moments=nothing) -> 24×24 Matrix
+    consistent_mass_quad4(coords, rho, h; mass_moments=nothing, cquadr=false) -> 24×24 Matrix
 
 Consistent mass matrix for a 4-node bilinear shell element.
 Integrates M = ∫ ρh NᵀN dA using 2×2 Gauss quadrature.
@@ -10710,8 +10735,11 @@ Translational DOFs (1,2,3) get full inertia; rotational DOFs (4,5) get
 h²/12 rotary inertia; drilling DOF (6) gets zero mass. Optional laminate
 `mass_moments=(∫ρ dz, ∫ρ z dz, ∫ρ z² dz)` are about the shell reference plane.
 The first moment couples u with ry and v with -rx, as rigid-body kinematics require.
+With `cquadr=true`, the in-plane fields include the Allman edge displacements
+due to relative drilling rotations. A uniform drilling field adds no inertia.
 """
-function consistent_mass_quad4(coords::AbstractMatrix, rho::Float64, h::Float64; mass_moments=nothing)
+function consistent_mass_quad4(coords::AbstractMatrix, rho::Float64, h::Float64;
+                               mass_moments=nothing, cquadr::Bool=false)
     Me = zeros(24, 24)
     if rho < 1e-30 || h < 1e-30; return Me; end
     m0,m1,m2 = mass_moments === nothing ? (rho*h,0.0,rho*h^3/12) : mass_moments
@@ -10751,7 +10779,29 @@ function consistent_mass_quad4(coords::AbstractMatrix, rho::Float64, h::Float64;
                 Me[bi+1,bj+5]+=coupling;Me[bi+5,bj+1]+=coupling
                 Me[bi+2,bj+4]-=coupling;Me[bi+4,bj+2]-=coupling
             end
-            # DOF 6 (drilling): zero mass
+        end
+        if cquadr
+            # At each Gauss point the edge displacement is H_i * (-dy,dx)
+            # times the end rotation difference divided by eight. Include
+            # the cross terms with both u,v and the offset section rotations.
+            H = quad4_hierarchical_edge_shapes(r,s)
+            du = zero(MVector{4,Float64})
+            dv = zero(MVector{4,Float64})
+            for i in 1:4
+                j = mod1(i+1,4)
+                u = H[i]*(coords[i,2]-coords[j,2])/8
+                v = H[i]*(coords[j,1]-coords[i,1])/8
+                du[i] += u; du[j] -= u
+                dv[i] += v; dv[j] -= v
+            end
+            for j in 1:4, i in 1:4
+                u,v = Nv[i]*du[j], Nv[i]*dv[j]
+                Me[6i-5,6j] += mass_t*u; Me[6j,6i-5] += mass_t*u
+                Me[6i-4,6j] += mass_t*v; Me[6j,6i-4] += mass_t*v
+                Me[6i-2,6j] += m1*detJ*u; Me[6j,6i-2] += m1*detJ*u
+                Me[6i-3,6j] -= m1*detJ*v; Me[6j,6i-3] -= m1*detJ*v
+                Me[6i,6j] += mass_t*(du[i]*du[j]+dv[i]*dv[j])
+            end
         end
     end
     return Me
@@ -10892,11 +10942,15 @@ end
 
 # (natural coordinates, weight) rules: 3x3 Gauss on the square; the 7-point
 # degree-5 rule on the unit triangle (weights sum to 1/2).
-function _higher_order_shell_rule(n::Int)
+function _higher_order_shell_rule(n::Int; reduced_triangle::Bool=false)
     if n == 8
         g = sqrt(0.6); pts = (-g, 0.0, g); w = (5/9, 8/9, 5/9)
         return [(pts[i], pts[j], w[i]*w[j]) for i in 1:3 for j in 1:3]
     elseif n == 6
+        # The symmetric rule integrates degree-two fields exactly. The
+        # straight T6 uses these same three samples for modal and initial
+        # stress work. Keep the higher degree rule for physical inertia.
+        reduced_triangle && return [(2/3, 1/6, 1/6), (1/6, 2/3, 1/6), (1/6, 1/6, 1/6)]
         a1 = (6 - sqrt(15))/21; a2 = (6 + sqrt(15))/21
         w1 = (155 - sqrt(15))/2400; w2 = (155 + sqrt(15))/2400
         return [(1/3, 1/3, 9/80),
@@ -10907,7 +10961,7 @@ function _higher_order_shell_rule(n::Int)
 end
 
 """
-    consistent_mass_shell_higher_order(xyz, mass_moments; lumped=false) -> 6n×6n Matrix
+    consistent_mass_shell_higher_order(xyz, mass_moments; lumped=false, modal=false) -> 6n×6n Matrix
 
 Mass matrix of a CQUAD8 (n=8) or CTRIA6 (n=6) shell in the frame of `xyz`
 (n×3 node coordinates, normally BASIC). It integrates the quadratic
@@ -10918,15 +10972,21 @@ velocity of a point at height z is `u + θ × (z n)`, so the zeroth moment loads
 the translations, the second loads the rotations tangent to the surface, and
 the first couples them; rotation about the normal carries no mass.
 
+For a straight CTRIA6 with reference-surface inertia, modal=true selects
+the three interior points used for the coupled modal mass. Body loads and
+nonzero rotary inertia retain the higher-order integration rule.
+
 In lumped mode the midside nodes carry the element mass. Each receives one quarter on a parallelogram CQUAD8 or one third on a straight CTRIA6. On other shapes the shares follow the consistent diagonal. Rotary terms are zero.
 """
-function consistent_mass_shell_higher_order(xyz::AbstractMatrix, mass_moments; lumped::Bool=false)
+function consistent_mass_shell_higher_order(xyz::AbstractMatrix, mass_moments;
+                                            lumped::Bool=false, modal::Bool=false)
     n = size(xyz, 1)
     n in (6, 8) || throw(ArgumentError("expected 6 or 8 shell nodes, received $n"))
     m0, m1, m2 = mass_moments
     Me = zeros(6n, 6n)
     area = 0.0
-    for (a, b, w) in _higher_order_shell_rule(n)
+    reduced = modal && !lumped && n == 6 && iszero(m1) && iszero(m2) && tria6_shell_straight(xyz)
+    for (a, b, w) in _higher_order_shell_rule(n; reduced_triangle=reduced)
         N, da, db = n == 8 ? shape_quad8(a, b) : shape_tria6(a, b)
         ga = zeros(3); gb = zeros(3)
         @inbounds for k in 1:n, c in 1:3
@@ -11521,10 +11581,25 @@ function stiffness_hexa8(coords::AbstractMatrix{Float64}, E::Float64, nu::Float6
     return Ke
 end
 
+# The three mixed terms describe transverse contraction of an isotropic
+# material. Share a directional strain between the two transverse axes:
+# the covariant normal components scale with the squared axis lengths.
+function _hexa8_normal_B(r, s, t, factor, metric)
+    Bi = zeros(6,6)
+    for i in 1:3
+        j = mod1(i+1,3)
+        Bi[i,i] = factor * metric[i] * (r,s,t)[i]
+        mixed = factor * _hexa8_mono(3+i,r,s,t)
+        Bi[i,3+i] = mixed * metric[i]
+        Bi[j,3+i] = mixed * metric[j]
+    end
+    return Bi
+end
+
 """
     _stiffness_hexa8_reduced_shear_bubble(coords, E, nu)
 
-Eight-node solid with assumed natural shear and nine normal enhanced strains.
+Eight-node solid with assumed natural shear and enhanced normal strains.
 Natural shear rs retains constant and t-linear terms (cyclically for st and tr).
 The volume-weighted projection preserves its mean and therefore constant-stress
 patch work, including on varying-Jacobian cells. Normal bubble strains have zero
@@ -11590,16 +11665,13 @@ function _stiffness_hexa8_reduced_shear_bubble(coords::AbstractMatrix{Float64},
         Bnatural[:,component,:] .= V * coefficients
         field_capture === nothing || push!(shear_maps, coefficients)
     end
-    normal_modes = ((1,1),(2,2),(3,3),(1,4),(1,6),(2,4),(2,5),(3,6),(3,5))
-    Kaa=zeros(24,24); Kai=zeros(24,9); Kii=zeros(9,9)
+    metric = ntuple(i -> sum(abs2, view(J0,i,:)), 3)
+    Kaa=zeros(24,24); Kai=zeros(24,6); Kii=zeros(6,6)
     for (q,(r,s,t)) in enumerate(points)
         w=weights[q]
         w < 1e-30 && continue
         B = Bnatural[q,:,:]
-        Bi=zeros(6,9)
-        for (i,(component,monomial)) in enumerate(normal_modes)
-            Bi[component,i] = abs(detJ0)/w * _hexa8_mono(monomial,r,s,t)
-        end
+        Bi = _hexa8_normal_B(r,s,t,abs(detJ0)/w,metric)
         Kaa .+= w .* (B' * Dnatural * B)
         Kai .+= w .* (B' * Dnatural * Bi)
         Kii .+= w .* (Bi' * Dnatural * Bi)
@@ -11607,7 +11679,7 @@ function _stiffness_hexa8_reduced_shear_bubble(coords::AbstractMatrix{Float64},
     normal_map = -(Symmetric(Kii) \ Kai')
     K = Kaa + Kai * normal_map
     if field_capture !== nothing
-        field_capture[] = (; T, Tinv, shear_maps, normal_map, normal_modes, detJ0, D)
+        field_capture[] = (; T, Tinv, shear_maps, normal_map, metric, detJ0, D)
     end
     return (K+K')/2
 end
@@ -11656,10 +11728,7 @@ function hexa8_section_fields(coords::AbstractMatrix{Float64}, E::Float64,
         for (i,(component,axis)) in enumerate(((4,3),(5,1),(6,2)))
             Bn[component,:].=c.shear_maps[i][1,:]+(r,s,t)[axis]*c.shear_maps[i][2,:]
         end
-        Bi=zeros(6,9)
-        for (i,(component,monomial)) in enumerate(c.normal_modes)
-            Bi[component,i]=abs(c.detJ0)/weight*_hexa8_mono(monomial,r,s,t)
-        end
+        Bi = _hexa8_normal_B(r,s,t,abs(c.detJ0)/weight,c.metric)
         effective_B=c.T*(Bn+Bi*c.normal_map)
         strain=effective_B*displacement
         push!(states,(;point=(r,s,t),weight,B=effective_B,strain,stress=c.D*strain,
@@ -12448,5 +12517,6 @@ end
 include("tetra10.jl")
 include("quad4_corner_thickness.jl")
 include("quad8_shell.jl")
+include("tria6_shell.jl")
 
 end

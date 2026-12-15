@@ -24,6 +24,8 @@ assert.equal(loads.bins.length,4,'The full-chord strip is conservatively split a
 assert.deepEqual(loads.bins.filter(b=>b.side==='right').map(b=>b.eta_bounds),[[0,.4],[.4,1]]);
 const F=sum(c.panels.map(p=>p.force_N)),M=sum(c.panels.map(p=>add(p.moment_Nm,cross(c.reference,p.force_N))));
 near(loads.force_N,F);near(loads.moment_origin_Nm,M);
+const withEngine={...c,panels:[...c.panels,{...c.panels[0],engine_name:'Pod',patch:99,force_N:[0,0,500]}]};
+assert.deepEqual(S.resultants(withEngine).bins,loads.bins,'Tube loads belong at the engine CG and never enter wing strips.');
 near(sum(loads.bins.map(b=>add(b.moment_Nm,cross(b.origin,b.force_N)))),M);
 assert.equal(JSON.stringify(c),before,'Display aggregation cannot change solver arrays.');
 assert(loads.bins.every(b=>b.native_panel_weight>0));

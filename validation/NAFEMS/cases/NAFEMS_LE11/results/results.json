@@ -1,0 +1,73 @@
+{
+  "case_id": "NAFEMS_LE11",
+  "metrics": [
+    {
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -102.591855263,
+      "reference": -105.0,
+      "error_percent": 2.29347117833,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "comparisons": [
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "fine",
+      "element": "CHEXA",
+      "elements": 6144,
+      "nodes": 7497,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -102.591855263,
+      "reference": -105.0,
+      "error_percent": 2.29347117833,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 2.4081447370000006,
+      "signed_error_percent": 2.293471178095239,
+      "relative_residual": 1.0485704426850785e-14,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "coarse",
+      "element": "CHEXA",
+      "elements": 324,
+      "nodes": 532,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -98.5048654566,
+      "reference": -105.0,
+      "error_percent": 6.18584242225,
+      "tolerance_percent": 5.0,
+      "status": "FAIL",
+      "delta": 6.495134543399999,
+      "signed_error_percent": 6.185842422285713,
+      "relative_residual": 1.951753633608962e-15,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "medium",
+      "element": "CHEXA",
+      "elements": 1500,
+      "nodes": 2046,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -100.969256384,
+      "reference": -105.0,
+      "error_percent": 3.83880344382,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 4.030743615999995,
+      "signed_error_percent": 3.8388034438095193,
+      "relative_residual": 4.651526876131525e-15,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ]
+}

@@ -66,7 +66,7 @@ relative to local edge lengths, so tiny cosine panels are not rejected merely
 because the rest of the wing is large. The warp measure is the maximum angle
 between corner normals, not an angle relative to the global z axis.
 """
-function validate_vlm_grid(grid)
+function validate_vlm_grid(grid; spanwise=true)
     size(grid, 1) == 3 && size(grid, 2) >= 2 && size(grid, 3) >= 2 ||
         throw(ArgumentError("VLM grid must contain at least one four-corner panel"))
     all(isfinite, grid) || throw(ArgumentError("VLM grid contains non-finite coordinates"))
@@ -82,7 +82,7 @@ function validate_vlm_grid(grid)
         scale = maximum(edge_lengths)
         scale > 0 && minimum(edge_lengths) > 1e-12 * scale || fail("collapsed edge")
         # Root-to-tip row order is required by the package's mirror convention.
-        min(d[2]-a[2], c[2]-b[2]) > 0 || fail("span rows are reversed or coincident")
+        !spanwise || min(d[2]-a[2], c[2]-b[2]) > 0 || fail("span rows are reversed or coincident")
         na = cross3(b .- a, c .- a)
         nb = cross3(c .- a, d .- a)
         area = (norm3(na) + norm3(nb)) / 2
@@ -220,11 +220,11 @@ end
 """
     solve_vlm(w, p)
 
-Solve the right half wing including the mirrored left wing's induced velocity.
+Solve the right half wing and engine tubes with the reflected left side's induced velocity.
 The trailing wake is straight and aligned with the freestream, with semi-infinite
 trailing vortices. Panel forces include all three bound-vortex segments; their
 different application points produce a panel couple that must survive transfer.
-Coefficients describe the unscaled full wing. Physical loads are the modelled
+Coefficients describe the unscaled wing and tubes using wing reference dimensions. Physical loads are the modelled
 semi-span, multiplied once by the dimensionless loads.load_factor (never by an
 extra symmetry factor or an implicit n-g conversion). Prescribed torque uses
 the same physical case multiplier. These are LIMIT case loads; the independent
@@ -243,7 +243,12 @@ function solve_vlm(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing, match_lif
     # VortexLattice mirrors about y=0. Solve in translated-root coordinates,
     # then return absolute FE positions; translation must not alter loads.
     origin = (w.root_ref_x, w.root_ref_y, w.root_ref_z+vertical_shift(w,0.0))
-    local_grid = grid .- reshape(collect(origin),3,1,1)
+    patches = NamedTuple[(; grid, metrics=mesh.metrics, name="Wing", element_name="fixed wing", side="right")]
+    append!(patches, engine_aerodynamic_patches(w, p["engines.items"], nc))
+    if length(patches)>1
+        check = aerodynamic_body_interference(patches)
+        check["valid"] || throw(ArgumentError(check["message"]))
+    end
     condition = flight_condition(p)
     speed, rho = condition["speed_m_s"], condition["density_kg_m3"]
     alpha = deg2rad(p["aero.alpha"])
@@ -254,19 +259,23 @@ function solve_vlm(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing, match_lif
     # compressed lattice is only a solver coordinate system; all exported
     # positions, normals and dimensions remain on the physical camber mesh.
     compressible=pg.beta!=1.0
-    solve_grid=compressible ? similar(local_grid) : local_grid
-    if compressible
-        for j in axes(local_grid,3),i in axes(local_grid,2)
-            solve_grid[:,i,j].=pg.forward(view(local_grid,:,i,j))
+    solve_grids = map(patches) do patch
+        local_grid = patch.grid .- reshape(collect(origin),3,1,1)
+        if compressible
+            for j in axes(local_grid,3),i in axes(local_grid,2)
+                local_grid[:,i,j].=pg.forward(view(local_grid,:,i,j))
+            end
         end
+        local_grid
     end
     ref = VortexLattice.Reference(w.area, w.mac, w.span, [0.0, 0.0, 0.0], speed)
     fs = VortexLattice.Freestream(speed, compressible ? 0.0 : alpha, 0.0, [0.0, 0.0, 0.0])
     # Explicit ratios avoid VortexLattice 0.2.3's uninitialized default array.
     # Control points are mid-span and at 3/4 of each panel chord.
-    ratios = zeros(2, actual_nc, actual_ns) .+ [0.5, 0.75]
-    vlm_checked_size("VLM influence matrix",actual_nc,actual_ns,actual_nc,actual_ns)
-    system = VortexLattice.System([solve_grid]; ratios = [ratios])
+    ratios = [zeros(2,size(g,2)-1,size(g,3)-1) .+ [0.5, 0.75] for g in solve_grids]
+    count = sum(length(patch.metrics) for patch in patches)
+    vlm_checked_size("VLM influence matrix",count,count)
+    system = VortexLattice.System(solve_grids; ratios)
     VortexLattice.steady_analysis!(system, ref, fs;
         symmetric = true, derivatives = false, trailing_vortices = true,
         xhat = VortexLattice.freestream_velocity(fs) / speed)
@@ -275,46 +284,58 @@ function solve_vlm(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing, match_lif
     scale = q * w.area * Float64(p["loads.load_factor"])
     panels = NamedTuple[]
     coefficient_total=AERO_ZERO
-    for (k, (panel, prop)) in enumerate(zip(system.surfaces[1], system.properties[1]))
-        i, j = mod1(k, actual_nc), cld(k, actual_nc)
-        unmap(v)=compressible ? pg.point(v) : Tuple(v)
-        local_center = unmap(VortexLattice.top_center(panel))
-        center = local_center .+ origin
-        force, moment = AERO_ZERO, AERO_ZERO
-        coefficients=(prop.cfb,prop.cfl,prop.cfr)
-        if compressible
-            gamma=prop.gamma*speed/pg.beta^2
-            gamma_bound=(i==1 ? prop.gamma : prop.gamma-system.properties[1][i-1,j].gamma)*speed/pg.beta^2
-            velocity=pg.velocity(prop.velocity.*speed,speed)
-            freestream=pg.to_body((speed,0.0,0.0))
-            # Match VortexLattice's near-field convention: bound segments see
-            # the induced velocity, side segments see the freestream only.
-            coefficients=(
-                gamma_bound.*cross3(velocity,unmap(VortexLattice.top_vector(panel)))./(0.5speed^2*w.area),
-                gamma.*cross3(freestream,unmap(VortexLattice.left_vector(panel)))./(0.5speed^2*w.area),
-                gamma.*cross3(freestream,unmap(VortexLattice.right_vector(panel)))./(0.5speed^2*w.area))
+    engine_loads = Dict{String,Any}[]
+    for (patch, surface, properties) in zip(patches, system.surfaces, system.properties)
+        tube = is_engine_panel(patch)
+        engine_force = engine_moment = AERO_ZERO
+        for (k, (panel, prop)) in enumerate(zip(surface,properties))
+            i, j = mod1(k, size(surface,1)), cld(k, size(surface,1))
+            unmap(v)=compressible ? pg.point(v) : Tuple(v)
+            local_center = unmap(VortexLattice.top_center(panel))
+            center = local_center .+ origin
+            force, moment = AERO_ZERO, AERO_ZERO
+            coefficients=(prop.cfb,prop.cfl,prop.cfr)
+            if compressible
+                gamma=prop.gamma*speed/pg.beta^2
+                gamma_bound=(i==1 ? prop.gamma : prop.gamma-properties[i-1,j].gamma)*speed/pg.beta^2
+                velocity=pg.velocity(prop.velocity.*speed,speed)
+                freestream=pg.to_body((speed,0.0,0.0))
+                # Match VortexLattice's near-field convention: bound segments see
+                # the induced velocity, side segments see the freestream only.
+                coefficients=(
+                    gamma_bound.*cross3(velocity,unmap(VortexLattice.top_vector(panel)))./(0.5speed^2*w.area),
+                    gamma.*cross3(freestream,unmap(VortexLattice.left_vector(panel)))./(0.5speed^2*w.area),
+                    gamma.*cross3(freestream,unmap(VortexLattice.right_vector(panel)))./(0.5speed^2*w.area))
+            end
+            for (point, coefficient) in (
+                (VortexLattice.top_center(panel), coefficients[1]),
+                (VortexLattice.left_center(panel), coefficients[2]),
+                (VortexLattice.right_center(panel), coefficients[3]))
+                f = Tuple(coefficient .* scale)
+                coefficient_total=coefficient_total.+Tuple(coefficient)
+                force = force .+ f
+                moment = moment .+ cross3(unmap(point) .- local_center, f)
+            end
+            metric = patch.metrics[i,j]
+            corners, area, normal = metric.corners, metric.area, metric.normal
+            # Equivalent panel-average normal traction on the original camber grid.
+            # Positive is lower-minus-upper pressure, along the wing or outward engine normal.
+            all(isfinite, force) && all(isfinite, moment) && all(isfinite, panel.ncp) ||
+                error("Vortex lattice returned non-finite loads or normal at chord panel $i, span panel $j")
+            pressure = sum(force .* normal) / area
+            isfinite(pressure) || error("Vortex lattice returned non-finite panel pressure")
+            xc = tube ? (i-.75)/nc : .75mesh.xcs[i]+.25mesh.xcs[i+1]
+            record = (; eta=local_center[2]/w.semispan, xc, position=center, force, moment, corners,
+                area, normal, control_normal=compressible ? pg.normal(panel.ncp) : Tuple(panel.ncp),
+                pressure, cp=pressure/q)
+            if tube
+                engine_force = engine_force .+ force
+                engine_moment = engine_moment .+ moment .+ cross3(center .- patch.engine_center,force)
+                record = merge(record,(engine_name=patch.engine_name, face=j))
+            end
+            push!(panels,record)
         end
-        for (point, coefficient) in (
-            (VortexLattice.top_center(panel), coefficients[1]),
-            (VortexLattice.left_center(panel), coefficients[2]),
-            (VortexLattice.right_center(panel), coefficients[3]))
-            f = Tuple(coefficient .* scale)
-            coefficient_total=coefficient_total.+Tuple(coefficient)
-            force = force .+ f
-            moment = moment .+ cross3(unmap(point) .- local_center, f)
-        end
-        metric = mesh.metrics[i,j]
-        corners, area, normal = metric.corners, metric.area, metric.normal
-        # Equivalent panel-average normal traction on the original camber grid.
-        # Positive is lower-minus-upper pressure, along the upward panel normal.
-        all(isfinite, force) && all(isfinite, moment) && all(isfinite, panel.ncp) ||
-            error("Vortex lattice returned non-finite loads or normal at chord panel $i, span panel $j")
-        pressure = sum(force .* normal) / area
-        isfinite(pressure) || error("Vortex lattice returned non-finite panel pressure")
-        push!(panels, (eta = local_center[2] / w.semispan, xc = .75mesh.xcs[i]+.25mesh.xcs[i+1], position = center,
-                       force = force, moment = moment, corners = corners,
-                       area = area, normal = normal, control_normal = compressible ? pg.normal(panel.ncp) : Tuple(panel.ncp),
-                       pressure = pressure, cp = pressure / q))
+        tube && push!(engine_loads,engine_aerodynamic_result(patch,engine_force,engine_moment))
     end
     cf=2 .* pg.to_wind(coefficient_total)
     total_force, total_moment = load_resultant(panels)
@@ -323,7 +344,8 @@ function solve_vlm(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing, match_lif
     aspect_ratio=w.span^2/w.area
     summary = Dict{String,Any}(
         "method" => "vortex_lattice", "engine" => "VortexLattice.jl $(pkgversion(VortexLattice))",
-        "panels" => actual_nc * actual_ns, "span_panels" => actual_ns, "chord_panels" => actual_nc,
+        "engine_loads" => engine_loads, "engine_panels" => count - actual_nc * actual_ns,
+        "panels" => count, "span_panels" => actual_ns, "chord_panels" => actual_nc,
         "requested_span_panels" => ns, "requested_chord_panels" => nc,
         "geometry_refined" => actual_ns != mesh.initial_span_panels || actual_nc != nc,
         "max_strip_twist_deg" => mesh.max_strip_twist_deg,
@@ -438,6 +460,8 @@ function solve_vlm_aircraft_lift(w::Wing, p::AbstractDict; aerodynamic_mesh=noth
     for key in ("force_N", "moment_Nm")
         summary[key] = multiplier .* summary[key]
     end
+    summary["engine_loads"] = [merge(e,Dict("force_N"=>multiplier.*e["force_N"],
+        "moment_Nm"=>multiplier.*e["moment_Nm"])) for e in summary["engine_loads"]]
     summary["lift_N"] *= multiplier
     summary["load_factor"] = multiplier
     summary["lift_matching"] = merge(aircraft_lift_summary(p), Dict{String,Any}(
@@ -475,7 +499,7 @@ function transfer_aero_loads(m::Model, panels)
     positions=[Tuple(m.xyz[3sp.ref-2:3sp.ref]) for sp in references]
     forces=fill(AERO_ZERO,length(references));moments=copy(forces)
     for panel in panels
-        for (j,weight) in aerodynamic_target_weights(routing,panel.position;eta=panel.eta)
+        for (j,weight) in aerodynamic_target_weights(routing,panel.position;eta=panel.eta,engine_name=get(panel,:engine_name,nothing))
             forces[j]=forces[j].+weight.*panel.force
             moments[j]=moments[j].+weight.*(panel.moment.+cross3(panel.position.-positions[j],panel.force))
         end
@@ -557,7 +581,7 @@ function compute_aerodynamic_loads(m::Model)
         solution.summary["moment_Nm"] = collect(moment)
         solution.summary["prescribed_torque_y_Nm"] = torque
         solution.summary["control_loading_note"] = "Loads are routed using the modeled control footprint; the VLM pressure solution still uses the continuous, undeflected camber surface. Preset control deflection and elastic motion do not recompute aerodynamic pressures."
-        solution.summary["transfer"] = "Each VLM panel resultant goes to its modeled control-surface RBE3s when its application point lies in that footprint; otherwise to main-box RBE3s. Massless references cover unboxed tips. Force and moment are conserved; prescribed global-y torque remains on main-box references."
+        solution.summary["transfer"] = "Each wing panel resultant goes to its modeled control-surface RBE3s when its application point lies in that footprint; otherwise to main-box RBE3s. Engine tube forces and moments go directly to the respective engine CG. Massless references cover unboxed tips. Force and moment are conserved; prescribed global-y torque remains on main-box references."
         return (stations = stations, panels = solution.panels, summary = solution.summary)
     end
     by_gid = Dict(m.node_ids[sp.ref] => sp for sp in m.rbe3)

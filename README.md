@@ -65,12 +65,35 @@ images are reused or built locally when resources permit.
 - [Solver commands, exports and automation](<utils/julia_tools/README.md>)
 - [Solver capabilities](general_description.md), [apps](APPS/README.md) and [documentation index](Reference_documentation/README.md)
 
+## Selecting the CQUADR formulation
+
+The default backend (`reference_parity`) uses the projected CQUADR formulation
+with independent drilling rotations. A CQUADR can share a model with ordinary
+CQUAD4 elements without changing their formulation.
+
+To use the TACS four-node shell formulation, select the TACS backend for the
+model. In Julia you can run the same input through both backends with
+
+```julia
+using OpenJFEM
+model = OpenJFEM.bdf_to_model("panel.bdf")
+baseline = OpenJFEM.solve_model(OpenJFEM.ReferenceParityBackend(), model)
+tacs = OpenJFEM.solve_model(OpenJFEM.TACSFormulationBackend(), model)
+```
+
+For `OpenJFEM.solve_model(model)`, the `model["backend"]` setting takes
+precedence over the `JFEM_BACKEND` environment variable. Accepted names
+include `reference_parity` and `tacs_formulation`. Check `results["backend"]`
+and `results["formulation"]["cquadr"]` to identify the selected formulation.
+The TACS backend retains its own restrictions on supported models and loads.
+
 ## Validation
 
-The [illustrated validation collection](validation/README.md) contains 18 case
-folders with models, recorded results, two-page cards and explicit tolerances.
-Its default check compares 44 quantities; coarse-mesh failures and historical
-regression targets remain identified. See the [results summary](validation/VALIDATION_SUMMARY.md)
+The [illustrated validation collection](validation/README.md) contains 28 case
+folders with models, recorded results, case cards and explicit tolerances.
+The [NAFEMS report](validation/NAFEMS/NAFEMS_REPORT.pdf) covers nine linear elastic tests.
+The default check compares 53 quantities and identifies coarse-mesh failures
+and historical regression targets. See the [results summary](validation/VALIDATION_SUMMARY.md)
 and [automated tests](utils/test/README.md) to verify a checkout.
 
 ## Contribute

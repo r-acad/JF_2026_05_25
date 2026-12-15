@@ -216,8 +216,7 @@ end
 # normal recovery route; it does not select a different section strain law.
 function _quad4_normal_moment_reference_backend(model)
     root=parentmodule(@__MODULE__)
-    return root.backend_from_model(model) isa root.ReferenceParityBackend &&
-        !root._model_has_cquadr_shells(model)
+    return root.backend_from_model(model) isa root.ReferenceParityBackend
 end
 
 function _quad4_normal_moment_mean_shear_enabled(model, snorm_pq, curvature;
@@ -504,6 +503,56 @@ force/corner tables; the default retains the complete recovery schema.
 """
 function recover_shell_stresses!(model, id_map, X, node_R, u_global, snorm_normals, stresses, results_json;
                                  static_fields=nothing, static_fields_capture=nothing, element_displacements=nothing)
+    shells = model["CSHELLs"]
+    # Restrict threaded recovery to ordinary static PSHELLs. Compact
+    # preload, coupled, thermal and corotational routes keep their own state.
+    if Threads.nthreads()>1 && length(shells)>=1024 && get(model,"SOL",101)==101 &&
+       static_fields===nothing && static_fields_capture===nothing && element_displacements===nothing &&
+       isempty(get(model,"MATT1s",())) && solver_env_bool("JFEM_THREADED_SHELL_RECOVERY",true) &&
+       all(p->!haskey(p,"PLY_DATA") && !_pshell_local_constitutive_gap(p,model;equivalent_materials=true),
+           values(model["PSHELLs"]))
+        entries = collect(shells)
+        parts = min(Threads.nthreads(),cld(length(entries),512))
+        chunks = Vector{Tuple{Dict{Int,Float64},Dict{String,Any}}}(undef,parts)
+        Threads.@threads for part in 1:parts
+            lo = fld((part-1)*length(entries),parts)+1
+            hi = fld(part*length(entries),parts)
+            local_stress = Dict{Int,Float64}()
+            rows = Dict{String,Any}(key=>Dict("quad4"=>Any[],"tria3"=>Any[])
+                       for key in ("forces","forces_bilin","stresses","strains"))
+            _recover_shell_batch!(model,id_map,X,node_R,u_global,snorm_normals,local_stress,
+                rows,view(entries,lo:hi))
+            chunks[part] = (local_stress,rows)
+        end
+        # Preserve the serial order of both output rows and diagnostic
+        # element lists. The last element writing a description wins, as in
+        # the serial loop. Partial/unsupported fields need global reporting.
+        if all(chunk->!haskey(last(chunk),"solver_diagnostics"),chunks)
+            for (local_stress,rows) in chunks
+                merge!(stresses,local_stress)
+                for key in ("forces","forces_bilin","stresses","strains"), shape in ("quad4","tria3")
+                    isempty(rows[key][shape]) || append!(results_json[key][shape],rows[key][shape])
+                end
+                if haskey(rows,"recovery_diagnostics")
+                    combined=get!(results_json,"recovery_diagnostics",Dict{String,Any}())
+                    for (key,value) in rows["recovery_diagnostics"]
+                        if value isa Vector{Int}
+                            append!(get!(combined,key,Int[]),value)
+                        else
+                            combined[key]=value
+                        end
+                    end
+                end
+            end
+            return nothing
+        end
+    end
+    _recover_shell_batch!(model,id_map,X,node_R,u_global,snorm_normals,stresses,results_json,
+        shells; static_fields, static_fields_capture, element_displacements)
+end
+
+function _recover_shell_batch!(model,id_map,X,node_R,u_global,batch_normals,stresses,results_json,
+                               shells; static_fields=nothing, static_fields_capture=nothing, element_displacements=nothing)
     compact_ply_validity = static_fields === nothing ? nothing : IdDict{Any,Bool}()
     lc_buf = zeros(4,2)
     u_quad = zeros(24)
@@ -513,14 +562,19 @@ function recover_shell_stresses!(model, id_map, X, node_R, u_global, snorm_norma
     coupled_shear_workspace = nothing
     q4_frame_mode = q4_frame_mode_from_env("JFEM_Q4_FRAME_MODE_STATIC")
     pcomp_axis_mode = q4_pcomp_axis_mode("JFEM_Q4_PCOMP_AXIS_MODE_STATIC")
-    # Backend/card eligibility is a model-level scan; do it once per recovery.
-    normal_moment_reference_backend = _quad4_normal_moment_reference_backend(model)
+    reference_backend = _quad4_normal_moment_reference_backend(model)
+    no_normals = empty(batch_normals)
     membrane_incomp_center_jacobian = q4_sol105_membrane_incomp_center_jacobian_enabled()
 
-    for (id, el) in model["CSHELLs"]
+    for (id, el) in shells
         eid = _stress_entry_public_id(id, el)
         pid = string(el["PID"])
         if !haskey(model["PSHELLs"], pid); continue; end
+        # Reference CQUADR uses the element frame even where it shares
+        # nodes with a CQUAD4 that needs an active normal-moment map.
+        is_cquadr = uppercase(string(get(el,"TYPE",""))) == "CQUADR"
+        snorm_normals = is_cquadr && reference_backend ? no_normals : batch_normals
+        normal_moment_reference_backend = reference_backend && !is_cquadr
         prop = model["PSHELLs"][pid]
         corner_data = shell_corner_thickness_data(el,prop)
         variable_thickness = corner_data!==nothing && !corner_data.uniform

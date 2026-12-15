@@ -450,7 +450,11 @@ function _check_selected_pload4_semantics(model, scales::AbstractDict)
         sid, eid = card["SID"], card["EID"]
         if corner !== nothing
             shell = get(get(model, "CSHELLs", Dict()), string(eid), nothing)
-            shell !== nothing && length(get(shell, "NODES", ())) in (6, 8) || throw(ArgumentError(
+            n = shell === nothing ? 0 : length(get(shell, "NODES", ()))
+            bilinear = n == 4 && uppercase(string(get(shell,"TYPE",""))) == "CQUADR" &&
+                       _uses_reference_cquadr(model) && length(corner) == 4 &&
+                       string(get(model,"SOL",101)) in ("101","105")
+            n in (6, 8) || bilinear || throw(ArgumentError(
                 "PLOAD4 SID=$sid EID=$eid: nonuniform P1-P4 pressure is not supported"))
         end
         sorl = uppercase(strip(String(get(card, "SORL", "SURF"))))
@@ -564,6 +568,24 @@ function _resolve_loads!(model, sid::Int, scale, id_map, elem_map, node_coords,
                     end
                 else
                     load_dir = normalize(normal_vec)
+                end
+                if length(nids) == 4 && uppercase(string(get(el_def,"TYPE",""))) == "CQUADR" &&
+                   _uses_reference_cquadr(model)
+                    # Interpolate CQUADR pressure and displacement with the
+                    # same corner shapes. The surface normal may vary.
+                    corners = get(pload,"PCORNER",nothing)
+                    gp = 1/sqrt(3.0)
+                    for r in (-gp,gp), s in (-gp,gp)
+                        N = FEM.shape_values_quad(r,s)
+                        dr,ds = FEM.shape_derivs_quad(r,s)
+                        nv = cross(Xc'*dr,Xc'*ds)
+                        dv = haskey(pload,"N") && norm(pload["N"]) > 1e-30 ? load_dir .* norm(nv) : nv
+                        p = scale * (corners === nothing ? pload["P"] : dot(N,corners))
+                        for (k,idx) in enumerate(nids)
+                            F_acc[6idx-5:6idx-3] .+= (p*N[k]) .* dv
+                        end
+                    end
+                    continue
                 end
                 if length(nids) in (6, 8)
                     # CQUAD8 / CTRIA6: consistent forces of the quadratic surface.
@@ -735,6 +757,13 @@ function _resolve_loads!(model, sid::Int, scale, id_map, elem_map, node_coords,
                 idxs = [get(id_map, n, 0) for n in nids]
                 if any(x->x==0, idxs); continue; end
                 Xc = node_coords[idxs, :]
+                if nn == 4 && get(el, "TYPE", "") == "CQUADR" &&
+                   _uses_reference_cquadr(model) &&
+                   _sol103_param_enabled(get(model, "PARAM_COUPMASS", false), false)
+                    areal = rho * get(prop, "T", 0.0) + nsm_shell
+                    _add_cquadr_work!(F_acc, idxs, Xc, areal .* grav_vec, 0.0, 0.0)
+                    continue
+                end
                 if nn in (6, 8)
                     # CQUAD8 / CTRIA6: the body force follows the element mass
                     # matrix (consistent with COUPMASS, its diagonal otherwise).
@@ -1172,6 +1201,10 @@ function _resolve_loads!(model, sid::Int, scale, id_map, elem_map, node_coords,
         for (_, el) in get(model, "CSHELLs", Dict())
             if !haskey(el, "NODES"); continue; end
             nids_th = el["NODES"]; nn = length(nids_th)
+            if nn == 4 && get(el, "TYPE", "") == "CQUADR" && _uses_reference_cquadr(model)
+                _add_higher_order_shell_thermal!(F_acc, model, el, sid, node_temps, default_temp, scale, id_map, node_coords)
+                continue
+            end
             if nn != 3 && nn != 4; continue; end
             pid = string(get(el, "PID", 0))
             prop = get(model["PSHELLs"], pid, nothing)
@@ -1363,8 +1396,45 @@ function _add_cpenta_thermal_load!(F_acc, idxs, coords, thermal_stress)
     return F_acc
 end
 
+# CQUADR has a bilinear displacement plus an Allman edge displacement
+# H_i (n x chord_i) (theta_i - theta_j)/8. Integrate both fields in the
+# same coordinates, including the opposite drilling work at each edge end.
+function _add_cquadr_work!(F, ids, X, body, membrane, bending)
+    gp = 1/sqrt(3.0)
+    for r in (-gp,gp), s in (-gp,gp)
+        N = FEM.shape_values_quad(r,s)
+        dr,ds = FEM.shape_derivs_quad(r,s)
+        H = FEM.quad4_hierarchical_edge_shapes(r,s)
+        hr,hs = FEM.quad4_hierarchical_edge_shape_derivs(r,s)
+        a,b = X'*dr, X'*ds
+        n = cross(a,b)
+        jac = norm(n)
+        jac > 0 || throw(ArgumentError("Degenerate CQUADR under distributed loading"))
+        n ./= jac
+        # Reciprocal surface vectors multiplied by the area Jacobian.
+        cr,cs = cross(b,n),cross(n,a)
+        for i in 1:4
+            j = mod1(i+1,4)
+            u,v = 6ids[i],6ids[j]
+            edge = cross(n,X[j,:]-X[i,:])/8
+            if body !== nothing
+                F[u-5:u-3] .+= (jac*N[i]) .* body
+                drill = jac*H[i]*dot(edge,body)
+            else
+                grad = dr[i]*cr + ds[i]*cs
+                F[u-5:u-3] .+= membrane .* grad
+                F[u-2:u] .+= bending .* cross(n,grad)
+                drill = membrane*dot(edge,hr[i]*cr + hs[i]*cs)
+            end
+            F[u-2:u] .+= drill .* n
+            F[v-2:v] .-= drill .* n
+        end
+    end
+    return nothing
+end
+
 """
-Temperature load of a CQUAD8 or CTRIA6 with an isotropic PSHELL: the consistent
+Temperature load of a CQUADR, CQUAD8 or CTRIA6 with an isotropic PSHELL: the consistent
 forces of the thermal membrane force E t alpha (T - TREF) / (1 - nu) and the
 consistent moments of the thermal bending moment E I alpha G / (1 - nu), G being
 the temperature gradient along the element normal, integrated over the
@@ -1376,7 +1446,8 @@ function _add_higher_order_shell_thermal!(F_acc, model, el, temp_sid, node_temps
     nids = el["NODES"]; n = length(nids)
     prop = get(model["PSHELLs"], string(get(el, "PID", 0)), nothing)
     prop === nothing && return nothing
-    haskey(prop, "BEND_RATIO") || return nothing
+    cquadr = n == 4 && get(el, "TYPE", "") == "CQUADR"
+    cquadr || haskey(prop, "BEND_RATIO") || return nothing
     idxs = [get(id_map, g, 0) for g in nids]
     any(iszero, idxs) && return nothing
     t = Float64(get(prop, "T", 0.0))
@@ -1385,6 +1456,10 @@ function _add_higher_order_shell_thermal!(F_acc, model, el, temp_sid, node_temps
              get(get(get(model, "TEMPP1s", Dict()), Int(temp_sid), Dict()), Int(get(el, "ID", 0)), nothing)
     mats = model["MATs"]
     isotropic(mid) = begin
+        if cquadr
+            mat = _effective_mat1_for_nodes(model, mid, nids; temp_sid=temp_sid)
+            return mat !== nothing && get(mat, "TYPE", "MAT1") == "MAT1" ? mat : nothing
+        end
         mat = get(mats, string(mid), nothing)
         (mat === nothing || haskey(mat, "TYPE")) ? nothing : mat
     end
@@ -1401,6 +1476,7 @@ function _add_higher_order_shell_thermal!(F_acc, model, el, temp_sid, node_temps
     end
     (membrane_force == 0.0 && moment == 0.0) && return nothing
     X = node_coords[idxs, :]
+    cquadr && return _add_cquadr_work!(F_acc, idxs, X, nothing, membrane_force, moment)
     for (a, b, w) in FEM._higher_order_shell_rule(n)
         N, da, db = n == 8 ? FEM.shape_quad8(a, b) : FEM.shape_tria6(a, b)
         ga = X' * da; gb = X' * db
@@ -1712,7 +1788,8 @@ function resolve_thermal_loads(model, temp_sid, scale, id_map, elem_map, node_co
     for (_, el) in get(model, "CSHELLs", Dict())
         if !haskey(el, "NODES"); continue; end
         nids_th = el["NODES"]; nn = length(nids_th)
-        if nn == 6 || nn == 8
+        if nn == 6 || nn == 8 ||
+           (nn == 4 && get(el, "TYPE", "") == "CQUADR" && _uses_reference_cquadr(model))
             _add_higher_order_shell_thermal!(F_acc, model, el, temp_sid, node_temps, default_temp, scale, id_map, node_coords)
             continue
         end

@@ -90,5 +90,9 @@ tools/validation_suite/comparison.md
 !validation/cases/*/results/**/*.JU.JSON
 !validation/cases/*/convergence/*/results/*.JU.JSON
 validation/cases/*/reruns/
+!validation/NAFEMS/cases/*/results/*.jfem
+!validation/NAFEMS/cases/*/convergence/*/results/*.jfem
+!validation/NAFEMS/cases/*/diagnostics/*/results/*.jfem
+validation/NAFEMS/cases/*/reruns/
 validation/local_runs/
 validation/_generated_cards/

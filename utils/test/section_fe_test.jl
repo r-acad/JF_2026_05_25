@@ -62,6 +62,29 @@ const LIBRARY = [
     @test_throws ArgumentError P.section_library_properties("BOX", [0.06, 0.04, 0.03, 0.003])
 end
 
+@testset "Open section free ends and length scaling" begin
+    dims = [0.04, 0.05, 0.004, 0.003]
+    loops = P.section_library_loops("T", dims)
+    seeded, interior, _ = P._sec_seed(loops)
+    for tip in ((0.0, 0.0015), (0.018, 0.048), (-0.018, 0.048))
+        @test count(q -> hypot(q[1]-tip[1], q[2]-tip[2]) < 1e-12, interior) == 1
+    end
+    @test all(q -> P._sec_inside(seeded, q), interior)
+    # The side segments of this narrow U are too long for a centre point
+    # to meet the section mesh minimum angle at the far end of each side.
+    narrow = P.SectionLoop([(0.,0.), (5.,0.), (5.,4.), (4.,4.),
+                            (4.,1.), (1.,1.), (1.,4.), (0.,4.)])
+    tips = NTuple{2,Float64}[]
+    P._sec_tip_points!(tips, [narrow])
+    @test isempty(tips)
+    t = P.section_library_properties("T", dims)
+    for scale in (1e-3, 1e3)
+        scaled = P.section_library_properties("T", scale .* dims)
+        @test scaled.J ≈ scale^4 * t.J rtol = 1e-9
+        @test scaled.boundary_edges == t.boundary_edges
+    end
+end
+
 @testset "Products of inertia, shear centres and warping constants" begin
     z = P.section_library_properties("Z", [0.03, 0.003, 0.05, 0.056])
     @test z.I12 ≈ -7.8705e-8 rtol = 1e-4
@@ -108,7 +131,7 @@ end
     card(kind, type, dims...) = Any["SMALL", kind, 1, 1, "", type, dims...]
     bar = P.extract_pbarl([card("PBARL", "T", 0.04, 0.05, 0.004, 0.003)])["1"]
     @test bar["SECTION_METHOD"] == "finite_element"
-    @test bar["J"] ≈ 1.2508e-9 rtol = 5e-3
+    @test bar["J"] ≈ 1.2508e-9 rtol = 5e-4
     @test bar["I12"] == 0
     @test !haskey(bar, "N1A")                             # a bar has no shear-centre offset
     beam = P.extract_pbeaml([vcat(card("PBEAML", "L"), fill("", 4), [0.05, 0.05, 0.004, 0.004])])["1"]

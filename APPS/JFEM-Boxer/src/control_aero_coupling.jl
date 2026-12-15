@@ -27,11 +27,20 @@ function add_unboxed_control_references!(reg,g,p,metadata,eid)
     return eid
 end
 
-function aerodynamic_references(m)
+function aerodynamic_references(m; include_engines=true)
     main=[(ref=sp.ref,eid=sp.eid,eta=sp.eta,surface="",target_kind="external_rbe3",massless=sp.station<0) for sp in m.rbe3]
     control=[(ref=Int(sp["ref"]),eid=Int(sp["eid"]),eta=Float64(sp["eta"]),surface=String(sp["surface"]),
         target_kind="control_rbe3",massless=get(sp,"massless",false)) for sp in get(m.movable_structure,"load_references",Any[])]
-    return vcat(main,control)
+    refs=vcat(main,control)
+    if include_engines
+        for e in engine_records(m)
+            get(e,"aerodynamic_diameter_m",0.)>0 || continue
+            eta=(e["center_of_gravity_m"][2]-m.wing.root_ref_y)/m.wing.semispan
+            push!(refs,(ref=Int(e["cg_node"]),eid=Int(first(e["rbe3_eids"])),eta=eta,
+                surface=String(e["name"]),target_kind="engine_aero",massless=false))
+        end
+    end
+    return refs
 end
 
 """Recover chord fraction in the original lifting-surface section, including twist."""
@@ -72,11 +81,16 @@ end
 function aerodynamic_routing(m)
     refs=aerodynamic_references(m)
     return (wing=m.wing,refs=refs,by_node=Dict(r.ref=>i for (i,r) in enumerate(refs)),
+        engines=Dict(r.surface=>i for (i,r) in enumerate(refs) if r.target_kind=="engine_aero"),
         main_etas=[sp.eta for sp in m.rbe3],families=aerodynamic_control_families(m.params,m.movable_structure))
 end
 
 """Unique component ownership followed by span interpolation within that component."""
-function aerodynamic_target_weights(routing,point;eta=(point[2]-routing.wing.root_ref_y)/routing.wing.semispan,xc=nothing)
+function aerodynamic_target_weights(routing,point;eta=(point[2]-routing.wing.root_ref_y)/routing.wing.semispan,xc=nothing,engine_name=nothing)
+    if engine_name!==nothing
+        haskey(routing.engines,engine_name) || throw(ArgumentError("Missing CG for aerodynamic engine $engine_name"))
+        return ((routing.engines[engine_name],1.),)
+    end
     chord_fraction=xc===nothing ? aerodynamic_chord_fraction(routing.wing,point,eta) : xc
     family=aerodynamic_control_owner(routing.families,eta,chord_fraction)
     family===nothing && return moment_span_weights(routing.main_etas,eta)
@@ -84,10 +98,12 @@ function aerodynamic_target_weights(routing,point;eta=(point[2]-routing.wing.roo
 end
 
 """Explicit viewer attachment avoids mixing coincident main/control span stations."""
-function aerodynamic_point_bindings(m,points)
+function aerodynamic_point_bindings(m,points; engine_names=nothing)
     routing=aerodynamic_routing(m)
     return [[Dict("node_index"=>routing.refs[j].ref-1,"gid"=>m.node_ids[routing.refs[j].ref],"weight"=>weight)
-        for (j,weight) in aerodynamic_target_weights(routing,point) if weight>0] for point in points]
+        for (j,weight) in aerodynamic_target_weights(routing,point;
+            engine_name=engine_names===nothing ? nothing : engine_names[i]) if weight>0]
+            for (i,point) in enumerate(points)]
 end
 
 function bind_control_aero_points!(mapping,weights,xyz,w,p,metadata,aero_etas,nloop)

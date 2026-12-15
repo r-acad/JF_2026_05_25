@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+axial_stress_A,MPa,-111.506141158,-108.0,3.2464269978800004,5.0,PASS

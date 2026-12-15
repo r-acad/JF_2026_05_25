@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+sigma_y_A,MPa,-98.5048654566,-105.0,6.18584242225,5.0,FAIL

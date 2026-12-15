@@ -1,0 +1,61 @@
+{
+  "id": "NAFEMS_LE02",
+  "title": "Cylindrical bending patch",
+  "mesh_parameter": 4,
+  "nodes": 25,
+  "elements": 16,
+  "target_point_m": null,
+  "selector": {
+    "element_type": "quad4",
+    "field": "normal_x",
+    "location": "upper",
+    "element_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "weights": [
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625,
+      0.0625
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": 0.01,
+  "force_N": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "moment_Nm": [
+    0.0,
+    0.0,
+    500.0
+  ]
+}

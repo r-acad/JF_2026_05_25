@@ -1,0 +1,41 @@
+{
+  "id": "NAFEMS_LE07",
+  "title": "Pressure vessel with spherical head",
+  "mesh_parameter": 4,
+  "nodes": 409,
+  "elements": 272,
+  "target_point_m": [
+    1.0125,
+    0,
+    1.4034
+  ],
+  "selector": {
+    "element_type": "quad4",
+    "field": "normal_y",
+    "location": "upper",
+    "element_ids": [
+      55,
+      56,
+      57,
+      58
+    ],
+    "weights": [
+      0.24149999999999758,
+      0.24149999999999758,
+      0.25850000000000245,
+      0.25850000000000245
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": 0.025,
+  "force_N": [
+    39886.60475304862,
+    -1.932048271369169e-16,
+    8726.535498373936
+  ],
+  "moment_Nm": [
+    -1.6010955582179687e-16,
+    40194.92363404761,
+    -9.177940796679246e-16
+  ]
+}

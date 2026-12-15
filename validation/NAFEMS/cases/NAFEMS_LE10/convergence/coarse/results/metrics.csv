@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+sigma_y_top_D,MPa,-5.68288005502,-5.38,5.6297407995599995,5.0,FAIL

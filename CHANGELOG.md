@@ -2,8 +2,44 @@
 
 ## [Unreleased]
 
+### Shell elements
+
+- CQUADR now respects the selected backend. The default uses the projected shell formulation, while explicit TACS uses its four-node shell residual. Adding a CQUADR no longer switches an entire model to TACS.
+- Straight-sided CTRIA6 and bilinear CQUAD8 panels with centred midside nodes now use quadratic stiffness and initial-stress operators for supported sections. This includes warped and tapered CQUAD8 panels and laminated sections with bending-extension coupling. Unsupported geometries keep the subtriangle fallback.
+- CQUAD8 now reads the material orientation after the four corner thickness fields. Straight CTRIA6 uses three-point integration for coupled modal mass on the reference surface.
+- The default CQUADR now accounts for edge motion from drilling rotations, panel warp, the laminate reference direction and variation of membrane forces across the element. Consistent inertia and distributed loads include the associated rotational work.
+- CQUADR uses a clamped strip for differential bending and resolves initial-stress work along both natural tangents and both diagonals. Higher in-plane buckling modes on coarse skew panels remain sensitive to the formulation.
+
+### Beam torsion and solid elements
+
+- The finite-element beam section mesh now samples the warping field inside thin free ends of open sections. The added points respect the minimum angle at the adjoining sides. The legacy section equations are unchanged.
+- The eight-node solid with reduced shear now uses six enhanced normal strain modes. Mixed terms couple transverse contraction using the local axis lengths. Stiffness, stress recovery and prestress use the same condensed field. Local stresses in skewed or distorted elements can change.
+
+### C-212 tutorial
+
+- Updated the [JFEM-Boxer tutorial](Reference_documentation/06_JFEM-Boxer/Tutorials/JFEM_Boxer_CASA_212_Tutorial_2026-12-14_v1.1.pdf) to v1.1. It compares both C-212 maneuvers with and without an engine vortex lattice, explains the bundled Study’s local skin edit and adds examples of internal spars and adjoint sizing.
+
+### Linear elastic benchmarks
+
+- Added the nine NAFEMS tests covered by the 2018 ESRD guide under [validation/NAFEMS](validation/NAFEMS/README.md). The 33 recorded SOL 101 runs include three mesh levels and alternative solid models for LE7 and LE8. Each case includes its input, native results, signed comparison, provenance and illustrated case card.
+- The public validation runner now supports centroid stress observations. Use `--family nafems` for the nine primary cases and add `--include-supplemental` for all 33 runs. The report retains the four supplementary results outside the 5% project band.
+
+### JFEM-Boxer engine aerodynamics
+
+- A positive **Aerodynamic diameter (m)** adds an open, eight-sided engine tube to the wing vortex lattice. The tube uses the existing engine length and the diameter across opposite corners. Zero preserves the previous aerodynamic model.
+- The full-wing study reports forces and moments for each engine. FEM vortex-lattice cases apply them at the engine CG, with thrust and inertia kept separate. Load plots include the concentrated tube loads.
+
+### Solver performance
+
+- SOL103 tries a smaller Lanczos block for large, restrained models requesting up to six low modes. It checks modal separation, residuals and inertia counts before accepting the result. An explicit `JFEM_SOL103_BLOCK_SIZE` takes precedence.
+- SOL101 recovers large, ordinary shell result sets in parallel and preserves element order. Set `JFEM_THREADED_SHELL_RECOVERY=false` for serial recovery. Grouped warped-shell sizing shares one adjoint setup across compatible constraints.
+- SOL106 obtains the formal membrane energy, force and tangent together by differentiating the translational degrees of freedom.
+- Boxer reuses Fourier integrals and plate matrices during reserve-factor evaluation. Free-wake calculations process receiver columns together and reuse sparse assembly buffers.
+
 ### Applications and installation
 
+- Boxer accepts a blank **Stringers to turn into spars** field when no internal spars are needed.
+- The bundled C-212 example opens in Load Study with the current notes and view settings. The model parameters and 4 mm local skin edit are unchanged.
 - Boxer can vary stringer pitch between the root and closing rib. Selected continuous stringer pairs become full internal spar webs and caps in the FEM, sizing data and SolidCraft model.
 - SolidCraft retries thin stringer lofts in local coordinates. Boxer checks closure and volume before accepting each retry.
 - SOL101 and grouped sizing reuse the production shell stiffness and recovery operators for supported warped CQUAD4 thickness adjoints. Explicit full-response finite differences remain available for verification.

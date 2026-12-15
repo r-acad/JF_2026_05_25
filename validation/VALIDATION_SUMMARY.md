@@ -1,18 +1,31 @@
 # JFEM validation results
 
-Recorded results, 19 October 2026. **[Browse the illustrated gallery](index.html)**
-or consult the [19-case inventory](CASE_INVENTORY.csv). Every case has its own
+**[Browse the illustrated gallery](index.html)** or consult the
+[28-case inventory](CASE_INVENTORY.csv). Every case has its own
 [case card, model, figures and numerical data](README.md).
 
-## Rerun with the present solver, 24 November 2026
+## NAFEMS additions and complete default run, 14 December 2026
 
-Every public analysis was run again with the present source. The outcomes are
+The [current comparison](comparison.md) covers 33 default analyses and 53
+quantities. There are 43 passes against analytical or published values,
+eight historical regression passes and two known coarse-mesh failures.
+All 44 prior verdicts were unchanged. All 17 secondary historical checks passed.
+
+The [NAFEMS report](NAFEMS/NAFEMS_REPORT.pdf) covers 33 SOL 101 analyses of nine
+benchmarks. Nine fine primary meshes enter the default suite. The other
+24 runs comprise 18 refinement models and six separate solid-sector models.
+The [complete table](NAFEMS/nafems_comparison.csv) retains the four checks outside
+the 5% project band. See [modeling details and sources](NAFEMS/NAFEMS_REPORT.md).
+
+## Historical rerun, 24 November 2026
+
+Every analysis in the November collection was run again. The outcomes are
 those of the recorded collection; the values moved with the element
 corrections made since the recording.
 
 | Set | Analyses | Outcome on 24 November 2026 | Recorded outcome |
 |---|---:|---|---|
-| Default manifest ([comparison.md](comparison.md)) | 24 | 44 quantities: 34 PASS, two coarse-mesh FAIL, eight REGRESSION_PASS; 17 secondary HISTORICAL_PASS | the same counts |
+| November default manifest | 24 | 44 quantities, 34 PASS, two coarse-mesh FAIL, eight REGRESSION_PASS and 17 secondary HISTORICAL_PASS | the same counts |
 | Analytical convergence set, all meshes and load levels | 39 | 126 comparisons: 98 PASS, 28 coarse-mesh FAIL | the same counts |
 | Original published uCRM9, static and modal | 2 | 20/20 frequencies below 0.5% (largest 0.274244%); 19/20 angular eigenvalues below 0.5% (first mode 0.547736%); inferred tip point 2.4825496 m | 0.273387%, 0.546027%, 2.4825351 m |
 
@@ -51,7 +64,8 @@ revisions; the tables and text below describe that recorded collection.
 | Earlier cases and selected refinements | 18 | 24 quantities: 14 PASS, two coarse-mesh FAIL, eight REGRESSION_PASS |
 | Five analytical cases, all meshes and load levels | 39 | 126 comparisons: 98 PASS, 28 coarse-mesh FAIL |
 | Original published uCRM9, static and modal | **2** | 20/20 frequencies and 19/20 angular eigenvalues below 0.5%; static sampling point unqualified |
-| Total distinct completed analyses with retained results | **59** | 57 earlier analyses plus two runs of the original published uCRM9 model |
+| NAFEMS linear elasticity | 33 | Nine primary passes and 20 supplementary passes, four supplementary results outside 5% |
+| Total distinct completed analyses with retained results | **92** | 57 earlier analyses, two uCRM9 analyses and 33 NAFEMS analyses |
 | Retained cylinder diagnostic | **1** | Partial spectrum; excluded from qualification |
 | Earlier selected-manifest snapshot | **24** | **44 quantities: 34 PASS, two coarse-mesh FAIL, eight REGRESSION_PASS** |
 
@@ -67,7 +81,7 @@ The uniform CRM's five-mode historical control was repeated and changed by at
 most 9.18e-9% in angular eigenvalue. It is a repeat of an existing analysis and
 does not increase the distinct-analysis count.
 
-Seventeen of the 19 case folders have independent analytical or published
+Twenty-six of the 28 case folders have independent analytical or published
 computational targets. The uniform-material CRM modal model and open-source
 static patch provide historical regression and model-scale demonstrations.
 Their stored historical numbers establish regression only. The original

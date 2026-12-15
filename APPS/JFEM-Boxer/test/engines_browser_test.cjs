@@ -26,6 +26,11 @@ if(!out)throw Error('Expected output folder');fs.mkdirSync(out,{recursive:true})
   assert.deepEqual(await page.evaluate(()=>(({front_rib,aft_rib})=>[front_rib,aft_rib])(editor.readDrafts()['engines.items'][0])),[0,0]);assert(await page.locator('.engine-error').isHidden());
   await visible().locator('[data-engine-field=mass]').fill('2300');await visible().locator('[data-engine-field=length]').fill('4.2');
   assert.equal(await visible().locator('[data-engine-field=E]').inputValue(),'70');assert.equal(await visible().locator('[data-engine-field=G]').inputValue(),'26');
+  const diameter=visible().locator('[data-engine-field=aerodynamic_diameter]');
+  assert.equal(await diameter.inputValue(),'0');
+  await diameter.fill('1.45');
+  assert.equal((await page.evaluate(()=>editor.readDrafts()))['engines.items'][0].aerodynamic_diameter,1.45);
+  checks.push('Aerodynamic diameter defaults to zero and accepts an independent tube diameter in metres');
   for(const [key,value]of [['E','68'],['G','25'],['A','.012'],['I1','.00016'],['I2','.00018'],['J','.0003']])await visible().locator('[data-engine-field='+key+']').fill(value);
   await visible().locator('[data-engine-field=x]').fill('-1.25');await visible().locator('[data-engine-field=y]').fill('4.4');await visible().locator('[data-engine-field=z]').fill('-1.8');
   await visible().locator('[data-engine-rib=front_rib]').selectOption('3');await visible().locator('[data-engine-rib=aft_rib]').selectOption('4');await visible().locator('[data-engine-field=aft_xc]').fill('.62');

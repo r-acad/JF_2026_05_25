@@ -84,10 +84,12 @@ function connection_checks()
         linked=joinpath(dir,"linked.bdf");direct=joinpath(dir,"direct.bdf")
         write_deck(linked);write_deck(direct;linked=false)
         model=J.bdf_to_model(linked);base=J.bdf_to_model(direct)
+        model["backend"]=base["backend"]="tacs_formulation"
         r=J.solve_model(model);b=J.solve_model(base)
         u=r["subcases"][1]["raw_displacement"];v=b["subcases"][1]["raw_displacement"]
         ids=r["id_map"];dof(g,c)=6*(ids[g]-1)+c
-        @test r["backend_forced_by"] == "CQUADR"
+        @test r["backend"] == b["backend"] == "tacs_formulation"
+        @test !haskey(r,"backend_forced_by")
         # The directly applied FORCE magnitudes are read in single precision
         # (49.05 is not exact there); the linked mass load is not rounded.
         for g in 1:4,c in 1:6

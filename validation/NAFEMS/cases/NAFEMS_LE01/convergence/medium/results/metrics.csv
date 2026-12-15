@@ -1,0 +1,2 @@
+name,unit,value,reference,error_percent,tolerance_percent,status
+sigma_y_D,MPa,92.0351537652,92.7,0.717201979337,5.0,PASS

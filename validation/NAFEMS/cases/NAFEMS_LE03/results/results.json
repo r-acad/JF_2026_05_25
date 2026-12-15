@@ -1,0 +1,73 @@
+{
+  "case_id": "NAFEMS_LE03",
+  "metrics": [
+    {
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.18537642507,
+      "reference": 0.185,
+      "error_percent": 0.203473011068,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "comparisons": [
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 768,
+      "nodes": 817,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.18537642507,
+      "reference": 0.185,
+      "error_percent": 0.203473011068,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0003764250699999916,
+      "signed_error_percent": 0.20347301081080627,
+      "relative_residual": 4.857868458202588e-10,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 48,
+      "nodes": 61,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.188874256367,
+      "reference": 0.185,
+      "error_percent": 2.09419263085,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0038742563670000063,
+      "signed_error_percent": 2.0941926308108143,
+      "relative_residual": 9.77655315288254e-11,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 192,
+      "nodes": 217,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.185742727354,
+      "reference": 0.185,
+      "error_percent": 0.401474245376,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0007427273539999946,
+      "signed_error_percent": 0.40147424540540244,
+      "relative_residual": 2.2815105853669534e-10,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ]
+}

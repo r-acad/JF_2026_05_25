@@ -1,0 +1,118 @@
+{
+  "id": "NAFEMS_LE11",
+  "title": "Thermal expansion of a tapered solid",
+  "benchmark": "LE11",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -102.591855263,
+      "reference": -105.0,
+      "error_percent": 2.29347117833,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "fine",
+      "element": "CHEXA",
+      "elements": 6144,
+      "nodes": 7497,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -102.591855263,
+      "reference": -105.0,
+      "error_percent": 2.29347117833,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 2.4081447370000006,
+      "signed_error_percent": 2.293471178095239,
+      "relative_residual": 1.0485704426850785e-14,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "coarse",
+      "element": "CHEXA",
+      "elements": 324,
+      "nodes": 532,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -98.5048654566,
+      "reference": -105.0,
+      "error_percent": 6.18584242225,
+      "tolerance_percent": 5.0,
+      "status": "FAIL",
+      "delta": 6.495134543399999,
+      "signed_error_percent": 6.185842422285713,
+      "relative_residual": 1.951753633608962e-15,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE11",
+      "run": "medium",
+      "element": "CHEXA",
+      "elements": 1500,
+      "nodes": 2046,
+      "name": "sigma_y_A",
+      "unit": "MPa",
+      "value": -100.969256384,
+      "reference": -105.0,
+      "error_percent": 3.83880344382,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 4.030743615999995,
+      "signed_error_percent": 3.8388034438095193,
+      "relative_residual": 4.651526876131525e-15,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Axial thermal stress at A",
+  "geometry": "Quarter solid about Y. Spherical radii 1 and 1.4 m end at 45 and 30 degrees. The outer taper reaches radius 1 m at y = 1.39 m. The top lies at y = 1.79 m.",
+  "material": "E = 210 GPa, Poisson ratio 0.30. Isotropic thermal expansion 0.00023 per K.",
+  "boundary_conditions": "Set ux = 0 at x = 0 and uz = 0 at z = 0. Set uy = 0 at both axial ends. The inner cylindrical radius is sqrt(0.5) m.",
+  "loading": "Prescribe the nodal temperature rise sqrt(x^2 + z^2) + y in K for coordinates in m. Use thermal expansion 0.00023 per K and a zero reference temperature.",
+  "extraction": "At A = (1, 0, 0) m use global Y stress on the first axial and angular cells. Extrapolate radially from the two innermost centroid layers.",
+  "reference_page": 32,
+  "target_point_m": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 32, LE11, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=33"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference +2.293% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "The element thermal loading uses mean nodal temperature. The result still changes with refinement. This verifies thermal strain under prescribed temperatures, not heat conduction."
+  ]
+}

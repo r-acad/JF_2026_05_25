@@ -1,4 +1,5 @@
 using Test, OpenJFEM, JSON
+using StaticArrays: SVector
 
 @testset "Warped PSHELL thickness adjoint and explicit verification" begin
     mktempdir() do directory
@@ -36,6 +37,37 @@ ENDDATA
         @test info["uses_captured_shell_tangent"]
         @test info["stiffness_replay_verified"]
         @test info["perturbed_solve_count"]==0
+        S=OpenJFEM.Solver
+        member=S.SizingVarData(:shell_thickness,1,7,0.025,2700.,0.)
+        groups=[S.SizingGroupData("web",1,[member],0.025,[1],Dict(:shell_thickness=>[7]),2700.,0.)]
+        specs=[Dict{String,Any}("type"=>"displacement","grid"=>grid,"dof"=>3) for grid in (2,3)]
+        constraints=[Dict{String,Any}("family"=>:displacement,"spec"=>spec,"upper_bound"=>1.) for spec in specs]
+        model=results["model"]
+        @test S._grouped_warped_shells(results,model,groups)
+        separate=[S._grouped_static_response_and_sensitivity(results,model,groups,:displacement,s) for s in specs]
+        rows,_,gradient,_,weights=S._grouped_static_constraints_and_sensitivity(results,model,groups,constraints)
+        @test [r["response_value"] for r in rows] ≈ first.(separate)
+        @test gradient ≈ sum(weights[i]*last(separate[i]) for i in eachindex(weights))
+        if Threads.nthreads()>1
+            # Exercise deterministic gathering with a non-even last chunk.
+            # Only recovery is repeated, without changing the solved model.
+            fixture=copy(model)
+            el=only(values(model["CSHELLs"]))
+            fixture["CSHELLs"]=Dict(string(i)=>merge(el,Dict("ID"=>i)) for i in 1:1025)
+            function recover(threaded)
+                output=Dict{String,Any}(k=>Dict("quad4"=>Any[],"tria3"=>Any[])
+                    for k in ("forces","forces_bilin","stresses","strains"))
+                vm=Dict{Int,Float64}()
+                withenv("JFEM_THREADED_SHELL_RECOVERY"=>string(threaded)) do
+                    S.recover_shell_stresses!(fixture,results["id_map"],results["node_coords"],
+                        results["node_R"],first(results["subcases"])["u_analysis"],
+                        Dict{Int,SVector{3,Float64}}(),vm,output)
+                end
+                @test length(vm)==1025
+                vm,output
+            end
+            @test isequal(recover(false),recover(true))
+        end
         dv["method"]="full_response_fd"
         fd=solve()
         @test fd["path_diagnostics"]["T"]["perturbed_solve_count"]==2

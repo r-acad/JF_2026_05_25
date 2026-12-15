@@ -104,7 +104,7 @@ function load_payload(loads; model::Union{Nothing,Model} = nothing)
     stations = [merge(load_record(s), Dict("node_index" => s.node_index - 1, "gid" => s.gid))
                 for s in (applied===nothing ? loads.stations : applied.aerodynamic)]
     result = Dict{String,Any}("summary" => loads.summary,
-        "stations" => stations, "panels" => Any[load_record(s) for s in loads.panels])
+        "stations" => stations, "panels" => Any[is_engine_panel(s) ? merge(load_record(s),Dict("engine_name"=>s.engine_name,"face"=>s.face)) : load_record(s) for s in loads.panels])
     result["follower_forces"]=model!==nothing && get(model.params,"loads.follower_forces",false)
     result["fuel_stations"]=model===nothing ? Any[] : [Dict{String,Any}(
         "node_index"=>s.node,"gid"=>s.gid,"fuel_bay"=>s.bay,
@@ -127,7 +127,7 @@ function load_payload(loads; model::Union{Nothing,Model} = nothing)
         "source_force_arm_moments_Nm"=>Dict(String(key)=>collect(value) for (key,value) in pairs(s.source_force_arm_moments)))) for s in applied.moments]
     result["force_stations"]=applied===nothing ? stations : [merge(load_record(s),Dict{String,Any}(
         "node_index"=>s.node_index-1,"gid"=>s.gid,
-        "follower_forces"=>s.target_kind in ("external_rbe3","control_rbe3")&&get(model.params,"loads.follower_forces",false),
+        "follower_forces"=>s.target_kind in ("external_rbe3","control_rbe3","engine_aero")&&get(model.params,"loads.follower_forces",false),
         "target_kind"=>s.target_kind,"target_rbe3_eid"=>s.target_rbe3_eid,"fuel_bay"=>s.fuel_bay,"massless"=>s.massless,
         "source_forces_N"=>Dict(String(key)=>collect(value) for (key,value) in pairs(s.source_forces)))) for s in applied.forces]
     result["routing_diagnostics"]=applied===nothing ? nothing : applied.diagnostics
@@ -146,10 +146,11 @@ function load_payload(loads; model::Union{Nothing,Model} = nothing)
         centers = [ntuple(c->sum(point[c] for point in panel.corners)/4,3) for panel in loads.panels]
         center_moments = [panel.moment .+ cross3(panel.position .- center,panel.force)
                           for (panel,center) in zip(loads.panels,centers)]
+        engine_names = [get(p,:engine_name,nothing) for p in loads.panels]
         result["vlm"] = Dict{String,Any}("xyz" => blob_f32(xyz),
             "conn" => blob_i32(collect(0:4count-1)), "count" => count,
-            "vertex_bindings" => model===nothing ? nothing : aerodynamic_point_bindings(model,[corner for panel in loads.panels for corner in panel.corners]),
-            "load_bindings" => model===nothing ? nothing : aerodynamic_point_bindings(model,[panel.position for panel in loads.panels]),
+            "vertex_bindings" => model===nothing ? nothing : aerodynamic_point_bindings(model,[corner for panel in loads.panels for corner in panel.corners];engine_names=repeat(engine_names;inner=4)),
+            "load_bindings" => model===nothing ? nothing : aerodynamic_point_bindings(model,[panel.position for panel in loads.panels];engine_names),
             "pressure" => blob_f32([p.pressure for p in loads.panels]),
             "cp" => blob_f32([p.cp for p in loads.panels]),
             "area" => blob_f32([p.area for p in loads.panels]),
@@ -157,9 +158,9 @@ function load_payload(loads; model::Union{Nothing,Model} = nothing)
             "forces" => blob_f32(Float64[x for panel in loads.panels for x in panel.force]),
             "moments" => blob_f32(Float64[x for moment in center_moments for x in moment]),
             "force_unit" => "N", "moment_unit" => "N m",
-            "force_note" => "Applied panel resultant at the arithmetic mean of its four camber-grid corners, in model x/y/z axes. Includes the dimensionless load multiplier. The accompanying moment is shifted to this center to preserve the original panel resultant.",
+            "force_note" => "Applied panel resultant at the arithmetic mean of its four physical panel corners, in model x/y/z axes. Includes the dimensionless load multiplier. The accompanying moment is shifted to this center to preserve the original panel resultant.",
             "pressure_unit" => "Pa",
-            "pressure_note" => "Equivalent panel-average lower-minus-upper pressure jump from normal force; includes the dimensionless load multiplier. Cp jump = pressure jump / q. Reference camber surface.")
+            "pressure_note" => "Panel-average normal pressure jump includes the load multiplier. Wing pressure is lower minus upper. Engine tube pressure is inside minus outside. Cp jump = pressure jump / q.")
     end
     return result
 end

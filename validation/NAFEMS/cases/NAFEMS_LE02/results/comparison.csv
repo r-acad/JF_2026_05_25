@@ -1,0 +1,4 @@
+case_id,run,element,elements,nodes,name,unit,value,reference,error_percent,tolerance_percent,status,delta,signed_error_percent,relative_residual,input_file,result_file
+NAFEMS_LE02,fine,CQUAD4,256,289,outer_hoop_stress,MPa,60.000000001,60.0,1.7079907858400001e-09,5.0,PASS,9.999965300266922e-10,1.6666608833778205e-09,1.4923327199398597e-10,model.bdf,results/static.jfem
+NAFEMS_LE02,coarse,CQUAD4,16,25,outer_hoop_stress,MPa,60.0,60.0,1.41161156838e-11,5.0,PASS,0.0,0.0,1.6363658840072323e-11,convergence/coarse/model.bdf,convergence/coarse/results/static.jfem
+NAFEMS_LE02,medium,CQUAD4,64,81,outer_hoop_stress,MPa,60.0000000002,60.0,2.6220211187400004e-10,5.0,PASS,1.999964638343954e-10,3.333274397239923e-10,4.9557989698335474e-11,convergence/medium/model.bdf,convergence/medium/results/static.jfem

@@ -126,10 +126,33 @@ function rf_integrals(i,j,lo,hi)
       sc=(rf_integral_sin(i+j,lo,hi)+rf_integral_sin(i-j,lo,hi))/2)
 end
 
+# Every Fourier mode pair on a web uses two separable integrals. Tabulate
+# each axis once for this basis only. Never retain loads or differentiated
+# bounds, and fall back to direct integration for sparse high-order bases.
+function rf_plate_integrals(cells,modes)
+    (cells===nothing || isempty(cells) || isempty(modes)) && return nothing
+    all(c->c.bounds isa NTuple{4,Float64},cells) || return nothing
+    all(t->1<=first(t)<=256 && 1<=last(t)<=256,modes) || return nothing
+    m=maximum(first,modes); n=maximum(last,modes)
+    length(cells)*(m*m+n*n)<=262144 || return nothing  # 8 MiB of Float64 tuples
+    x=[rf_integrals(i,j,c.bounds[1],c.bounds[2]) for c in cells,i in 1:m,j in 1:m]
+    y=[rf_integrals(i,j,c.bounds[3],c.bounds[4]) for c in cells,i in 1:n,j in 1:n]
+    (;x,y)
+end
+
+@inline function rf_cell_integrals(::Nothing,idx,bounds,m,p,k,q)
+    u0,u1,v0,v1=bounds
+    rf_integrals(m,p,u0,u1),rf_integrals(k,q,v0,v1)
+end
+@inline rf_cell_integrals(t,idx,bounds,m,p,k,q)=(t.x[idx,m,p],t.y[idx,k,q])
+
 """Physical Fourier matrices. Compression-positive signed N, full D16/D26.
 `cells` holds normalized rectangles and their spatial membrane resultant.
 """
 function rf_plate_matrices(L,W,D,N,modes;cells=nothing)
+    _rf_plate_matrices(L,W,D,N,modes,cells,rf_plate_integrals(cells,modes))
+end
+function _rf_plate_matrices(L,W,D,N,modes,cells,integrals)
     d=rf_flat(D);T=promote_type(typeof(L),typeof(W),eltype(d),eltype(N))
     n=length(modes);B=zeros(T,n,n);G=zeros(T,n,n)
     for i in 1:n
@@ -145,9 +168,9 @@ function rf_plate_matrices(L,W,D,N,modes;cells=nothing)
                 value=i==j ? N[1]*aa+N[2]*bb : N[3]*(a*e*rf_sc(p,m)*rf_sc(k,q)+b*c*rf_sc(m,p)*rf_sc(q,k))
             else
                 value=zero(L+W+sum(d)+sum(N))
-                for cell in cells
-                    u0,u1,v0,v1=cell.bounds;nx,ny,nxy=cell.N
-                    x=rf_integrals(m,p,u0,u1);y=rf_integrals(k,q,v0,v1)
+                for (idx,cell) in enumerate(cells)
+                    nx,ny,nxy=cell.N
+                    x,y=rf_cell_integrals(integrals,idx,cell.bounds,m,p,k,q)
                     value+=4*(nx*a*c*x.cc*y.ss+ny*b*e*x.ss*y.cc+nxy*(a*e*x.cs*y.sc+b*c*x.sc*y.cs))
                 end
             end
@@ -212,7 +235,7 @@ function rf_plate_bending_quadratic(L,W,D,modes,q)
     end
     value
 end
-function rf_plate_geometric_quadratic(L,W,N,modes,q;bounds=nothing)
+function rf_plate_geometric_quadratic(L,W,N,modes,q;bounds=nothing,integrals=nothing,cell_index=1)
     value=zero(L+W+sum(N))
     for i in eachindex(modes)
         m,k=modes[i];a=m*pi/L;b=k*pi/W
@@ -221,7 +244,7 @@ function rf_plate_geometric_quadratic(L,W,N,modes,q;bounds=nothing)
             gij=if bounds===nothing
                 i==j ? N[1]*a*a+N[2]*b*b : N[3]*(a*e*rf_sc(p,m)*rf_sc(k,n)+b*c*rf_sc(m,p)*rf_sc(n,k))
             else
-                u0,u1,v0,v1=bounds;x=rf_integrals(m,p,u0,u1);y=rf_integrals(k,n,v0,v1)
+                x,y=rf_cell_integrals(integrals,cell_index,bounds,m,p,k,n)
                 4*(N[1]*a*c*x.cc*y.ss+N[2]*b*e*x.ss*y.cc+N[3]*(a*e*x.cs*y.sc+b*c*x.sc*y.cs))
             end
             value+=(i==j ? 1 : 2)*q[i]*q[j]*gij

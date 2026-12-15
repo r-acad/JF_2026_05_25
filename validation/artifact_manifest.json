@@ -1,8 +1,8 @@
 {
   "schema": "jfem.validation.published_collection.v1",
-  "built_utc": "2026-12-08T17:11:30.647376+00:00",
+  "built_utc": "2026-12-14T14:03:48.908415+00:00",
   "solver_revision": "Recorded runs are identified by their input and source checksums in the per-case receipts.",
-  "scope": "18 core benchmark folders retain57 completed analyses and one partial cylinder diagnostic; the original published uCRM9 study adds2 completed analyses. Recorded older results are not claimed as reruns of the latest solver source.",
+  "scope": "28 cases, 92 completed analyses and one partial cylinder diagnostic. Nine NAFEMS tests account for 33 completed analyses. Per-case receipts identify the solver and inputs.",
   "cases": [
     {
       "id": "ACA01",
@@ -212,18 +212,125 @@
       "figure_png_count": 3,
       "file_count": 17,
       "bytes": 1184071
+    },
+    {
+      "id": "NAFEMS_LE01",
+      "folder": "NAFEMS/cases/NAFEMS_LE01",
+      "manifest_sha256": "6f381466dbf692cbad2ca57d51d128e120e6414da4acc15afcf0b720b8eb2475",
+      "pdf_sha256": "7fe9fb6f43ab1ddb8141e7b1491fe298c619c955e0f0e2eae2aca51ce8b545b0",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 2136399
+    },
+    {
+      "id": "NAFEMS_LE02",
+      "folder": "NAFEMS/cases/NAFEMS_LE02",
+      "manifest_sha256": "56c4a89cb6c32fa29155a7dab4a9fc959aa99c8e603654eaab41578ebe37113e",
+      "pdf_sha256": "f9f65e4e7ed00aace49d0749f4440dfc81912812a49d32c77be628e504f2d722",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 516153
+    },
+    {
+      "id": "NAFEMS_LE03",
+      "folder": "NAFEMS/cases/NAFEMS_LE03",
+      "manifest_sha256": "3cb7aebeeeed27cb7c02bcb48bc9470b77c76add0a36cab384221f01ad73209e",
+      "pdf_sha256": "2c3f20992b3b835b9872ec10a03a0754f70de7e0905a86866b03493d4159d8c0",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 1137508
+    },
+    {
+      "id": "NAFEMS_LE05",
+      "folder": "NAFEMS/cases/NAFEMS_LE05",
+      "manifest_sha256": "1a3953908b9669e6362aa79fe0ccad80589a72dfc3cfdb28bca41e0f13141b08",
+      "pdf_sha256": "8e3f4359190d5281780b17ead1189e8128a0b46025891593360c6f0d7e98497e",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 3999409
+    },
+    {
+      "id": "NAFEMS_LE06",
+      "folder": "NAFEMS/cases/NAFEMS_LE06",
+      "manifest_sha256": "2199725e9e908ad623d158667e8cf57f212dbe4be56928b90945ac57d8f3b39c",
+      "pdf_sha256": "c3eaf49531a0031c3f549fb590b96b17173126eabe79a5e702864f4d5dbe696b",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 1166569
+    },
+    {
+      "id": "NAFEMS_LE07",
+      "folder": "NAFEMS/cases/NAFEMS_LE07",
+      "manifest_sha256": "1375b750674c7a0af20bb953d2b2ae08c263ff3801b9e4a0fe1c73174c71192c",
+      "pdf_sha256": "556e9ef63616cfb319e5ae23c2a12f1778185d5720825bc066e48e11dfb6b77c",
+      "pdf_pages": 2,
+      "native_binary_count": 6,
+      "figure_png_count": 2,
+      "file_count": 39,
+      "bytes": 2602159
+    },
+    {
+      "id": "NAFEMS_LE08",
+      "folder": "NAFEMS/cases/NAFEMS_LE08",
+      "manifest_sha256": "95d429aa66a4cc12d8a1ed6b77493869f9b9d9c03a630632d6c717bc4d9e4935",
+      "pdf_sha256": "1d1fd60f98a23d8fc269ff80d3731e3897693ea6e363478723fcb623fa874b02",
+      "pdf_pages": 2,
+      "native_binary_count": 6,
+      "figure_png_count": 2,
+      "file_count": 39,
+      "bytes": 3524947
+    },
+    {
+      "id": "NAFEMS_LE10",
+      "folder": "NAFEMS/cases/NAFEMS_LE10",
+      "manifest_sha256": "1858bcfca3f55be8d2998b1e3c6f5a8676c295731b5b31dc7ade2cae3dea0486",
+      "pdf_sha256": "daeff97cc6e1c1febf7bbc76e8431922cba4d5b615e2da8a3f16af4e19d2f231",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 3340545
+    },
+    {
+      "id": "NAFEMS_LE11",
+      "folder": "NAFEMS/cases/NAFEMS_LE11",
+      "manifest_sha256": "7356e67635bcc51f3495843d0821c961befd41efaee88860d7aa33efaf2a64b2",
+      "pdf_sha256": "ed5abd1fce5c93dfd27173acc834edf3dac1c1125b1d15acc2aa6d572f104338",
+      "pdf_pages": 2,
+      "native_binary_count": 3,
+      "figure_png_count": 2,
+      "file_count": 27,
+      "bytes": 4661770
     }
   ],
   "sources_sha256": {
-    "public_suite.yaml": "a3c24f7032422118e0debd8e9cc1b4c040747f39ed90992696f012bcbceec23d",
-    "run_public_suite.jl": "a5ddc5e00807b9a6ad626d75960b4261a642fc719c61a7d32b13851d0c6d297d",
+    "public_suite.yaml": "3b185156ee4de09d7b434112c02971954add974c46325e922c4b15bea7df2c98",
+    "run_public_suite.jl": "7989e72fe6734d3d0a5062a1a94529dc0618c060d5fa6891a05ab9a832ccac0a",
     "run_academic_cases.jl": "3f1051109f23fed784f6a866710b3755ad1809162caa522cb7ea65fb0bd38d96",
     "generate_academic_cases.py": "6ad02e6798571c3a920de25d23f0f1f4b8cf8e9c348ae5d88f25e05e268d7d03",
-    "build_case_cards.py": "5f8875e1b54d5f531302f8787577f9fbf78a1ba9fb33e4d1a1f9b296e3cfafae",
-    "README.md": "0560803d423e0e10ecb92be9ca3d662bc4ccb635117bb188f29070d4f6f4bbab",
-    "VALIDATION_SUMMARY.md": "414acf70993b6deca482697fd53a9290cbc614be9b12edc1cbfdd63979026b0c",
-    "CASE_INVENTORY.csv": "a9432d3c316e59d9dbda9c863dbd941823bd2547a6f100f48b5222e84f5838cc",
-    "comparison.csv": "974a6444d580cb9c0a652448ae209b6450e73dbf89d6b40e9606e49bff5b566a",
-    "index.html": "3ef89625f98f0d0e5b21b34905ceb0da1d229dcb5bb5733b9edb8e16f198e601"
+    "build_case_cards.py": "95efa248feaeeee935702ae023803ace8899c4f1d783ec6872d05e9436091aec",
+    "README.md": "73028945ff40d970f570c7682ac8086b8b218feb318f5f3ea64e24f1a7bd23df",
+    "VALIDATION_SUMMARY.md": "5ee21f238d934e200857d9da7ada9c36e5da6f6c589bcd9921f5bf2c2aa7a245",
+    "CASE_INVENTORY.csv": "524016a3f7abf6a574e074a321511076fd033dc887921c81e809724b3548ce1c",
+    "comparison.csv": "2fc992e0a7f1f414a5f4775e6df31a9d5ff0405b6f148edbb04346f86ddb9900",
+    "index.html": "eee7326b60d1d20111bb53d92db2a067c8781ef8b52b4a8b0a2c6614d934a89f",
+    "comparison.md": "953782b2a33f098a351fdd8aee3af8dd517a7b72fcfa1ac2edb6dbecba211567",
+    "NAFEMS/build_nafems_report.py": "dab9f859bae094adc2f730d6762745c3d5107b7848fc4718d0dc0efac3fd1183",
+    "NAFEMS/generate_nafems_cases.py": "e2ae1a8ca8478bd68638c339c7d512e5453611633943ae0245cb58384f474375",
+    "NAFEMS/references/nafems_le.csv": "07e7643738de30c7630ba5bef849788e4c6b86ae1f8966dc7986c8a0cd582bab",
+    "NAFEMS/NAFEMS_REPORT.md": "baa205ca60a9f21eb79bce89c1123b4300e0c623c5f436ec6a69ecde132a940a",
+    "NAFEMS/NAFEMS_REPORT.pdf": "3027bf944cfdbab77ffc1e5469b06645a8ab15f8c4985a995388ad700ccc5dc5",
+    "NAFEMS/nafems_comparison.csv": "9dd2e09f849195d6696a45589e635ef12f357c3f60d1b4e80afea9424e181db2",
+    "NAFEMS/README.md": "a37772ccea054b6281f809b796258416f81a9b381ca224342e1eb104be1d6bdd"
   }
 }

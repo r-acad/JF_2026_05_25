@@ -1,0 +1,114 @@
+{
+  "schema": "jfem.validation.published_case.v1",
+  "case_id": "NAFEMS_LE11",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "built_utc": "2026-12-14T14:03:48.908415+00:00",
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "artifact_provenance": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+  "files": {
+    "case.json": {
+      "sha256": "58167ddb5d3c1940dac24ee65add7c7d7566f4775300f5f2734f3142e3778e5b",
+      "bytes": 4719
+    },
+    "case_card.pdf": {
+      "sha256": "ed5abd1fce5c93dfd27173acc834edf3dac1c1125b1d15acc2aa6d572f104338",
+      "bytes": 221094
+    },
+    "case_card_receipt.json": {
+      "sha256": "e319e79715d6b9f367a7c1d3ac35ca2ab2ea2f4a44b08a58d7458916dde0d5aa",
+      "bytes": 1105
+    },
+    "convergence/coarse/model.bdf": {
+      "sha256": "d87720d14dc3cab43fbc667dcbaf5a69a047edc97eaac89b962632b89847626f",
+      "bytes": 58750
+    },
+    "convergence/coarse/observation.json": {
+      "sha256": "8f4108e9204dc54addab09c07abc04f0a98e16dea8d27e41ea97cf0d481951f8",
+      "bytes": 554
+    },
+    "convergence/coarse/results/metrics.csv": {
+      "sha256": "7243c52f5e5736b25b1cee9e283df2620c37d16ba581efd72029c16a610f2a57",
+      "bytes": 124
+    },
+    "convergence/coarse/results/static.jfem": {
+      "sha256": "30c52c81ba4b058c587907e4868ed32987f487ba7c2d5ab4705ae918f943ce2d",
+      "bytes": 37144
+    },
+    "convergence/medium/model.bdf": {
+      "sha256": "f65cff283a87d664f0b09f76c0da9e40473864874168f51d2db48bf1714beb68",
+      "bytes": 247972
+    },
+    "convergence/medium/observation.json": {
+      "sha256": "1fd83b5a3d4c07d0ee9cc11eeaa2faa324160fe78da457346012fb028ad7d2bf",
+      "bytes": 557
+    },
+    "convergence/medium/results/metrics.csv": {
+      "sha256": "5a4b09c2aeb5c67bf2a28ccfa135cd50bbc97d4c920664e24b9bfb120fa636dd",
+      "bytes": 124
+    },
+    "convergence/medium/results/static.jfem": {
+      "sha256": "23206249442c78727465a2f05b9e42ba236259f196be2a458164c2dfce19019f",
+      "bytes": 151752
+    },
+    "figures/deformation.png": {
+      "sha256": "f36ac108da5475ea6284e2f2e4393bf267a2669ad3f9b5c3ed8beabce52ad48d",
+      "bytes": 140549
+    },
+    "figures/deformation.svg": {
+      "sha256": "22cccbb5e903b3c548fcac132641db7652d4d9159c43e97c04831bd5bb83161a",
+      "bytes": 621927
+    },
+    "figures/response.png": {
+      "sha256": "6a9f718ad375a971823607597d575613d73557a90239cbf31f1244da4808112f",
+      "bytes": 31762
+    },
+    "figures/response.svg": {
+      "sha256": "a4675bbf016d810d25e64ea1957ccf91d65ca9a8b73659362e2c232ef0d14635",
+      "bytes": 23057
+    },
+    "metrics.csv": {
+      "sha256": "c664440c431e4af1584008d7b507a2f36c02f4291f22f2fd30cc7345739b6d62",
+      "bytes": 124
+    },
+    "model.bdf": {
+      "sha256": "e53ddd827e6251942a5ca17c6648e07f767f4d60e219386a5409e4868a0bc103",
+      "bytes": 975148
+    },
+    "observation.json": {
+      "sha256": "0928aa4003ffd584e5d55d095244c7888b828f6915e593715870f56e43fd0b0b",
+      "bytes": 557
+    },
+    "README.md": {
+      "sha256": "2f0c3ed4c740e08fa4b6eed163a28729d0d01a74f24935cc6cd06f0d93e2c67f",
+      "bytes": 2782
+    },
+    "results/comparison.csv": {
+      "sha256": "0b794b3b901321a2a442544ccbf3d65b116acae66e4bd7b8a7a6b310f3d37cd4",
+      "bytes": 789
+    },
+    "results/metrics.csv": {
+      "sha256": "c664440c431e4af1584008d7b507a2f36c02f4291f22f2fd30cc7345739b6d62",
+      "bytes": 124
+    },
+    "results/results.json": {
+      "sha256": "584fb5f8cc6aae79a5b71124578f6dc0ac6ae53497d03f78b4f461fd932201c0",
+      "bytes": 2004
+    },
+    "results/run_receipts.json": {
+      "sha256": "22210e6cbb852cff84f2112d639a68627f28f8700612aad3f87a86a7aad79add",
+      "bytes": 2686
+    },
+    "results/solver_source_sha256.json": {
+      "sha256": "cd5508ce380c7ec07083aa5b31939438fb5967c03f8f8d984376ab95c434b7fa",
+      "bytes": 7874
+    },
+    "results/static.jfem": {
+      "sha256": "6cc7a3ee5f86dc4e86240556c232cb6b250390830f5ae307af4e90380d41b34b",
+      "bytes": 579504
+    },
+    "results/visual_data.json": {
+      "sha256": "37afbb4ce6e73527ef6963b65939ae0133a5de2457b670bd07c4182902965455",
+      "bytes": 1544695
+    }
+  }
+}

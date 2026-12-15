@@ -9,7 +9,7 @@
 # Master-plane intersections and matched-case body forces changed in v18.
 # Prior recovery must be rerun even if the editable scalar values are identical.
 const APPLIED_LOAD_VERSION = "rib_aero_bay_mass_wrenches_pg_runout5mm2_ribdatum_combinedflanges_tiprbe3_controlpaths_axialactuators_engineflexible_movablequality_adjacentribmounts_localwingkinks_subsparfittings_thrust_qualityguard_bladebeam_teribs_masterplanes_matchedinertia_v18"
-const APPLIED_MOMENT_ROUTING_NOTE = "Aerodynamic forces and moments retain their assigned main-box or movable-surface RBE3 centers, including massless references beyond each structural tip. Fuel and structural shell/bar inertia forces and moments act at fuel/mass bay RBE3 centers. Engine inertia and thrust act directly at each engine CG and pass through its own attachments; they are never transferred to wing mass bays. Positive thrust is forward, BASIC -X, independent of the structural-inertia switch and scaled once by the load multiplier. Bracketing span weights preserve force and global moment; moved forces add (source position - target position) cross force. Massless bay references add no fuel capacity or CONM2 mass. Inertia loads, engine thrust and all applied couples remain fixed in global axes."
+const APPLIED_MOMENT_ROUTING_NOTE = "Wing aerodynamic forces and moments retain their assigned main-box or movable-surface RBE3 centers, including massless references beyond each structural tip. Fuel and structural shell/bar inertia forces and moments act at fuel/mass bay RBE3 centers. Engine aerodynamic loads, inertia and thrust act directly at each engine CG and pass through its own attachments; they are never transferred to wing mass bays. Positive thrust is forward, BASIC -X, independent of the structural-inertia switch and scaled once by the load multiplier. Bracketing span weights preserve force and global moment; moved forces add (source position - target position) cross force. Massless bay references add no fuel capacity or CONM2 mass. Inertia loads, engine thrust and all applied couples remain fixed in global axes."
 
 """Engine dead inertia and thrust loads at their actual CGs, preserving the mount load path.
 
@@ -90,6 +90,7 @@ function aerodynamic_terminal_diagnostics(m,loads,params=m.params)
         # rib's reference GRID may have a different global-y coordinate.
         routing=aerodynamic_routing(m)
         for panel in panels
+            is_engine_panel(panel) && continue
             panel_weights=aerodynamic_target_weights(routing,panel.position;eta=panel.eta)
             for (j,weight) in panel_weights
                 j==last_index||continue
@@ -122,11 +123,11 @@ function aerodynamic_terminal_diagnostics(m,loads,params=m.params)
             "Force-transfer moment includes the chordwise/spanwise lever arm from each panel load point to the rib reference. Outboard contribution counts panel load points beyond the final reference; it is not a separate additional load.")
 end
 
-"""One combined force and couple per reference, retaining source decomposition."""
+"""Keep aerodynamic and fixed-direction mass forces distinct when they share an engine CG."""
 function routed_applied_loads(m::Model, loads; params=m.params)
     fuel=fuel_applied_loads(m;params);structure=structure_applied_loads(m;params);engines=engine_applied_loads(m;params)
     positions(spiders)=[Tuple(m.xyz[3sp.ref-2:3sp.ref]) for sp in spiders]
-    aero_refs=aerodynamic_references(m);aero_positions=positions(aero_refs);fuel_positions=positions(m.fuel_rbe3)
+    aero_refs=aerodynamic_references(m;include_engines=loads.summary["method"]=="vortex_lattice");aero_positions=positions(aero_refs);fuel_positions=positions(m.fuel_rbe3)
     located(s)=(position=Tuple(m.xyz[3s.node+1:3s.node+3]),force=s.force,moment=s.moment)
     rawfuel=located.(fuel);rawstructure=located.(structure);rawengines=located.(engines)
     sources=(aerodynamic=assigned_aerodynamic_wrenches(m,loads.stations,aero_refs),
@@ -159,7 +160,7 @@ function routed_applied_loads(m::Model, loads; params=m.params)
             source_moments=(aerodynamic=AERO_ZERO,fuel=AERO_ZERO,structure=AERO_ZERO,engine=load.moment),
             source_force_arm_moments=(aerodynamic=AERO_ZERO,fuel=AERO_ZERO,structure=AERO_ZERO,engine=AERO_ZERO)))
     end
-    aerodynamic=[merge(s,(moment=AERO_ZERO,)) for s in targets if s.target_kind in ("external_rbe3","control_rbe3")]
+    aerodynamic=[merge(s,(moment=AERO_ZERO,)) for s in targets if s.target_kind in ("external_rbe3","control_rbe3","engine_aero")]
     mass=[merge(s,(moment=AERO_ZERO,)) for s in targets if s.target_kind in ("fuel_rbe3","engine_mass")]
     component(name)=[(node=s.node_index-1,gid=s.gid,bay=s.fuel_bay,force=getproperty(s.source_forces,name),moment=AERO_ZERO) for s in mass if !all(iszero,getproperty(s.source_forces,name))]
     diagnostics=Dict{String,Any}("version"=>APPLIED_LOAD_VERSION,"sources"=>Dict(
@@ -199,7 +200,7 @@ function routed_applied_loads(m::Model, loads; params=m.params)
         "thrust_input_N"=>load.thrust_input_n,"load_multiplier"=>load.load_factor,
         "thrust_force_N"=>collect(load.thrust_force),"inertia_force_N"=>collect(load.inertia_force),
         "combined_force_N"=>collect(load.force)) for load in engines]
-    lines=String["Load routing: aerodynamic resultants retain their assigned main/control RBE3s; fuel/structural resultants use bay RBE3s, including force-transfer lever arms; engine inertia and thrust act directly at each engine CG."]
+    lines=String["Load routing: aerodynamic resultants retain their assigned main/control RBE3s; fuel/structural resultants use bay RBE3s, including force-transfer lever arms; engine aerodynamic loads, inertia and thrust act directly at each engine CG."]
     for load in engines
         push!(lines,@sprintf("%s: CG GRID %d; signed thrust %.9g N x load multiplier %.9g = %.9g N forward (BASIC -X); structural inertia added separately.",
             load.name,load.gid,load.thrust_input_n,load.load_factor,-load.thrust_force[1]))
@@ -222,5 +223,5 @@ function routed_applied_loads(m::Model, loads; params=m.params)
     end
     diagnostics["log_lines"]=lines
     return (aerodynamic=aerodynamic,fuel=component(:fuel),structure=component(:structure),engine=component(:engine),mass=mass,
-        forces=[merge(s,(moment=AERO_ZERO,)) for s in targets],moments=[merge(s,(force=AERO_ZERO,)) for s in targets],diagnostics=diagnostics)
+        forces=[merge(s,(moment=AERO_ZERO,)) for s in targets],moments=[merge(s,(force=AERO_ZERO,)) for s in targets if s.target_kind!="engine_mass" || !any(a->a.gid==s.gid,aerodynamic)],diagnostics=diagnostics)
 end

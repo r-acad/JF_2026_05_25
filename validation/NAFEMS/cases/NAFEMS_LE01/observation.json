@@ -1,0 +1,37 @@
+{
+  "id": "NAFEMS_LE01",
+  "title": "Elliptic membrane",
+  "mesh_parameter": 32,
+  "nodes": 2145,
+  "elements": 2048,
+  "target_point_m": [
+    2,
+    0,
+    0
+  ],
+  "selector": {
+    "element_type": "quad4",
+    "field": "normal_y",
+    "location": "membrane",
+    "element_ids": [
+      1,
+      65
+    ],
+    "weights": [
+      1.3535533905932737,
+      -0.35355339059327373
+    ]
+  },
+  "elastic_modulus_pa": 210000000000.0,
+  "thickness_m": 0.1,
+  "force_N": [
+    2750000.0,
+    3250000.0,
+    0.0
+  ],
+  "moment_Nm": [
+    0.0,
+    0.0,
+    1500000.0000000002
+  ]
+}

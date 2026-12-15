@@ -1,0 +1,118 @@
+{
+  "id": "NAFEMS_LE01",
+  "title": "Elliptic membrane",
+  "benchmark": "LE1",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.5587611251,
+      "reference": 92.7,
+      "error_percent": 0.15236124586699998,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 2048,
+      "nodes": 2145,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.5587611251,
+      "reference": 92.7,
+      "error_percent": 0.15236124586699998,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -0.1412388748999973,
+      "signed_error_percent": -0.1523612458468148,
+      "relative_residual": 2.7980761187244313e-13,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 128,
+      "nodes": 153,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 89.3498948977,
+      "reference": 92.7,
+      "error_percent": 3.61392136175,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.350105102300006,
+      "signed_error_percent": -3.6139213617044295,
+      "relative_residual": 3.908720649301315e-14,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 512,
+      "nodes": 561,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.0351537652,
+      "reference": 92.7,
+      "error_percent": 0.717201979337,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -0.6648462348000095,
+      "signed_error_percent": -0.7172019792880361,
+      "relative_residual": 1.4065500325054414e-13,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Tangential stress at D",
+  "geometry": "Quarter annulus between ellipses with semi-axes (2, 1) and (3.25, 2.75) m. Thickness 0.1 m.",
+  "material": "E = 210 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Plane stress. Suppress transverse motion and rotations. Set ux = 0 on x = 0 and uy = 0 on y = 0.",
+  "loading": "Apply 10 MPa outward traction to the outer arc. Split the exact resultant of each straight boundary edge between its nodes.",
+  "extraction": "At D = (2, 0), extrapolate the first two membrane stresses along the radial mesh line to the inner edge. The local second axis tends to global Y on this symmetry line.",
+  "reference_page": 4,
+  "target_point_m": [
+    2,
+    0,
+    0
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 4, LE1, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=5"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference -0.152% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "Curvature and the high stress gradient around the opening require local refinement. The finite first strip approximates the symmetry line."
+  ]
+}

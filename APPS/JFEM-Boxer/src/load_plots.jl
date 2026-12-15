@@ -118,6 +118,7 @@ function aerodynamic_plot_sources(m,loads)
         end
     else
         for panel in loads.panels
+            is_engine_panel(panel) && continue
             lo,hi=extrema(c[2] for c in panel.corners)
             a=[c for c in panel.corners if isapprox(c[2],lo;atol=1e-10)];b=[c for c in panel.corners if isapprox(c[2],hi;atol=1e-10)]
             slope=ntuple(k->(sum(c[k] for c in b)/length(b)-sum(c[k] for c in a)/length(a))/(hi-lo),3)
@@ -223,6 +224,7 @@ function spanwise_load_data(m::Model, loads)
     if !isempty(loads.panels)
         strips = Dict{Tuple{Float64,Float64},NTuple{3,Float64}}()
         for panel in loads.panels
+            is_engine_panel(panel) && continue
             bounds = extrema(c[2] for c in panel.corners)
             strips[bounds] = get(strips, bounds, AERO_ZERO) .+ panel.force
         end
@@ -269,6 +271,9 @@ function spanwise_load_data(m::Model, loads)
     # Engine mass is a concentrated CG source in both the physical and FE
     # views. Retain its shear jump instead of spreading it into wing bays.
     union!(events,(m.xyz[3s.node+2] for s in applied.engine))
+    tube_points=filter(s->s.target_kind=="engine_aero",points["aerodynamic"])
+    tube_index=plot_point_index(tube_points)
+    union!(events,(s.position[2] for s in tube_points))
     fuel_cuts=lock(FUEL_GEOMETRY_LOCK) do
         reduce(vcat,(bay.cuts for bay in fuel_geometry_bays(m));init=Float64[])
     end
@@ -291,7 +296,7 @@ function spanwise_load_data(m::Model, loads)
             end)
         else
             components[key]=plot_resultant_arrays(m,ys,events,(y,side)->begin
-            force,moment=AERO_ZERO,AERO_ZERO
+            force,moment=key=="aerodynamic" ? plot_point_resultant(tube_index,y,side) : (AERO_ZERO,AERO_ZERO)
             for source in sources[key]
                 f,moment0=distributed_source_resultant(source,y,side,key=="structure" ? acceleration : AERO_ZERO)
                 force=force.+f;moment=moment.+moment0
@@ -315,7 +320,7 @@ function spanwise_load_data(m::Model, loads)
         "box_end_eta"=>last(m.grid.etas),"semispan_m"=>w.semispan,"root_ref_y_m"=>w.root_ref_y,"reference_xc"=>p["rbe3.ref_xc"],
         "reference_note"=>"Moments about the refined lifting surface's swept/twisted chord-line point at the RBE3 reference x/c at each cut; components remain global x/y/z.",
         "sign_note"=>"Outboard applied-load resultant: positive shear is global +z, bending is right-hand +x, torque is right-hand +y. The balancing internal cut action has opposite sign. At a station, inboard includes its applied load and outboard excludes it.",
-        "resultant_note"=>"Exact FE point loads shows the written loads: aerodynamic FORCE/MOMENT at rib references, combined fuel/structural inertia FORCE/MOMENT at bay references including moved-force lever arms, and engine inertia plus thrust directly at engine CGs. Distributed view reconstructs the physical aerodynamic strips, filled fuel volume and structural mass at their actual centroids; engines retain their concentrated CG loads. It does not add the transfer couples a second time. Both views preserve each source's complete root force and moment. No spline smoothing. Unboxed aerodynamic loading extends beyond the final rib only in the distributed source view. These are applied-load diagrams, not recovered stresses.",
+        "resultant_note"=>"Exact FE point loads shows the written loads: wing aerodynamic FORCE/MOMENT at rib references and tube loads at engine CGs, combined fuel/structural inertia FORCE/MOMENT at bay references including moved-force lever arms, and engine inertia plus thrust directly at engine CGs. Distributed view reconstructs the physical aerodynamic strips, filled fuel volume and structural mass at their actual centroids; engines retain their concentrated CG loads. It does not add the transfer couples a second time. Both views preserve each source's complete root force and moment. No spline smoothing. Unboxed aerodynamic loading extends beyond the final rib only in the distributed source view. These are applied-load diagrams, not recovered stresses.",
         "moment_routing_note"=>APPLIED_MOMENT_ROUTING_NOTE,
         "structure_inertia"=>structure_inertia_enabled(p),"structure_inertia_migration_note"=>get(p,"structure_inertia_migration_note",""),
         "units"=>Dict("eta"=>"1","y_m"=>"m","cl_chord_m"=>"m","shear_z_N"=>"N","bending_x_Nm"=>"N m","torque_y_Nm"=>"N m"),

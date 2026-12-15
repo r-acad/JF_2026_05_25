@@ -1,0 +1,4 @@
+case_id,run,element,elements,nodes,name,unit,value,reference,error_percent,tolerance_percent,status,delta,signed_error_percent,relative_residual,input_file,result_file
+NAFEMS_LE03,fine,CQUAD4,768,817,radial_displacement_A,m,0.18537642507,0.185,0.203473011068,5.0,PASS,0.0003764250699999916,0.20347301081080627,4.857868458202588e-10,model.bdf,results/static.jfem
+NAFEMS_LE03,coarse,CQUAD4,48,61,radial_displacement_A,m,0.188874256367,0.185,2.09419263085,5.0,PASS,0.0038742563670000063,2.0941926308108143,9.77655315288254e-11,convergence/coarse/model.bdf,convergence/coarse/results/static.jfem
+NAFEMS_LE03,medium,CQUAD4,192,217,radial_displacement_A,m,0.185742727354,0.185,0.401474245376,5.0,PASS,0.0007427273539999946,0.40147424540540244,2.2815105853669534e-10,convergence/medium/model.bdf,convergence/medium/results/static.jfem

@@ -159,11 +159,38 @@ function _sec_clean(points, scale)
     p
 end
 
+# A thin wall can end in a single edge across its thickness. The circumcentre
+# refinement protects boundary edges, so a pair of triangles there may span
+# the entire end without sampling the warping gradient along the centreline.
+# Add the centre of the end square, preserving the outline and its subdivision.
+function _sec_tip_points!(interior, loops)
+    boundary = only(loops).points
+    n = length(boundary)
+    for i in eachindex(boundary)
+        a, b, c, d = ntuple(k -> boundary[mod1(i + k - 2, n)], 4)
+        u, v, w = _sec_sub(b, a), _sec_sub(c, b), _sec_sub(d, c)
+        thickness = _sec_norm(v)
+        # Both endpoints must be convex right angles, with room for the point.
+        lu, lw = _sec_norm(u), _sec_norm(w)
+        min(lu, lw) >= thickness / 2 || continue
+        # From the far end of either side, the new point makes an angle
+        # atan((t/2)/(side - t/2)) with that side. Avoid sliver triangles.
+        max(lu, lw) <= thickness * (1 + cotd(SECTION_MINIMUM_ANGLE)) / 2 || continue
+        _sec_cross(u, v) >= (1 - 1e-12) * lu * thickness || continue
+        _sec_cross(v, w) >= (1 - 1e-12) * lw * thickness || continue
+        q = ((b[1] + c[1] - v[2]) / 2, (b[2] + c[2] + v[1]) / 2)
+        _sec_inside(loops, q) || continue
+        any(p -> _sec_norm(_sec_sub(q, p)) < thickness / 4, boundary) && continue
+        any(p -> _sec_norm(_sec_sub(q, p)) < thickness / 4, interior) && continue
+        push!(interior, q)
+    end
+end
+
 # ------------------------------------------------------------------------------------------- seeding
 """
 Boundary points of the section following the measured subdivision rule. Returns the seeded loops
 (outer loop counter-clockwise, holes clockwise, so that material lies to the left of every edge),
-the fan points around re-entrant corners and the target size.
+the interior points at re-entrant corners and free ends, and the target size.
 """
 function _sec_seed(loops::Vector{SectionLoop}; divisor=SECTION_SIZE_DIVISOR, fan=SECTION_FAN)
     scale = maximum(maximum(abs, q) for l in loops for q in l.points)
@@ -213,6 +240,7 @@ function _sec_seed(loops::Vector{SectionLoop}; divisor=SECTION_SIZE_DIVISOR, fan
             end
         end
         push!(seeded, SectionLoop(pts, 0.0, (0.0, 0.0)))
+        length(prepared) == 1 && any(reentrant) && _sec_tip_points!(fans, seeded)
     end
     seeded, fans, h
 end

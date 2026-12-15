@@ -600,7 +600,7 @@ end
 # Historical private helper names retain the VK prefix. The membrane strain
 # now includes the complete Green-Lagrange quadratic displacement gradient;
 # retaining only transverse slopes loses in-plane rigid-rotation work.
-function _formal_vk_quad4_extra_energy(coords::AbstractMatrix, u_loc::AbstractVector{T}, Cm::AbstractMatrix) where {T}
+function _formal_vk_quad4_extra_energy(coords::AbstractMatrix, u_loc::AbstractVector{T}, Cm::AbstractMatrix, stride::Int=6) where {T}
     pt = 1.0 / sqrt(3.0)
     gauss_pts = (-pt, -pt, pt, -pt, pt, pt, -pt, pt)
     energy_extra = zero(T)
@@ -615,7 +615,7 @@ function _formal_vk_quad4_extra_energy(coords::AbstractMatrix, u_loc::AbstractVe
 
         ux = zero(T); uy = zero(T); vx = zero(T); vy = zero(T); wx = zero(T); wy = zero(T)
         for a in 1:4
-            base = (a-1) * 6
+            base = (a-1) * stride
             dNx = dN[1, a]
             dNy = dN[2, a]
             ux += dNx * u_loc[base+1]
@@ -639,7 +639,7 @@ function _formal_vk_quad4_extra_energy(coords::AbstractMatrix, u_loc::AbstractVe
     return energy_extra
 end
 
-function _formal_vk_tria3_extra_energy(coords::AbstractMatrix, u_loc::AbstractVector{T}, Cm::AbstractMatrix) where {T}
+function _formal_vk_tria3_extra_energy(coords::AbstractMatrix, u_loc::AbstractVector{T}, Cm::AbstractMatrix, stride::Int=6) where {T}
     x1, y1 = coords[1,1], coords[1,2]
     x2, y2 = coords[2,1], coords[2,2]
     x3, y3 = coords[3,1], coords[3,2]
@@ -652,7 +652,7 @@ function _formal_vk_tria3_extra_energy(coords::AbstractMatrix, u_loc::AbstractVe
 
     ux = zero(T); uy = zero(T); vx = zero(T); vy = zero(T); wx = zero(T); wy = zero(T)
     for a in 1:3
-        base = (a-1) * 6
+        base = (a-1) * stride
         ux += dNdx[a] * u_loc[base+1]
         uy += dNdy[a] * u_loc[base+1]
         vx += dNdx[a] * u_loc[base+2]
@@ -671,23 +671,29 @@ function _formal_vk_tria3_extra_energy(coords::AbstractMatrix, u_loc::AbstractVe
     return area * (half * dot(eps_lin + eps_nl, N_tot) - half * dot(eps_lin, N_lin))
 end
 
-function _formal_vk_quad4_extra_local(coords::AbstractMatrix, u_loc::AbstractVector, Cm::AbstractMatrix)
-    energy_fun = u -> _formal_vk_quad4_extra_energy(coords, u, Cm)
-    f_loc = ForwardDiff.gradient(energy_fun, u_loc)
-    K_loc = ForwardDiff.hessian(energy_fun, u_loc)
-    K_loc .= 0.5 .* (K_loc .+ K_loc')
-    energy_extra = energy_fun(u_loc)
-    return f_loc, K_loc, energy_extra
+# The extra membrane energy depends only on the three translations at
+# each node. Differentiate that smaller vector once, then scatter back to
+# the six-DOF shell layout. Rotations still enter the linear shell operator.
+function _formal_vk_extra_local(energy, coords, u_loc, Cm, n)
+    dofs = [6*i+j for i in 0:n-1 for j in 1:3]
+    translations = u_loc[dofs]
+    f = u -> energy(coords, u, Cm, 3)
+    result = ForwardDiff.hessian!(ForwardDiff.DiffResults.HessianResult(translations), f, translations)
+    gradient = ForwardDiff.DiffResults.gradient(result)
+    hessian = ForwardDiff.DiffResults.hessian(result)
+    force = zeros(eltype(gradient),6n)
+    tangent = zeros(eltype(hessian),6n,6n)
+    force[dofs] = gradient
+    for (j,b) in enumerate(dofs), (i,a) in enumerate(dofs)
+        tangent[a,b] = 0.5 * (hessian[i,j] + hessian[j,i])
+    end
+    return force, tangent, ForwardDiff.DiffResults.value(result)
 end
 
-function _formal_vk_tria3_extra_local(coords::AbstractMatrix, u_loc::AbstractVector, Cm::AbstractMatrix)
-    energy_fun = u -> _formal_vk_tria3_extra_energy(coords, u, Cm)
-    f_loc = ForwardDiff.gradient(energy_fun, u_loc)
-    K_loc = ForwardDiff.hessian(energy_fun, u_loc)
-    K_loc .= 0.5 .* (K_loc .+ K_loc')
-    energy_extra = energy_fun(u_loc)
-    return f_loc, K_loc, energy_extra
-end
+_formal_vk_quad4_extra_local(coords,u_loc,Cm) =
+    _formal_vk_extra_local(_formal_vk_quad4_extra_energy,coords,u_loc,Cm,4)
+_formal_vk_tria3_extra_local(coords,u_loc,Cm) =
+    _formal_vk_extra_local(_formal_vk_tria3_extra_energy,coords,u_loc,Cm,3)
 
 function _formal_vk_accumulate_local_contribution!(I_idx::Vector{Int}, J_idx::Vector{Int}, V_val::Vector{Float64},
                                                    f_extra::Vector{Float64}, dofs::Vector{Int},
@@ -5260,6 +5266,12 @@ assemble_modal_mass(model,id_map,node_coords,node_R,ndof;kwargs...) =
     psolids = get(model, "PSOLIDs", Dict())
     conm2s = get(model, "CONM2s", Dict())
 
+    # Reserve the translational diagonal entries for the common lumped
+    # shell/line case. Coupling and constraints can grow these vectors.
+    mass_nnz = 12length(cshells) + 6(length(cbars)+length(cbeams)+length(crods)+length(conrods))
+    sizehint!(I_idx,mass_nnz)
+    sizehint!(J_idx,mass_nnz)
+    sizehint!(V_val,mass_nnz)
     T_buf = zeros(24, 24)
     Me_global = zeros(24, 24)
     tmp24 = zeros(24, 24)
@@ -5333,7 +5345,8 @@ assemble_modal_mass(model,id_map,node_coords,node_R,ndof;kwargs...) =
                 FEM.quad4_variable_thickness_mass(lc_buf4,corner_data.thickness,rho;
                     nsm=nsm,rotary=shell_inertia!==:reference_surface)
             elseif shell_mass_formulation === :coupled_consistent
-                FEM.consistent_mass_quad4(lc_buf4, rho_eff, h;mass_moments=inertia_moments)
+                FEM.consistent_mass_quad4(lc_buf4, rho_eff, h; mass_moments=inertia_moments,
+                                          cquadr=get(el,"TYPE","") == "CQUADR" && _uses_reference_cquadr(model))
             else
                 FEM.reference_lumped_mass_quad4(lc_buf4, rho_eff, h)
             end
@@ -5425,7 +5438,8 @@ assemble_modal_mass(model,id_map,node_coords,node_R,ndof;kwargs...) =
             moments_ho = inertia_moments === nothing ?
                 (mass_per_area, 0.0, rho_eff*h^3/12) : inertia_moments
             Me_basic = FEM.consistent_mass_shell_higher_order(xyz_ho, moments_ho;
-                lumped = shell_mass_formulation !== :coupled_consistent)
+                lumped = shell_mass_formulation !== :coupled_consistent,
+                modal = shell_inertia === :reference_surface)
             nd_ho = 6n
             T_ho = zeros(nd_ho, nd_ho)
             for k in 1:n
@@ -6015,6 +6029,23 @@ function _sol103_progress(phase, label, state; kwargs...)
     println("[JFEM_MODAL_PROGRESS] " * JSON.json(event))
     flush(stdout)
     return nothing
+end
+
+# A small block may miss a repeated root even with excellent residuals.
+# Require a separated spectrum and an independent count at the exact same
+# cut used by the final completeness guard. Any uncertainty warrants a retry.
+function _sol103_compact_rejection(values,residuals,candidates,requested,zero_tol,count_at)
+    length(values)==candidates || return "incomplete candidate set"
+    maximum(residuals) <= 1e-10 || return "candidate residual"
+    ordered=sort(values)
+    first(ordered)>zero_tol || return "near-zero mode"
+    for i in 2:requested+1
+        ordered[i]-ordered[i-1] > max(1e-5*ordered[i],zero_tol) || return "clustered modes"
+    end
+    highest=ordered[requested]
+    bound=highest+max(abs(highest)*1e-6,zero_tol)
+    count_at(bound) === requested || return "missing or inconsistent inertia certificate"
+    nothing
 end
 
 # KrylovKit reports convergence when an extraction finishes. During a long
@@ -6806,51 +6837,92 @@ end
             block_error = nothing
 
             if shifted && !indefinite_shift && solver_env_bool("JFEM_SOL103_BLOCK_LANCZOS", true)
-                try
-                    block_dimension = mass_support.eligible ? mass_support.support_size : n_free
-                    block_nev = min(nev,block_dimension)
-                    block_kd = min(kd,block_dimension)
-                    starts = Block([begin
-                        modal_start_ordinal[] += 1
-                        _deterministic_sol103_start_vector(block_dimension,modal_start_ordinal[])
-                    end for _ in 1:min(block_size, block_nev)])
-                    transformed_operator, backmap = if mass_support.eligible
-                        _sol103_mass_support_operator(K_factor,mass_support,alpha)
-                    else
-                        map(y) = Vector{Float64}(K_factor.UP \ Vector(y))
-                        op(y) = alpha .* Vector{Float64}(K_factor.PtL \ Vector(M_ff * map(y)))
-                        op, map
+                # For large, restrained, unbounded low-mode requests, try a
+                # smaller subspace first. Keep original settings for every retry.
+                trial = !FEM.fem_env_has("JFEM_SOL103_BLOCK_SIZE") &&
+                    solver_env_bool("JFEM_SOL103_COMPLETENESS_GUARD",true) &&
+                    n_free >= 10_000 && !isempty(eigen_ctx.fixed_dofs) &&
+                    1 <= krylov_target <= 6 && eigrl_lambda_lower == 0 &&
+                    isinf(eigrl_lambda_upper) && sturm_origin === 0 &&
+                    !mass_support.eligible && factor_backend == "positive_mass_shift_cholesky"
+                block_dimension = mass_support.eligible ? mass_support.support_size : n_free
+                for width in (trial ? (2,block_size) : (block_size,))
+                    compact = trial && width == 2
+                    block_nev = min(krylov_target + width,block_dimension)
+                    block_kd = compact ? min(max(2 * block_nev + 4 * width,30),block_dimension) : min(kd,block_dimension)
+                    try
+                        starts = Block([begin
+                            modal_start_ordinal[] += 1
+                            _deterministic_sol103_start_vector(block_dimension,modal_start_ordinal[])
+                        end for _ in 1:min(width, block_nev)])
+                        transformed_operator, backmap = if mass_support.eligible
+                            _sol103_mass_support_operator(K_factor,mass_support,alpha)
+                        else
+                            # Each triangular solve returns fresh storage. Avoid four
+                            # vector copies per operator application.
+                            map(y) = K_factor.UP \ convert(Vector{Float64}, y)
+                            op(y) = lmul!(alpha, K_factor.PtL \ (M_ff * map(y)))
+                            op, map
+                        end
+                        vals_block, vecs_block_y, info_block = _sol103_run_eigsolve(
+                            transformed_operator, starts, block_nev, :LM;
+                            progress_label=mass_support.eligible ? "Mass-support Block Lanczos extraction" : "Block Lanczos extraction",
+                            krylovdim=block_kd, maxiter=krylov_maxiter,
+                            tol=krylov_tol, eager=true, ishermitian=true)
+                        added = harvest_modes!(
+                            vals_block, vecs_block_y, info_block;
+                            shifted_operator=true, vector_transform=backmap)
+                        info_last = info_block
+                        if compact
+                            reason = _sol103_compact_rejection(accepted_lambdas, accepted_residuals,
+                                block_nev, krylov_target, zero_tol, nonnegative_inertia_count)
+                            if reason !== nothing
+                                diagnostics["compact_block_retry"] = reason
+                            else
+                                diagnostics["krylov_requested_modes"] = block_nev
+                                diagnostics["krylov_dimension"] = block_kd
+                            end
+                        end
+                        block_succeeded = added > 0
+                        log_msg("[MODES] Accepted $added residual-verified independent modes from Block Lanczos candidates")
+                        diagnostics["block_lanczos"] = Dict{String,Any}(
+                            "attempted" => true,
+                            "succeeded" => block_succeeded,
+                            "block_size" => min(width, block_nev),
+                            "converged" => info_block.converged,
+                            "returned" => length(vals_block),
+                            "accepted" => added,
+                            "iterative_dimension" => block_dimension,
+                            "operator_applications" => info_block.numops,
+                            "iterations" => info_block.numiter,
+                        )
+                    catch err
+                        err isa InterruptException && rethrow()
+                        block_error = sprint(showerror, err)
+                        compact && (diagnostics["compact_block_retry"] = block_error)
+                        diagnostics["block_lanczos"] = Dict{String,Any}(
+                            "attempted" => true,
+                            "succeeded" => false,
+                            "error" => block_error,
+                        )
+                        compact || log_msg("[MODES] Shifted BlockLanczos unavailable ($block_error); falling back to deterministic multi-start Arnoldi")
                     end
-                    vals_block, vecs_block_y, info_block = _sol103_run_eigsolve(
-                        transformed_operator, starts, block_nev, :LM;
-                        progress_label=mass_support.eligible ? "Mass-support Block Lanczos extraction" : "Block Lanczos extraction",
-                        krylovdim=block_kd, maxiter=krylov_maxiter,
-                        tol=krylov_tol, eager=true, ishermitian=true)
-                    added = harvest_modes!(
-                        vals_block, vecs_block_y, info_block;
-                        shifted_operator=true, vector_transform=backmap)
-                    info_last = info_block
-                    block_succeeded = added > 0
-                    log_msg("[MODES] Accepted $added residual-verified independent modes from Block Lanczos candidates")
-                    diagnostics["block_lanczos"] = Dict{String,Any}(
-                        "attempted" => true,
-                        "succeeded" => block_succeeded,
-                        "block_size" => min(block_size, nev),
-                        "converged" => info_block.converged,
-                        "returned" => length(vals_block),
-                        "accepted" => added,
-                        "iterative_dimension" => block_dimension,
-                        "operator_applications" => info_block.numops,
-                        "iterations" => info_block.numiter,
-                    )
-                catch err
-                    block_error = sprint(showerror, err)
-                    diagnostics["block_lanczos"] = Dict{String,Any}(
-                        "attempted" => true,
-                        "succeeded" => false,
-                        "error" => block_error,
-                    )
-                    log_msg("[MODES] Shifted BlockLanczos unavailable ($block_error); falling back to deterministic multi-start Arnoldi")
+                    if !compact || !haskey(diagnostics,"compact_block_retry")
+                        break
+                    end
+                    log_msg("[MODES] Retrying with the full block: $(diagnostics["compact_block_retry"])")
+                    # Discard the entire trial subspace. Reproduce the original
+                    # deterministic starts, including the ordinal for Arnoldi.
+                    for v in (accepted_lambdas,accepted_vecs,accepted_mvecs,accepted_residuals,
+                              negative_finite_lambdas,negative_finite_residuals)
+                        empty!(v)
+                    end
+                    for counter in (modal_start_ordinal,rejected_negative,rejected_residual,rejected_massless,rejected_duplicate)
+                        counter[] = 0
+                    end
+                    block_succeeded = false
+                    block_error = nothing
+                    info_last = nothing
                 end
             else
                 diagnostics["block_lanczos"] = Dict{String,Any}(

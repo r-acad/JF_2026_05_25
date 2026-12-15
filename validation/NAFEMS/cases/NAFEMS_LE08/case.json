@@ -1,0 +1,175 @@
+{
+  "id": "NAFEMS_LE08",
+  "title": "Re-entrant pressure head",
+  "benchmark": "LE8",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 91.1720392233,
+      "reference": 94.55,
+      "error_percent": 3.57267136619,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "fine",
+      "element": "CQUAD4 + CTRIA3",
+      "elements": 752,
+      "nodes": 1129,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 91.1720392233,
+      "reference": 94.55,
+      "error_percent": 3.57267136619,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.377960776699993,
+      "signed_error_percent": -3.5726713661554657,
+      "relative_residual": 3.4537901390923136e-10,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "coarse",
+      "element": "CQUAD4 + CTRIA3",
+      "elements": 188,
+      "nodes": 283,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 91.2538640409,
+      "reference": 94.55,
+      "error_percent": 3.48613004662,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.296135959099999,
+      "signed_error_percent": -3.4861300466419873,
+      "relative_residual": 1.0938518251151796e-11,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "medium",
+      "element": "CQUAD4 + CTRIA3",
+      "elements": 376,
+      "nodes": 565,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 91.1889845881,
+      "reference": 94.55,
+      "error_percent": 3.55474924579,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.3610154118999986,
+      "signed_error_percent": -3.554749245795874,
+      "relative_residual": 1.7447484725377124e-10,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "solid_coarse",
+      "element": "CHEXA + CPENTA",
+      "elements": 376,
+      "nodes": 849,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 90.1705599754,
+      "reference": 94.55,
+      "error_percent": 4.63187733958,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -4.379440024600001,
+      "signed_error_percent": -4.631877339608674,
+      "relative_residual": 1.0033785818344878e-11,
+      "input_file": "diagnostics/solid_coarse/model.bdf",
+      "result_file": "diagnostics/solid_coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "solid_medium",
+      "element": "CHEXA + CPENTA",
+      "elements": 1504,
+      "nodes": 2825,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 89.8335093042,
+      "reference": 94.55,
+      "error_percent": 4.98835610341,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -4.71649069579999,
+      "signed_error_percent": -4.988356103437325,
+      "relative_residual": 2.6485071164403683e-11,
+      "input_file": "diagnostics/solid_medium/model.bdf",
+      "result_file": "diagnostics/solid_medium/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE08",
+      "run": "solid_fine",
+      "element": "CHEXA + CPENTA",
+      "elements": 6016,
+      "nodes": 10161,
+      "name": "outer_hoop_stress_D",
+      "unit": "MPa",
+      "value": 89.716758202,
+      "reference": 94.55,
+      "error_percent": 5.11183690957,
+      "tolerance_percent": 5.0,
+      "status": "FAIL",
+      "delta": -4.833241798000003,
+      "signed_error_percent": -5.111836909571658,
+      "relative_residual": 1.20989518645031e-10,
+      "input_file": "diagnostics/solid_fine/model.bdf",
+      "result_file": "diagnostics/solid_fine/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Outer hoop stress at D",
+  "geometry": "Midsurface cylinder radius 0.25 m, straight length 0.5 m and thickness 10 mm. Head arcs of radii 0.0625 and 0.25 m meet tangentially.",
+  "material": "E = 210 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Use a narrow 3D sector with reflection at both radial cuts and the base. Constrain lateral motion at the pole.",
+  "loading": "Apply 1 MPa internal pressure to the shell midsurface. The supplementary solid uses the inner faces.",
+  "extraction": "Read positive-fibre hoop stress 36 degrees past the crown on the small arc. Interpolate adjacent centroids by arc spacing. The solid extrapolates global Y stress to the outer surface near azimuth zero.",
+  "reference_page": 26,
+  "target_point_m": [
+    0.14782449547025808,
+    0,
+    0.5546086471203089
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 26, LE8, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=27"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference -3.573% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "The observation is close to the curvature change at 36.87 degrees. Both models fall below the target. The finest solid misses the 5% band and remains an open discrepancy."
+  ]
+}

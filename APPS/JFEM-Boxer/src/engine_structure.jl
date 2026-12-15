@@ -4,7 +4,7 @@
 # attachment point is nearest the engine's BASIC Y, the engine axis lying along BASIC X.
 const ENGINE_RIB_AUTOMATIC=0
 const ENGINE_DEFAULTS=Dict{String,Any}("name"=>"Engine 1","enabled"=>true,
-    "x"=>0.,"y"=>1.,"z"=>-1.,"mass"=>1000.,"length"=>3.,
+    "x"=>0.,"y"=>1.,"z"=>-1.,"mass"=>1000.,"length"=>3.,"aerodynamic_diameter"=>0.,
     "front_rib"=>ENGINE_RIB_AUTOMATIC,"aft_rib"=>ENGINE_RIB_AUTOMATIC,"aft_xc"=>.55,
     "E"=>70e9,"G"=>26e9,"A"=>.01,"I1"=>1e-4,"I2"=>1e-4,"J"=>2e-4)
 const ENGINE_MODEL_NOTE="Two elastic CBAR halves lie along BASIC X, centered at the entered CG, with editable E, G, A, I1, I2 and J. Example stiffness values must be replaced with engine data. The beam material has zero density and NSM: a single CONM2 carries the complete mass at the CG, with uniform slender-line inertia Iy=Iz=mL^2/12 and Ix=0. The CG is the front RBE3 reference, using the upper front-spar cap nodes at the physical ribs immediately inboard and outboard of the selected front rib. An attachment rib left at 0 (automatic, the default) is the interior physical rib in line with the engine: the one whose front-spar cap point is nearest the engine's BASIC Y, the engine axis lying along BASIC X. The aft beam end is the aft RBE3 reference, using the equivalent lower cap nodes at the adjacent physical ribs about its selected rib plus the nearest existing lower-rib node to the requested x/c. A collinear or nearly collinear patch also uses one cap-direction rotation to preserve every rigid motion and transfer moments. No intermediate mount nodes or RBE2 arms are added. The forward half remains an elastic overhang; pylon flexibility and distributed engine deformation inertia are not inferred from mass or length."
@@ -20,10 +20,11 @@ function normalize_engines(value)
         name isa AbstractString&&!isempty(strip(name))&&length(name)<=80||throw(ArgumentError("Each engine needs a name of 1 to 80 characters"))
         name=strip(name);name in names&&throw(ArgumentError("Engine name $name is repeated"));push!(names,name);row["name"]=name
         row["enabled"] isa Bool||throw(ArgumentError("$name: enabled must be on or off"))
-        for key in ("x","y","z","mass","length","aft_xc","E","G","A","I1","I2","J")
+        for key in ("x","y","z","mass","length","aerodynamic_diameter","aft_xc","E","G","A","I1","I2","J")
             v=row[key];v isa Real&&!(v isa Bool)&&isfinite(v)||throw(ArgumentError("$name: $key must be finite"));row[key]=Float64(v)
         end
         for key in ("mass","length","E","G","A","I1","I2","J");row[key]>0||throw(ArgumentError("$name: $key must be positive"));end
+        row["aerodynamic_diameter"]>=0||throw(ArgumentError("$name: aerodynamic diameter must be nonnegative"))
         0<=row["aft_xc"]<=1||throw(ArgumentError("$name: aft attachment x/c must be between 0 and 1"))
         for key in ("front_rib","aft_rib");row[key]=material_integer(row[key],"$name $key";minimum=ENGINE_RIB_AUTOMATIC);end
         push!(result,row)
@@ -217,6 +218,7 @@ function add_engine_structure!(reg,g,p,eid)
         isfinite(inertia)||throw(ArgumentError("$(row["name"]): engine mass/length overflowed the inertia calculation"))
         push!(data["engines"],Dict{String,Any}("name"=>row["name"],"cg_node"=>cg,
             "mass_kg"=>row["mass"],"length_m"=>row["length"],"center_of_gravity_m"=>center,
+            "aerodynamic_diameter_m"=>row["aerodynamic_diameter"],
             "axis"=>[1.,0.,0.],"inertia_kg_m2"=>[[0.,0.,0.],[0.,inertia,0.],[0.,0.,inertia]],
             "conm2_inertia_kg_m2"=>[0.,0.,inertia,0.,0.,inertia],"mass_eid"=>mass_eid,
             "rbe3_eids"=>[front["eid"],aft["eid"]],"arm_eids"=>arm_eids,

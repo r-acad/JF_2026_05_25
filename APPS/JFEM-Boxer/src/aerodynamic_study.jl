@@ -1,6 +1,6 @@
 # Independent full-wing VLM studies. No Model, FE grid, materials or loads required.
-const AERODYNAMIC_STUDY_VERSION="full_wing_conforming_wake_v8"
-aerodynamic_geometry_key(k)=startswith(k,"planform.")||startswith(k,"airfoil.")||startswith(k,"loft.")||k=="movable_surfaces.items"
+const AERODYNAMIC_STUDY_VERSION="full_wing_conforming_wake_v9"
+aerodynamic_geometry_key(k)=startswith(k,"planform.")||startswith(k,"airfoil.")||startswith(k,"loft.")||k in ("movable_surfaces.items","engines.items")
 aerodynamic_plain(v::AbstractDict)=Dict{String,Any}(String(k)=>aerodynamic_plain(x) for (k,x) in v)
 aerodynamic_plain(v::AbstractVector)=map(aerodynamic_plain,v)
 aerodynamic_plain(v::AbstractString)=String(v)
@@ -192,7 +192,7 @@ function aerodynamic_mesh_payload(patches,w,s)
     for (patchno,patch) in enumerate(patches),j in axes(patch.metrics,2),i in axes(patch.metrics,1)
         m=patch.metrics[i,j];id+=1
         eta=(patch.etas[j]+patch.etas[j+1])/2
-        if i==first(axes(patch.metrics,1))
+        if !is_engine_panel(patch) && i==first(axes(patch.metrics,1))
             # One authoritative wing quarter-chord line per native strip, rather
             # than repeating it for every chordwise panel. Position data stay
             # in construction C, including loft shift/twist and mirrored Y.
@@ -214,14 +214,16 @@ function aerodynamic_mesh_payload(patches,w,s)
             "corners"=>[collect(c) for c in m.corners],"normal"=>collect(m.normal),"area_m2"=>m.area,
             "aspect_ratio_min"=>first(aerodynamic_aspect(m)),"aspect_ratio_max"=>last(aerodynamic_aspect(m)),
             "position"=>[sum(c[k] for c in m.corners)/4 for k in 1:3],"eta"=>eta))
+        is_engine_panel(patch) && (panels[end]["engine_name"]=patch.engine_name)
     end
     return Dict{String,Any}("panels"=>panels,"panel_count"=>length(panels),"patch_count"=>length(patches),"strip_geometry"=>strip_geometry,
-        "wake_model"=>s["wake_model"],"chord_spacing"=>s["chord_spacing"],"aspect_policy"=>(cosine=s["chord_spacing"]=="cosine";cosine ? "True cosine per hinge region; maximum 1.5 enforced, minimum 0.7 advisory" : "Uniform: physical span/chord ratios 0.7-1.5"),
+        "engine_panels"=>sum((length(p.metrics) for p in patches if is_engine_panel(p));init=0),
+        "wake_model"=>s["wake_model"],"chord_spacing"=>s["chord_spacing"],"aspect_policy"=>(cosine=s["chord_spacing"]=="cosine";cosine ? "Wing: true cosine per hinge region; maximum 1.5 enforced, minimum 0.7 advisory" : "Wing: uniform, physical span/chord ratios 0.7-1.5"),
         "reference_frames"=>aerodynamic_frame_geometry(s),"stability_alpha_deg"=>s["stability_alpha"],
         "vector_frame"=>"construction C: X aft, Y right, Z up; origin at selected reference for moments/rates",
         "reference"=>collect(aerodynamic_reference(w,s)),"area_m2"=>w.area,"span_m"=>w.span,"mac_m"=>w.mac,
-        "min_panel_aspect_ratio"=>minimum(first(aerodynamic_aspect(m)) for p in patches for m in p.metrics),
-        "max_panel_aspect_ratio"=>maximum(last(aerodynamic_aspect(m)) for p in patches for m in p.metrics),
+        "min_panel_aspect_ratio"=>minimum(first(aerodynamic_aspect(m)) for p in patches if !is_engine_panel(p) for m in p.metrics),
+        "max_panel_aspect_ratio"=>maximum(last(aerodynamic_aspect(m)) for p in patches if !is_engine_panel(p) for m in p.metrics),
         "wake_origins"=>unique([collect(p.grid[:,end,j]) for p in patches for j in axes(p.grid,3)]),
         "wake_direction"=>[cosd(s["alpha"])*cosd(s["beta"]),-sind(s["beta"]),sind(s["alpha"])*cosd(s["beta"])],
         "max_warp_deg"=>maximum(m.warp_deg for p in patches for m in p.metrics),
@@ -375,8 +377,10 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
     all(isfinite,system.Γ)||error("VLM returned nonfinite circulation")
     payload=coefficients_only ? nothing : aerodynamic_mesh_payload(patches,w,s)
     panels=coefficients_only ? nothing : payload["panels"];force=AERO_ZERO;moment=AERO_ZERO;index=0;offset=0;strips=Any[]
+    coefficients_only || (payload["engine_loads"]=Dict{String,Any}[])
     for (patchno,patch) in enumerate(patches)
         surface=system.surfaces[patchno];properties=system.properties[patchno];nc,ns=size(surface)
+        tube=is_engine_panel(patch);engine_force=engine_moment=AERO_ZERO
         for j in 1:ns
             stripF=AERO_ZERO;stripM=AERO_ZERO;weightedCp=0.;area=0.;gamma=0.
             for i in 1:nc
@@ -401,16 +405,24 @@ function aerodynamic_solve(w,patches,s;wake_seed=nothing,frozen_wake=false,coeff
                     isfinite(pressure)||error("Nonfinite aerodynamic panel recovery")
                     record["force_N"]=collect(F);record["moment_Nm"]=collect(M);windF=rotate(F);record["force_wind_N"]=[-windF[1],windF[2],-windF[3]];record["wind_loads_N"]=collect(windF);record["delta_pressure_Pa"]=pressure;record["delta_cp"]=pressure/q
                     record["circulation_m2_s"]=G;record["velocity_m_s"]=collect(velocity);record["speed_ratio"]=norm3(velocity)/speed
-                    stripF=stripF.+F;stripM=stripM.+M;weightedCp+=pressure/q*metric.area;area+=metric.area;gamma+=G
+                    if tube
+                        engine_force=engine_force.+F
+                        engine_moment=engine_moment.+M.+cross3(reference.-patch.engine_center,F)
+                    else
+                        stripF=stripF.+F;stripM=stripM.+M;weightedCp+=pressure/q*metric.area;area+=metric.area;gamma+=G
+                    end
                 end
             end
-            if !coefficients_only
+            if !coefficients_only && !tube
                 eta=(patch.etas[j]+patch.etas[j+1])/2;dy=abs(patch.etas[j+1]-patch.etas[j])*w.semispan;c=chord(w,eta);wind=rotate(stripF)
                 push!(strips,Dict("side"=>patch.side,"region"=>patch.name,"eta"=>eta,"y_m"=>w.root_ref_y+(patch.side=="right" ? 1 : -1)*eta*w.semispan,
                     "width_m"=>dy,"chord_m"=>c,"force_per_m"=>collect(stripF./dy),"moment_per_m"=>collect(stripM./dy),
                     "lift_per_m"=>wind[3]/dy,"drag_per_m"=>wind[1]/dy,"side_force_per_m"=>wind[2]/dy,
                     "cl"=>wind[3]/(q*c*dy),"cdi_near"=>wind[1]/(q*c*dy),"cy"=>wind[2]/(q*c*dy),"mean_delta_cp"=>weightedCp/area,"mean_circulation"=>gamma/nc))
             end
+        end
+        if tube && !coefficients_only
+            push!(payload["engine_loads"],engine_aerodynamic_result(patch,engine_force,engine_moment))
         end
         offset+=length(surface)
     end
@@ -465,6 +477,7 @@ function run_aerodynamic_study(flat,raw;mesh_only=false,on_wake_failure=nothing,
         progress("Meshing full wing: condition $i / $(length(cases))",i-1,length(cases))
         patches=get!(mesh_cache,JSON.json(condition["controls"])) do
             mesh_started=time();value=aerodynamic_mesh(w,controls,condition;progress=progress)
+            append!(value,engine_aerodynamic_patches(w,p["engines.items"],condition["chord_panels"];full=true))
             work["mesh_builds"]+=1;work["mesh_seconds"]+=time()-mesh_started;value
         end
         push!(meshes,patches)

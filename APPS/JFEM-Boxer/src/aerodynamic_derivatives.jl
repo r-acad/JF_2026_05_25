@@ -3,6 +3,7 @@
 # Fix topology across each stencil to avoid differentiating the mesh generator.
 function aerodynamic_recontrol(w,patches,s)
     map(patches) do patch
+        is_engine_panel(patch) && return patch
         grid=similar(patch.grid)
         for (j,e) in enumerate(patch.etas),(i,xi) in enumerate(patch.xis)
             z=vcat(0.,[movable_chord_coordinate(c,"front_spar",e) for c in patch.active],1.)
@@ -89,6 +90,7 @@ function aerodynamic_derivatives(w,controls,patches,s,base;work=nothing,on_wake_
             seed=transition ? nothing : get(base,"wake",nothing)
             if s["wake_model"]=="relaxed"&&s["wake_derivatives"]=="relaxed";t["wake_tolerance"]=min(s["wake_tolerance"],1e-5);end
             sample_mesh=transition ? aerodynamic_mesh(w,controls,t;progress) : control ? aerodynamic_recontrol(w,patches,t) : patches
+            transition && append!(sample_mesh,filter(is_engine_panel,patches))
             interference=control ? aerodynamic_body_interference(sample_mesh) : get(base,"geometry_interference",nothing)
             transition&&!interference["valid"]&&return nothing
             bump!("derivative_solves")

@@ -1,0 +1,118 @@
+{
+  "id": "NAFEMS_LE06",
+  "title": "Skew plate under pressure",
+  "benchmark": "LE6",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "max_principal_lower_E",
+      "unit": "MPa",
+      "value": 0.811065828142,
+      "reference": 0.802,
+      "error_percent": 1.13040251142,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE06",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 1024,
+      "nodes": 1089,
+      "name": "max_principal_lower_E",
+      "unit": "MPa",
+      "value": 0.811065828142,
+      "reference": 0.802,
+      "error_percent": 1.13040251142,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.009065828141999965,
+      "signed_error_percent": 1.1304025114713174,
+      "relative_residual": 4.384467717859111e-12,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE06",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 64,
+      "nodes": 81,
+      "name": "max_principal_lower_E",
+      "unit": "MPa",
+      "value": 0.761665580083,
+      "reference": 0.802,
+      "error_percent": 5.029229416090001,
+      "tolerance_percent": 5.0,
+      "status": "FAIL",
+      "delta": -0.04033441991700004,
+      "signed_error_percent": -5.029229416084792,
+      "relative_residual": 5.286999457130918e-14,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE06",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 256,
+      "nodes": 289,
+      "name": "max_principal_lower_E",
+      "unit": "MPa",
+      "value": 0.796945450547,
+      "reference": 0.802,
+      "error_percent": 0.630243073901,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -0.005054549453000101,
+      "signed_error_percent": -0.6302430739401622,
+      "relative_residual": 4.630570325640167e-13,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Maximum principal stress at E",
+  "geometry": "Rhombus with 1 m sides, acute angle 30 degrees and thickness 10 mm. The median intersection is point E.",
+  "material": "E = 210 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Support all edges in Z. Anchor X and Y at A and Y at B. Leave bending rotations free.",
+  "loading": "Apply 700 Pa normal pressure towards negative Z, integrated over the actual skew area of 0.5 square metres.",
+  "extraction": "Average the largest in-plane principal stress on the negative fibre of the four adjacent element centroids at the centre E.",
+  "reference_page": 19,
+  "target_point_m": [
+    0.9330127018922193,
+    0.25,
+    -0.005
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 19, LE6, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=20"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference +1.130% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "The skew angle and proximity of singular corner reactions can affect convergence. The intermediate mesh is closer to the target than the fine mesh."
+  ]
+}

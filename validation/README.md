@@ -2,8 +2,8 @@
 
 Explore the **[illustrated case gallery](index.html)**, open a concise case card,
 or load the recorded result directly in JFEM-Boxer. The collection contains
-**19 case folders: 13 revised existing cases, five analytical case families and
-the original published uCRM9 structural study**.
+**28 case folders** covering the 13 earlier cases, five analytical families,
+the original published uCRM9 study and nine NAFEMS linear elastic tests.
 Each includes its model, numerical results, references and reusable PNG/SVG figures.
 
 [Results and limitations](VALIDATION_SUMMARY.md) · [Case inventory CSV](CASE_INVENTORY.csv) ·
@@ -49,11 +49,36 @@ properties, internal structure, constraints, translucency and five archived mode
 | `convergence/` | Additional refinement models with retained comparison results |
 | `diagnostics/` | Explicitly unqualified diagnostic material where supplied |
 
-Seventeen case folders have an independent analytical or published reference.
+Twenty-six case folders have an independent analytical or published reference.
 The CRM modal model and open-source static patch contain historical regression
 targets only. The cylinder strip is an analytical screening case with an
 explicit extraction limit. Their classifications remain visible in the cards
 and [summary](VALIDATION_SUMMARY.md).
+
+## NAFEMS linear elastic tests
+
+The [NAFEMS collection](NAFEMS/README.md) includes all nine case folders and their reference data.
+The [20-page report](NAFEMS/NAFEMS_REPORT.pdf) and [numerical results](NAFEMS/nafems_comparison.csv)
+cover LE1, LE2, LE3, LE5, LE6, LE7, LE8, LE10 and LE11. The
+[method and source notes](NAFEMS/NAFEMS_REPORT.md) identify the printed page and
+observation for each case. The primary models pass a 5% project screen.
+Three coarse meshes and the finest LE8 solid sector exceed it.
+
+Run the nine primary models or all 33 analyses from the repository root.
+
+```text
+julia --project=. --startup-file=no validation/run_public_suite.jl --family nafems --output-dir validation/local_runs/nafems_primary
+julia --project=. --startup-file=no validation/run_public_suite.jl --family nafems --include-supplemental --output-dir validation/local_runs/nafems_all
+```
+
+Recreate the decks and observation files separately with Python and NumPy.
+The report builder uses the retained numerical fields and the same dependencies
+as the case-card builder.
+
+```text
+python validation/NAFEMS/generate_nafems_cases.py --output-dir build/nafems_inputs
+python validation/NAFEMS/build_nafems_report.py --output-dir build/nafems_report
+```
 
 ## Reproduce the comparisons
 
@@ -68,7 +93,7 @@ From the repository root, the same default check is:
 julia --startup-file=no --project=. validation/run_public_suite.jl --output-dir validation/local_runs/my_check
 ```
 
-This runs **24 representative analyses and compares 44 quantities**, including
+This runs **33 representative analyses and compares 53 quantities**, including
 the selected nested refinements. The retained cylinder diagnostic is excluded
 from qualification. The manifest [public_suite.yaml](public_suite.yaml) specifies
 the actual selectors, reference functions and tolerances. Preserve its deck
@@ -88,7 +113,7 @@ julia --startup-file=no --project=. validation/run_academic_cases.jl validation/
 ```
 
 Each `ACA01`–`ACA05` folder also has a `reproduce.jl` entry point for that case.
-The core collection records **57 completed analyses with retained results**,
+The full collection records **92 completed analyses with retained results**,
 plus one partial cylinder diagnostic. The default check selects representative analyses from this
 larger set. [VALIDATION_SUMMARY.md](VALIDATION_SUMMARY.md) explains the counts and
 the coarse-mesh failures retained in the results.
@@ -112,9 +137,11 @@ the recorded fields in each case folder and requires Python packages `numpy`,
 
 ```text
 python -m pip install numpy matplotlib reportlab pypdf
-python validation/build_case_cards.py --cases-root validation/cases --output-dir validation/_generated_cards
+python validation/build_case_cards.py --output-dir validation/_generated_cards
 ```
 
+The builder searches both `validation/cases` and `validation/NAFEMS/cases`.
+Use `--cases-root` to limit the search to one tree.
 The output folder receives fresh two-page cards, PNG/SVG figures, metrics and
 artifact hashes. This operation regenerates documentation from the recorded
 results; the analysis commands above generate new solver results.

@@ -1,0 +1,4 @@
+case_id,run,element,elements,nodes,name,unit,value,reference,error_percent,tolerance_percent,status,delta,signed_error_percent,relative_residual,input_file,result_file
+NAFEMS_LE06,fine,CQUAD4,1024,1089,max_principal_lower_E,MPa,0.811065828142,0.802,1.13040251142,5.0,PASS,0.009065828141999965,1.1304025114713174,4.384467717859111e-12,model.bdf,results/static.jfem
+NAFEMS_LE06,coarse,CQUAD4,64,81,max_principal_lower_E,MPa,0.761665580083,0.802,5.029229416090001,5.0,FAIL,-0.04033441991700004,-5.029229416084792,5.286999457130918e-14,convergence/coarse/model.bdf,convergence/coarse/results/static.jfem
+NAFEMS_LE06,medium,CQUAD4,256,289,max_principal_lower_E,MPa,0.796945450547,0.802,0.630243073901,5.0,PASS,-0.005054549453000101,-0.6302430739401622,4.630570325640167e-13,convergence/medium/model.bdf,convergence/medium/results/static.jfem

@@ -445,6 +445,12 @@ def card(meta, output):
 
 def build(path, output_root):
     meta = read_json(path)
+    if meta["id"].startswith("NAFEMS_LE"):
+        if __package__:
+            from .NAFEMS.build_nafems_report import build as build_nafems_card
+        else:
+            from NAFEMS.build_nafems_report import build as build_nafems_card
+        return build_nafems_card(path, output_root)
     folder = path.parent
     data = read_json(folder / meta.get("visual_file", "results/visual_data.json"))
     output = output_root / meta["id"]
@@ -479,11 +485,13 @@ def build(path, output_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cases-root", type=Path, default=Path(__file__).parent / "cases")
+    parser.add_argument("--cases-root", type=Path, help="Limit discovery to this case tree")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--case", action="append", default=[])
     args = parser.parse_args()
-    paths = sorted(args.cases_root.rglob("case.json"))
+    base = Path(__file__).parent
+    roots = [args.cases_root] if args.cases_root else [base / "cases", base / "NAFEMS" / "cases"]
+    paths = sorted(p for root in roots for p in root.rglob("case.json"))
     # Some large published studies have a dedicated card layout and numerical
     # schema. Their adjacent builder documents how to reproduce those cards.
     paths = [p for p in paths if not (p.parent / "build_case_card.py").is_file()]

@@ -1,0 +1,118 @@
+{
+  "id": "NAFEMS_LE03",
+  "title": "Closed hemispherical shell",
+  "benchmark": "LE3",
+  "solutions": [
+    101
+  ],
+  "evidence_class": "Published NAFEMS benchmark via ESRD (2018)",
+  "length_unit": "m",
+  "metrics": [
+    {
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.18537642507,
+      "reference": 0.185,
+      "error_percent": 0.203473011068,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "convergence": [
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 768,
+      "nodes": 817,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.18537642507,
+      "reference": 0.185,
+      "error_percent": 0.203473011068,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0003764250699999916,
+      "signed_error_percent": 0.20347301081080627,
+      "relative_residual": 4.857868458202588e-10,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 48,
+      "nodes": 61,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.188874256367,
+      "reference": 0.185,
+      "error_percent": 2.09419263085,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0038742563670000063,
+      "signed_error_percent": 2.0941926308108143,
+      "relative_residual": 9.77655315288254e-11,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE03",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 192,
+      "nodes": 217,
+      "name": "radial_displacement_A",
+      "unit": "m",
+      "value": 0.185742727354,
+      "reference": 0.185,
+      "error_percent": 0.401474245376,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": 0.0007427273539999946,
+      "signed_error_percent": 0.40147424540540244,
+      "relative_residual": 2.2815105853669534e-10,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ],
+  "visual_file": "results/visual_data.json",
+  "solver_revision": "JFEM working tree, 14 December 2026. See results/solver_source_sha256.json for the source snapshot.",
+  "run_date": "2026-12-14",
+  "description": "Radial displacement at A",
+  "geometry": "Closed 90-degree spherical octant with radius 10 m and thickness 40 mm. Three projected quadrilateral patches meet at the octant diagonal.",
+  "material": "E = 68.25 GPa, Poisson ratio 0.30.",
+  "boundary_conditions": "Apply reflection symmetry at x = 0 and y = 0. Set uz = 0 at the pole. The equator is free between the point loads.",
+  "loading": "Apply +2 kN in X at (10, 0, 0) m and -2 kN in Y at (0, 10, 0) m on the modeled sector.",
+  "extraction": "Read the signed X displacement at A directly from GRID 1. The suite stores metres. The report displays millimetres.",
+  "reference_page": 12,
+  "target_point_m": [
+    10,
+    0,
+    0
+  ],
+  "references": [
+    {
+      "citation": "ESRD, Inc. (2018). Benchmarks Guide. The Standard NAFEMS Benchmarks: Linear Elastic Tests, p. 12, LE3, NAFEMS Reference Solution",
+      "url": "https://www.esrd.com/wp-content/uploads/dlm_uploads/Benchmarks-Guide-Standard-NAFEMS-Benchmarks-Linear-Elastic-Tests.pdf#page=13"
+    },
+    {
+      "citation": "NAFEMS, The Standard NAFEMS Benchmarks, TNSB, Rev. 3, October 1990 (as cited by ESRD)"
+    }
+  ],
+  "provenance": {
+    "guide_sha256": "ed47192a6f842227b808708c8e83a05a8a3610e82c2520d911f1bbe247e8a88f",
+    "reading": "Printed page numbers are one less than the PDF page index counted from one.",
+    "target_source": "NAFEMS Reference Solution block. Values attributed to the 1990 revision through the 2018 publication.",
+    "model": "Independent JFEM implementation. Original structured meshes, numerical integration and recovery. No third-party model, figures or result files included.",
+    "license": "Project-authored material under repository AGPL-3.0. Publisher rights in the source documents remain unchanged."
+  },
+  "observations": [
+    "Finest primary difference +0.203% of the absolute reference.",
+    "Comparison uses a 5% project screening band. It is not a NAFEMS certification criterion."
+  ],
+  "limits": [
+    "The apex is closed. Point-load stresses are singular. This check compares only the prescribed displacement, not stresses at the loading points."
+  ]
+}

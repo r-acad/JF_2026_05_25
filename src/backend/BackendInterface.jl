@@ -47,11 +47,13 @@ function backend_metadata(backend::AbstractJFEMBackend)::Dict{String,Any}
     formulation =
         backend isa ReferenceParityBackend ? Dict{String,Any}(
             "shell" => "existing_calibrated_jfem",
+            "cquadr" => "reference_projected_drilling",
             "constitutive" => "existing_model_builder_properties",
             "geometric_stiffness" => "existing_parity_route",
             "thickness_derivative" => "existing_solver_routes",
         ) : Dict{String,Any}(
             "shell" => "residual_first_quad4_cquadr_tria3_sol101_sol103_sol105_sol106",
+            "cquadr" => "tacs_four_node_residual",
             "rod" => "residual_first_crod_conrod_sol101_sol103",
             "beam" => "residual_first_cbar_cbeam_sol101_sol103_sol105",
             "spring" => "residual_first_celas1_celas2_cbush_sol101_sol103",

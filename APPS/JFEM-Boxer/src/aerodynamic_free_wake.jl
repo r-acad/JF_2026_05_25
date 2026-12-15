@@ -165,9 +165,12 @@ function aerodynamic_core_segment(point,a,b,gamma,core)
         n1>0&&n2>0&&den>0||return zero(point)
         return gamma/(4pi)*(1/n1+1/n2)*v/den
     end
-    den=sum(abs2,v)+core^2*sum(abs2,edge)
-    den>0||return zero(point)
-    gamma/(4pi)*sum(edge.*(r1/sqrt(sum(abs2,r1)+core^2)-r2/sqrt(sum(abs2,r2)+core^2)))/den*v
+    aerodynamic_regularized_segment(r1,r2,v,edge,gamma/(4pi),core^2,core^2*sum(abs2,edge))
+end
+@inline function aerodynamic_regularized_segment(r1,r2,v,edge,scale,radius2,core_term)
+    den=sum(abs2,v)+core_term
+    den>0||return zero(r1)
+    scale*sum(edge.*(r1/sqrt(sum(abs2,r1)+radius2)-r2/sqrt(sum(abs2,r2)+radius2)))/den*v
 end
 function aerodynamic_core_tail(point,a,gamma,core)
     r=point-a;perp=r[2]^2+r[3]^2
@@ -329,6 +332,34 @@ function aerodynamic_shared_wake!(grids,scale)
         for (k,j) in group;grids[k][:,2:end,j].=line;end
     end
 end
+# Visit a filament once for a whole column of receiver points. Each point
+# still sums exactly the original sequence of finite segments, then rays.
+function aerodynamic_column_velocities(points,segments,rays,core)
+    velocities=fill(zero(eltype(points)),length(points))
+    for (a,b,gamma,limit) in segments
+        radius=min(core,limit)
+        if iszero(radius)
+            for i in eachindex(points)
+                velocities[i]+=aerodynamic_core_segment(points[i],a,b,gamma,radius)
+            end
+        else
+            edge=b-a
+            radius2=radius^2
+            core_term=radius2*sum(abs2,edge)
+            scale=gamma/(4pi)
+            @inbounds @simd for i in eachindex(points)
+                r1=points[i]-a
+                r2=points[i]-b
+                velocities[i]+=aerodynamic_regularized_segment(r1,r2,cross(r1,r2),edge,scale,radius2,core_term)
+            end
+        end
+    end
+    for (a,gamma) in rays, i in eachindex(points)
+        velocities[i]+=aerodynamic_core_tail(points[i],a,gamma,core)
+    end
+    velocities
+end
+
 function aerodynamic_wake_targets(system,grids,strengths,known,speed,core;diagnostics=nothing,local_target=false,threaded=false,bound_data=nothing)
     targets=[copy(g) for g in grids];integrated=[copy(g) for g in grids]
     segments,rays=aerodynamic_wake_filaments(system,grids,strengths;bound_data)
@@ -341,9 +372,11 @@ function aerodynamic_wake_targets(system,grids,strengths,known,speed,core;diagno
         g=grids[k]
         local alignment,slope_squared,minimum_vx,worst
         alignment=0.;slope_squared=0.;minimum_vx=Inf;worst=nothing
-        for i in 1:size(g,2)-1
-            point=(aerodynamic_wake_point(g,i,j)+aerodynamic_wake_point(g,i+1,j))/2
-            velocity=VortexLattice.SVector(speed,0.,0.)+known(point)+aerodynamic_wake_velocity(point,segments,rays,core)
+        points=[(aerodynamic_wake_point(g,i,j)+aerodynamic_wake_point(g,i+1,j))/2 for i in 1:size(g,2)-1]
+        induced=aerodynamic_column_velocities(points,segments,rays,core)
+        for i in eachindex(points)
+            point=points[i]
+            velocity=VortexLattice.SVector(speed,0.,0.)+known(point)+induced[i]
             minimum_vx=min(minimum_vx,velocity[1]/speed)
             if !all(isfinite,velocity)||velocity[1]<=.05speed
                 start=Tuple(g[:,i,j]);finish=Tuple(g[:,i+1,j])

@@ -1,0 +1,73 @@
+{
+  "case_id": "NAFEMS_LE01",
+  "metrics": [
+    {
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.5587611251,
+      "reference": 92.7,
+      "error_percent": 0.15236124586699998,
+      "tolerance_percent": 5.0,
+      "status": "PASS"
+    }
+  ],
+  "comparisons": [
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "fine",
+      "element": "CQUAD4",
+      "elements": 2048,
+      "nodes": 2145,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.5587611251,
+      "reference": 92.7,
+      "error_percent": 0.15236124586699998,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -0.1412388748999973,
+      "signed_error_percent": -0.1523612458468148,
+      "relative_residual": 2.7980761187244313e-13,
+      "input_file": "model.bdf",
+      "result_file": "results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "coarse",
+      "element": "CQUAD4",
+      "elements": 128,
+      "nodes": 153,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 89.3498948977,
+      "reference": 92.7,
+      "error_percent": 3.61392136175,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -3.350105102300006,
+      "signed_error_percent": -3.6139213617044295,
+      "relative_residual": 3.908720649301315e-14,
+      "input_file": "convergence/coarse/model.bdf",
+      "result_file": "convergence/coarse/results/static.jfem"
+    },
+    {
+      "case_id": "NAFEMS_LE01",
+      "run": "medium",
+      "element": "CQUAD4",
+      "elements": 512,
+      "nodes": 561,
+      "name": "sigma_y_D",
+      "unit": "MPa",
+      "value": 92.0351537652,
+      "reference": 92.7,
+      "error_percent": 0.717201979337,
+      "tolerance_percent": 5.0,
+      "status": "PASS",
+      "delta": -0.6648462348000095,
+      "signed_error_percent": -0.7172019792880361,
+      "relative_residual": 1.4065500325054414e-13,
+      "input_file": "convergence/medium/model.bdf",
+      "result_file": "convergence/medium/results/static.jfem"
+    }
+  ]
+}

@@ -30,3 +30,4 @@ APPS/PANDEATOR_APP/vendor/** -text whitespace=-blank-at-eol,-blank-at-eof,cr-at-
 validation/** -text whitespace=cr-at-eol
 # Fixed-field decks and generated vector/numerical artifacts are verbatim data.
 validation/cases/** -whitespace
+validation/NAFEMS/cases/** -whitespace
