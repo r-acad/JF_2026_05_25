@@ -500,6 +500,12 @@ function imported_prepare_loads!(native,m)
     # Reuse them for shared load sets (especially SOL105 preload/result pairs).
     # Only the case-specific explanatory note is copied; no solve is performed.
     resolved=Dict{Union{Nothing,Int},Dict{String,Any}}()
+    # Inspect unselected SIDs separately only if the entire deck has no load
+    # selection. An unloaded case beside a loaded one must stay empty.
+    raw_pressures=all(m.params["imported.cases"]) do spec
+        control=spec["declared_case_control"]
+        get(control,"LOAD",nothing)===nothing && get(control,"STATSUB",nothing)===nothing
+    end
     for spec in m.params["imported.cases"]
         sid=spec["id"];row=spec["case_control"]
         load=imported_case_selector(row,"LOAD")
@@ -527,6 +533,7 @@ function imported_prepare_loads!(native,m)
                 result["note"]="Load visualization unavailable: "*sprint(showerror,err)
                 result["available"]=false
             end
+            imported_pressure_faces!(result,native,model,index,X,load,raw_pressures)
             result
         end)
         if loads["available"]
@@ -543,6 +550,7 @@ end
 
 include("reference_import_solids.jl")
 include("reference_import_cases.jl")
+include("reference_import_pressures.jl")
 include("reference_import_analysis.jl")
 
 imported_public_params(m)=Dict(k=>v for (k,v) in m.params if !startswith(k,"imported."))

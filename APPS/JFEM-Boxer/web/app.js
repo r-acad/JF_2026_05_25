@@ -643,7 +643,8 @@ const WORKSPACE_TABS = [
   ["Loads", "cases", "Cases"], ["Loads", "vlmmesh", "VLM settings"], ["Loads", "aerostudy", "Aerodynamics"], ["Loads", "loadplots", "Load plots"], ["Loads", "potato", "Potato"],
   ["Solve", "analysis", "FE Analysis"], ["Solve", "computerfs", "Compute RFs"], ["Solve", "sensitivity", "Sensitivity"], ["Solve", "results", "FE Results"], ["Solve", "stressreport", "Stress Report"], ["Solve", "sensitivityresults", "Sensitivity"], ["Solve", "deck", "Deck"], ["Solve", "log", "Log"],
   ["View", "display", "Entities"], ["View", "displayfilter", "Filter"], ["View", "displaygeometry", "Geometry"], ["View", "displayaerodynamics", "Aerodynamics"], ["View", "displayreference", "Reference Geometry"], ["View", "displayloads", "Loads&Constraints"], ["View", "displayproperties", "Properties"], ["View", "displayappearance", "Appearance"], ["View", "displaylabels", "Axes & labels"], ["View", "displayenvironment", "Environment"], ["View", "displaymass", "Mass properties"], ["View", "inspect", "Inspect"],
-  ["Utils", "feedit", "Utils"],
+  ["Utils", "feedit", "Edit FE model"],
+  ["Utils", "ploads", "PLOADS"],
 ];
 const WORKSPACE_GROUP_TAB = {
   "Planform": "planform", "Airfoils": "airfoils", "Loft": "loft", "Movable surfaces": "movablesurfaces", "Movable structures": "movablestructure", "Torsion box": "box", "Ribs": "ribs", "Fuel tank": "fuel", "Mesh": "mesh", "Material": "material",
@@ -667,9 +668,10 @@ const WORKSPACE_MENUS = {
   overview:{tabs:SUMMARY_TABS,current:"weights",label:"Summary"},
   analysismenu:{tabs:new Set(["analysis","computerfs","sensitivity"]),current:"analysis",label:"Analysis"},
   resultsmenu:{tabs:new Set(["results","stressreport","sensitivityresults"]),current:"results",label:"Results"},
+  utilsmenu:{tabs:new Set(["feedit","ploads"]),current:"feedit",label:"Utils"},
   displaymenu:{tabs:new Set(["display","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"]),current:"display",label:"Display"},
 };
-const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","computerfs","sensitivity","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"].includes(id)).map(tab => tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
+const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","computerfs","sensitivity","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass","ploads"].includes(id)).map(tab => tab[1] === "feedit" ? ["Utils","utilsmenu","Utils"] : tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
 const parentTab = id => Object.keys(WORKSPACE_MENUS).find(key=>WORKSPACE_MENUS[key].tabs.has(id));
 
 function leaveInspection(){
@@ -4279,6 +4281,7 @@ function restoreWorkspaceView(view) {
   rebuildSupportForces(); applyContour(); applyDeformation();refreshPanelExplosion();
   setPanelDisplay(document.getElementById("show-panels").checked);
   if (typeof rebuildVlmForceArrows === "function") rebuildVlmForceArrows();
+  if (state.baseline) state.pressureDisplay?.rebuild();
   if (typeof applyBackgroundColor === "function") applyBackgroundColor(view.controls["background-color"], false);
   if (typeof inspectFilterChanged === "function") inspectFilterChanged();
   if (typeof syncVlmControls === "function") syncVlmControls();
@@ -5561,7 +5564,8 @@ function renderMovableSurfaces(data, visible = true) {
   if(existed!==state.layers.has('MOVABLE_PREVIEW')&&!state.buildingScene)buildLayerPanel();else syncLayerGroupControls();
 }
 
-function disposeModel() {
+function disposeModel(preserveView=false) {
+  state.pressureDisplay?.reset(preserveView);
   state.rfQuickEdit?.destroy();state.rfQuickEdit=null;
   cancelFEEditPicking();
   showFEEditPreview({clear:true});
@@ -5962,7 +5966,7 @@ function* buildModelSteps(data, options = {}) {
   } : null;
   const retainedResults=!options.resetIsolation&&state.resultCases?.size?{
     cases:state.resultCases,caseId:state.activeCase,variant:state.resultVariantPreference,independent:state.resultsLoadCaseIndependent}:null;
-  disposeModel();
+  disposeModel(!!savedView);
   clearResults({preserveRFIntent:true});
   state.meshIdentity=resultMeshIdentity(data);
   state.propertyDisplay?.refresh(data);
@@ -6454,7 +6458,7 @@ function modelEntityGroups() {
   ];
   const seen = new Set(definitions.flatMap(item => item[2]));
   seen.add("SUPPORT_FORCES"); seen.add("SUPPORT_MOMENTS"); // Dedicated synchronized reaction controls own these result layers.
-  definitions.push(["other", "Other model entities", Array.from(state.layers.keys()).filter(name => !seen.has(name))]);
+  definitions.push(["other", "Other model entities", Array.from(state.layers.keys()).filter(name => !seen.has(name) && !name.startsWith("PLOAD_"))]);
   return definitions.map(([id, label, names]) => ({ id, label, names: names.filter(name => state.layers.has(name)) })).filter(group => group.names.length);
 }
 
@@ -6469,7 +6473,7 @@ const GEOMETRY_ENTITY_LAYERS = new Set(["AERO_SURFACE", "AIRFOIL_SECTIONS", "REF
 const GEOMETRY_ENTITY_CONTROLS = ["show-loft-cuts", "show-reference-loft-cuts", "show-rib-datums"];
 function entityFamilyShown(family) {
   const geometry = family === "geometry";
-  const layers = Array.from(state.layers).filter(([name, layer]) => layer.visible && GEOMETRY_ENTITY_LAYERS.has(name) === geometry).map(([name]) => name);
+  const layers = Array.from(state.layers).filter(([name, layer]) => layer.visible && !name.startsWith("PLOAD_") && GEOMETRY_ENTITY_LAYERS.has(name) === geometry).map(([name]) => name);
   const controls = geometry ? GEOMETRY_ENTITY_CONTROLS.filter(id => { const control = document.getElementById(id); return !!control?.checked && !control.disabled && !control.closest("fieldset:disabled"); }) : [];
   return { layers, controls, panels: !geometry && !!state.panelView };
 }
@@ -6550,7 +6554,7 @@ function syncLayerGroupControls() {
 function setModelEntitiesVisible(names, on) {
   // A new explicit group choice ends the temporary tank-isolation mode.
   state.fuelIsolation = null;
-  batchLayerVisibility(()=>{for (const name of names) setLayerVisible(name, on);});
+  batchLayerVisibility(()=>{for (const name of names) if (!name.startsWith("PLOAD_")) setLayerVisible(name, on);});
   if(state.sensitivityMap?.contour.kind==="sensitivity_field")applyContour();
   syncFuelControls(); syncLayerGroupControls();applyAeroOverlayStyles();updateViewportLegends();
   state.annotations?.invalidate();
@@ -6777,7 +6781,7 @@ function setLayerVisible(name, on) {
     if (on && (!field.value || field.value === "none")) { field.value = state.vlm.pressure ? "pressure" : "cp"; applyVlmContour(); return; }
     if (!on && field.value !== "none") { field.value = "none"; applyVlmContour(); return; }
   }
-  if (["AERO_LOADS", "AERO_MOMENTS", "VLM_MESH", "VLM_FORCES"].includes(name)) state.loadLayerVisibility.set(name, on);
+  if (["AERO_LOADS", "AERO_MOMENTS", "VLM_MESH", "VLM_FORCES"].includes(name) || name.startsWith("PLOAD_")) state.loadLayerVisibility.set(name, on);
   const layer = state.layers.get(name);
   if (!layer) return;
   if(name==='MATERIAL_AXES'&&on&&!layer.meshes.length)buildMaterialAxes();
@@ -6801,6 +6805,11 @@ function setLayerVisible(name, on) {
   }
   if(name==="NODES"&&state.importedDeck)updateViewPlanes();
   if(!["FUEL_INERTIA","STRUCTURAL_INERTIA"].includes(name))for (const m of layer.meshes) m.setEnabled(on);
+  if (name.startsWith("PLOAD_")) {
+    state.pressureDisplay?.sync();
+    if (on) state.pressureDisplay?.update(currentPositions(),[name]);
+    if (!state.layerVisibilityBatch) updateViewportLegends();
+  }
   if(name==="FUEL_INERTIA") {document.getElementById("show-fuel-inertia").checked=on;refreshFuelMassProperties();}
   if(name==="STRUCTURAL_INERTIA") {document.getElementById("show-structural-inertia").checked=on;refreshStructuralMassProperties();}
   if(!state.layerVisibilityBatch)applyBeamStyle();
@@ -7210,6 +7219,7 @@ function pushPositions(dp, rotations, rotationScale = 1) {
     m.mesh.position.set(dp[3 * n]+offset[0], dp[3 * n + 1]+offset[1], dp[3 * n + 2]+offset[2]);
   }
   state.supportGlyphs?.update({positions:dp});
+  state.pressureDisplay?.update(dp);
   updateVlmPose(dp, rotations, rotationScale);
   applyPanelMeshOffsets();
   if(state.rfField)syncRFPanelOutlines({positions:dp,force:true});
@@ -7396,6 +7406,8 @@ function updateViewportLegends() {
     gradient:contourGradient(c.min,c.max,contourPaletteKey(c)),note:[c.kind?.startsWith("sensitivity")?"Undeformed model · full element values":c.location==="node"?"Element mean displacement · no cross-element averaging":
       beamContourApplies(c)?"Full elements · gray = unavailable":"Full elements · gray = unavailable; beams keep group colors",
       typeof c.note==="string"?c.note:"",aeroSurfaceStyle()==="wireframe"&&aeroContourProtection()&&state.layers.get("AERO_SURFACE")?.visible?"Aero loft uses wireframe to reveal shell contours":""].filter(Boolean).join(" · ")});
+  const pressureLegend = state.pressureDisplay?.legend();
+  if (pressureLegend) entries.push(pressureLegend);
   const field=document.getElementById("vlm-field")?.value,values=state.vlm?.[field];
   if (state.layers.get("VLM_PRESSURE")?.visible && values) {
     const {min,max,limitKey}=vlmColorRange(field,values);
@@ -8120,7 +8132,7 @@ function isolateFuelTank() {
     state.propertyDisplay?.setEnabled(false);
     clearSensitivityMap();
     clearReserveFactorField();
-    state.fuelIsolation = new Map(Array.from(state.layers, ([name, layer]) => [name, layer.visible]));
+    state.fuelIsolation = new Map(Array.from(state.layers, ([name, layer]) => [name, layer.visible]).filter(([name]) => !name.startsWith("PLOAD_")));
     state.contourIdx = 0;
     document.getElementById("contour-select").value = "0";
     applyContour();
@@ -8131,7 +8143,7 @@ function isolateFuelTank() {
 
 function enforceFuelIsolation() {
   if (!state.fuelIsolation) return;
-  for (const name of state.layers.keys()) setLayerVisible(name, name === "FUEL_TANK");
+  for (const name of state.layers.keys()) if (!name.startsWith("PLOAD_")) setLayerVisible(name, name === "FUEL_TANK");
 }
 
 function rebuildVlmForceArrows() {
@@ -8207,7 +8219,7 @@ function updateVlmPose(positions=state.baseline,rotations=null,rotationScale=0) 
 
 function buildCaseSelectors() {
   const cases = modelCases();
-  for (const id of ["load-case-select", "result-case-select", "vlm-case-select", "geometry-case-select", "mass-case-select", "summary-case-select", "inspect-case-select"]) {
+  for (const id of ["load-case-select", "result-case-select", "vlm-case-select", "geometry-case-select", "mass-case-select", "summary-case-select", "inspect-case-select", "pload-case-select"]) {
     const select = document.getElementById(id); select.innerHTML = "";
     for (const c of cases) {
       const option = document.createElement("option"); option.value = String(c.id);
@@ -8265,6 +8277,7 @@ function refreshLoadLayers() {
     state.layers.delete(name);
   }
   const loads = activeLoads();
+  state.pressureDisplay?.refresh(loads);
   refreshAppliedLoadLayers(); addVlm(loads && loads.vlm);
   rebuildVlmForceArrows();
   for (const [name, visible] of visibility) setLayerVisible(name, visible);
@@ -8506,7 +8519,7 @@ function addAeroLoads(loads) {
   if(!(peak>0))return;
   const meshes=loadComponentMeshes("AERO_LOADS",loads.stations,{scale:.09*state.diag/peak,renderingGroup:1});
   const count=meshes.reduce((n,m)=>n+m.metadata.glyphs.length,0);
-  addLayer("AERO_LOADS",EXTRA_STYLE.AERO_LOADS.label,EXTRA_STYLE.AERO_LOADS.color,count+" components",meshes);
+  addLayer("AERO_LOADS",loads.method==="imported"?"Equivalent nodal forces":EXTRA_STYLE.AERO_LOADS.label,EXTRA_STYLE.AERO_LOADS.color,count+" components",meshes);
 }
 
 function supportReactionData(){
@@ -8571,7 +8584,7 @@ function addAeroMoments(loads) {
   if(!(peak>0))return;
   const meshes=loadComponentMeshes("AERO_MOMENTS",loads.stations,{kind:"moment",peak,metadata:{moment_routing_note:loads.moment_routing_note}});
   const count=meshes.reduce((n,m)=>n+m.metadata.glyphs.length,0);
-  addLayer("AERO_MOMENTS",EXTRA_STYLE.AERO_MOMENTS.label,EXTRA_STYLE.AERO_MOMENTS.color,count+" components",meshes);
+  addLayer("AERO_MOMENTS",loads.method==="imported"?"Equivalent nodal moments":EXTRA_STYLE.AERO_MOMENTS.label,EXTRA_STYLE.AERO_MOMENTS.color,count+" components",meshes);
 }
 
 function positiveRadius(id) {
@@ -9418,6 +9431,8 @@ document.getElementById("btn-max-loadplots").onclick = () => setWorkspaceMaximiz
 document.getElementById("btn-help-loadplots").onclick = () => openHelp("Load plots");
 document.getElementById("show-fuel-tank").onchange = event => setLayerVisible("FUEL_TANK", event.target.checked);
 document.getElementById("btn-isolate-fuel").onclick = isolateFuelTank;
+if (typeof WingPressureLoads !== "undefined") state.pressureDisplay = WingPressureLoads.create({state, addLayer, setLayerVisible, shellMesh, lineMesh, currentPositions,
+  fieldColor, contourGradient, updateViewportLegends, eng, markStudyViewModified});
 document.getElementById("show-vlm-panel-forces").onchange = event => setLayerVisible("VLM_FORCES", event.target.checked);
 document.getElementById("vlm-force-scale").oninput = rebuildVlmForceArrows;
 for (const [id, factor] of [["smaller", .5], ["larger", 2]]) document.getElementById("btn-vlm-force-" + id).onclick = () => {
@@ -9480,7 +9495,7 @@ document.getElementById("show-celas-labels").onchange = () => { state.annotation
 document.getElementById("show-actuator-stiffness").onchange = () => { state.annotations?.invalidate?.(); markStudyViewModified(); };
 document.getElementById("undeformed-color").oninput = () => { syncUndeformedColor(); markStudyViewModified(); };
 document.getElementById("shell-geometry").onchange = ()=>{applyShellGeometry();markStudyViewModified();};
-for(const id of ["load-case-select", "result-case-select", "geometry-case-select", "mass-case-select", "summary-case-select", "inspect-case-select"])
+for(const id of ["load-case-select", "result-case-select", "geometry-case-select", "mass-case-select", "summary-case-select", "inspect-case-select", "pload-case-select"])
   document.getElementById(id).onchange = (e) => selectLoadCase(e.target.value);
 document.getElementById("result-analysis-select").onchange = (e) => selectResultAnalysis(e.target.value);
 document.getElementById('result-basis').onchange = ()=>{refreshResultBasis();markStudyViewModified();};
@@ -9609,9 +9624,9 @@ document.getElementById("btn-real-scale").onclick = () => setRealScale(true);
 document.getElementById("btn-auto-scale").onclick = () => { document.getElementById("deform-scale").value = "0"; setRealScale(false); };
 document.getElementById("result-palette").title="Color scale for FE results. Sensitivity and aerodynamic results have independent palette buttons on their legends.";
 document.getElementById("result-palette").onchange = event => WingLegends.setPalette("fe",event.target.value);
-WingLegends.configure({getPalette:scope=>scope==="sensitivity"||scope==="aero-curvature"?"coolwarm":scope==="properties"?propertyPaletteDefault:"spectrum",
-  onLimitsChange:()=>{applyContour();applyVlmContour();applyAeroOverlayStyles();updateViewportLegends();},
-  setPalette:(value,scope)=>{if(scope==="fe")document.getElementById("result-palette").value=value;if(scope==="aero-curvature"){applyAeroOverlayStyles();updateViewportLegends();}else if(scope==="vlm")applyVlmContour();else applyContour();},onChange:markStudyViewModified,
+WingLegends.configure({getPalette:scope=>scope==="pload"?"signed":scope==="sensitivity"||scope==="aero-curvature"?"coolwarm":scope==="properties"?propertyPaletteDefault:"spectrum",
+  onLimitsChange:()=>{applyContour();applyVlmContour();state.pressureDisplay?.recolor();applyAeroOverlayStyles();updateViewportLegends();},
+  setPalette:(value,scope)=>{if(scope==="fe")document.getElementById("result-palette").value=value;if(scope==="aero-curvature"){applyAeroOverlayStyles();updateViewportLegends();}else if(scope==="vlm")applyVlmContour();else if(scope==="pload"){state.pressureDisplay.recolor();updateViewportLegends();}else applyContour();},onChange:markStudyViewModified,
   palettes:Array.from(document.getElementById("result-palette").options).map(option=>({value:option.value,label:option.textContent,
     gradient:entry=>WingColorScales.gradient(option.value,entry.min??-1,entry.max??1)}))});
 document.getElementById("show-support-forces").onchange = event => setLayerVisible("SUPPORT_FORCES", event.target.checked);

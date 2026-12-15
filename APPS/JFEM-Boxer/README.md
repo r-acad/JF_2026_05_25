@@ -3069,6 +3069,74 @@ source sets and GRID displacement coordinate systems. Both selectors update
 the viewport. Click a GRID in the tables to inspect its conditions and results.
 Tables can be filtered and paged for large models. Constraint cones and rotation
 boxes follow each GRID's displacement axes, including non-BASIC coordinates.
+
+Open **Utils / PLOADS** to inspect surface pressures and their force and
+moment resultants. **Display / Loads&Constraints** also has an **Open PLOADS**
+shortcut. No solve is needed.
+
+Select a BDF load case or, in a bulk deck without a selected LOAD, a **Pressure
+set**. The tool reads **PLOAD**, **PLOAD2** and surface **PLOAD4**, including
+LOAD factors and SOL 105 static preloads. It excludes PLOAD1 beam loads, PLOAD4
+LINE loads, gravity, concentrated loads and equivalent nodal loads. A source
+pressure can be displayed even if the solver cannot resolve its equivalent
+forces. Review the warnings for any skipped faces or analysis limitations.
+
+Use the **Arrow** and **Value** columns independently for each quantity.
+Each **Scale ×** multiplier adjusts only that row's arrows. The numerical
+values use the deck's units and global BASIC X, Y, Z axes.
+
+| Quantity | Viewport |
+| --- | --- |
+| Pressure | Gold arrows show the signed mean of the corner pressures in the prescribed direction. The separate pressure contour shows individual corner values and preserves jumps at face boundaries. |
+| Element force | Cyan arrows show the net pressure force on each element, including contributions from multiple faces or directions. Expand **Element forces** to filter by ID and see components and magnitudes. |
+| Total force | The green arrow shows the sum of all included pressure forces at the reference point. |
+| Total moment | The violet double arrow shows the right-hand moment axis about the reference point. Moment units are force times length. |
+
+Enter **Moment reference** coordinates in model length units. The default is
+the FE origin (0, 0, 0). **Reset to origin** restores it. Changing the point
+from O to R gives **M(R) = M(O) − (R − O) × F**. A zero vector has no arrow,
+but its value remains available. The totals table stays visible in the panel
+even when the reference lies outside the viewport.
+
+Integration uses the undeformed surface, local oriented area vectors and
+interpolated corner pressures. Positive shell and GRID polygon pressures
+follow their node ordering. Positive solid pressures point inward. A specified
+direction is transformed into BASIC coordinates. The integration retains the
+moment of varying pressure even when the net force is zero. GRID polygons
+without a unique owning element appear under their grid IDs and contribute
+once to the total. Display deformation moves the face and element anchors.
+Hiding elements, filtering the table, and scaling arrows leave totals unchanged.
+
+**Pressure sections** in **Utils / PLOADS** draws the pressure distribution
+along parallel cuts through the loaded surfaces. Turn on **Show pressure
+lines**, then enter the plane array in global coordinates.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Normal X, Y, Z | (0, 1, 0) | Direction perpendicular to each plane. Boxer normalizes this vector, so the default produces XZ sections. |
+| Origin X, Y, Z | (0, 0, 0) | A point on the first plane, independent of the moment reference. |
+| Planes | 1 | Number of sections including the first, from 1 to 200. |
+| Step | 1 | Signed distance between planes in deck length units. A negative step reverses the sequence. |
+| Offset × | 1 | Common magnification for the signed pressure diagrams. |
+
+For example, on a wing spanning global Y from 0 to 4.8, set **Origin Y** to
+0.3, **Planes** to 8 and **Step** to 0.6. This places sections at Y = 0.3,
+0.9, …, 4.5. Turn on **Plane outlines** to check the placement. Hide the
+FE model with the viewport toolbar to compare the profiles alone.
+
+The colored trace follows each intersection. **Offset by pressure** adds a
+second line in the same plane. It uses the signed pressure along the local
+face normal projected into the plane and normalized. The line height uses
+one scale across the array. Changing the palette or color limits affects
+only the colors. The pressure legend is shared with the surface contour.
+
+Sections follow the displayed shape and use the pressure patch's corner
+geometry, linear on triangles and bilinear on quads. This approximates curved
+midside geometry. A face lying entirely in a section plane shows its perimeter
+only. Pressures on either side of an edge stay distinct. The cuts are display
+overlays and preserve the original mesh, loads and resultants. Study files
+retain the settings.
+
 The inventory reports cards without a native interpretation; retaining every
 source card does not imply that every Reference formulation is supported.
 Linear static solves apply selected SPCD prescribed values before constraint
@@ -3165,7 +3233,7 @@ combined source, and the Utils workflow below can export an edited BDF.
 
 ### Cut and stretch an FE model in Utils
 
-Open **Utils** to edit an imported Nastran model or a Boxer-generated FEM.
+Open **Utils / Edit FE model** to edit an imported Nastran model or a Boxer-generated FEM.
 Start an editable copy before cutting. This freezes the generated mesh into
 an explicit deck: subsequent edits operate on nodes and elements, rather than
 the wing's parametric definition. Keep the original Study if you also need its

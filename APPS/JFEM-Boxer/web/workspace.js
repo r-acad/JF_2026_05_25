@@ -17,7 +17,11 @@
   const CONTROL_IDS = ["show-movable-preview","show-movable-hinges","movable-preview-style","surface-mode","surface-translucency","shell-geometry","beam-style","show-bars-through","show-aero-overlay","aero-deformed-style","aero-surface-color","show-aero-curvature","show-loft-cuts","loft-cut-count","loft-cut-color","show-reference-loft-cuts","reference-loft-cut-color","background-color","inspect-entity",
     "show-fuel-inertia","show-fuel-cg","show-fuel-mass-labels","fuel-inertia-scale","show-structural-inertia","structural-inertia-scale","show-material-axes","show-material-axis-labels",
     "node-radius","marker-radius","constraint-marker-size","show-constraint-glow","show-global-axis-labels","celas-radius","show-ground-plane","show-symmetry-plane","ground-plane-z","ground-grid-spacing","show-shell-axes","show-bar-axes","show-node-ids","show-element-ids","show-coordinate-labels","show-rbe3-dofs","show-celas-cylinders","id-label-size",
-    "mesh-labels-ribs","mesh-labels-stringers","show-rib-datums","rib-datum-size","vlm-field",
+    "mesh-labels-ribs","mesh-labels-stringers","show-rib-datums","rib-datum-size","vlm-field","pload-vector-scale","pload-set-select",
+    "pload-force-scale","pload-resultant-scale","pload-moment-scale","pload-ref-x","pload-ref-y","pload-ref-z",
+    "show-pload-values","show-pload-force-values","show-pload-resultant-values","show-pload-moment-values",
+    "show-pload-cuts","show-pload-cut-diagram","show-pload-cut-planes","pload-cut-nx","pload-cut-ny","pload-cut-nz",
+    "pload-cut-x","pload-cut-y","pload-cut-z","pload-cut-count","pload-cut-step","pload-cut-scale",
     "show-aero-wakes","aero-wake-length","vlm-force-scale","show-vlm-panel-forces","show-fuel-tank","show-panels","show-panel-ids","result-palette","result-basis","show-support-forces","show-support-force-values","show-support-moments","show-support-moment-values","support-force-scale","support-force-diameter","show-support-fx","show-support-fy","show-support-fz","show-support-mx","show-support-my","show-support-mz",
     "deform-scale","animate","show-undeformed","undeformed-color","show-celas-labels","show-actuator-stiffness","show-reference-aero","show-deformed-aero","contour-select","compare-results","auto-mesh","auto-save","show-picked-axes","measure-snap-nodes"];
   const CHECK_IDS = new Set(CONTROL_IDS.filter((id) => id.startsWith("show-") || id.startsWith("mesh-labels-") || ["animate","auto-mesh","auto-save","compare-results","measure-snap-nodes"].includes(id)));
@@ -115,11 +119,23 @@
         throw new Error("Invalid display number: "+id);
       if (id === "aero-wake-length" && (value.trim()==="" || !Number.isFinite(Number(value)) || Number(value)<.1)) throw new Error("Wake display length must be finite and at least 0.1 spans.");
       if (id === "vlm-force-scale" && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("VLM force scale must be between 0.01 and 100.");
+      if (/^pload-(vector|force|resultant|moment)-scale$/.test(id) && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("PLOAD arrow scale must be between 0.01 and 100.");
+      if (/^pload-ref-[xyz]$/.test(id) && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Invalid moment reference coordinate.");
+      if (id.startsWith("pload-cut-")) {
+        const n = Number(value);
+        if (!value.trim() || !Number.isFinite(n)) throw new Error("Use finite numbers for all pressure section settings.");
+        if (id === "pload-cut-count" && (!Number.isInteger(n) || n < 1 || n > 200)) throw new Error("Use a whole number of pressure sections from 1 to 200.");
+        if (id === "pload-cut-step" && n === 0) throw new Error("Pressure section step must be nonzero.");
+        if (id === "pload-cut-scale" && (n < 0.01 || n > 100)) throw new Error("Pressure section offset scale must be between 0.01 and 100.");
+      }
+      if (id === "pload-set-select" && value !== "" && !/^\d+$/.test(value)) throw new Error("Invalid pressure set ID.");
       if (["fuel-inertia-scale","structural-inertia-scale"].includes(id) && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Mass inertia scale must be between 0.01 and 100.");
       if (id === "support-force-scale" && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Constraint-force scale must be between 0.01 and 100.");
       if (id === "support-force-diameter" && (value.trim()==="" || !Number.isFinite(Number(value)) || Number(value)<0)) throw new Error("Constraint-force stem diameter must be finite and non-negative; use 0 for automatic size.");
       if(id==="surface-translucency"&&(value.trim()===""||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>100))throw new Error("Surface translucency must be between 0 and 100 percent.");
     }
+    const normal = ["x","y","z"].map(axis => Number(view.controls["pload-cut-n" + axis] ?? (axis === "y" ? 1 : 0)));
+    if (normal.every(n => n === 0)) throw new Error("Pressure section normal must be nonzero.");
     if([...LEGACY_LABEL_IDS].some(id=>Object.hasOwn(view.controls,id))){
       const both=view.controls["mesh-labels-both"]===true,off=view.controls["mesh-labels-none"]===true;
       for(const id of ["mesh-labels-ribs","mesh-labels-stringers"])view.controls[id]=both||!off&&view.controls[id]===true;
@@ -127,7 +143,7 @@
     }
     for (const [name,value] of Object.entries(view.layers)) if (!/^[A-Z_0-9]+$/.test(name) || typeof value!=="boolean") throw new Error("Invalid layer visibility.");
     if(view.layerGroups!==undefined&&(!object(view.layerGroups)||Object.entries(view.layerGroups).some(([key,value])=>!LAYER_GROUP_IDS.includes(key)||typeof value!=="boolean")))throw new Error("Invalid entity-list collapse settings.");
-    if (view.loadLayers !== undefined && (!object(view.loadLayers) || Object.entries(view.loadLayers).some(([name,value])=>!["AERO_LOADS","AERO_MOMENTS","VLM_MESH","VLM_FORCES"].includes(name)||typeof value!=="boolean"))) throw new Error("Invalid load-layer display preferences.");
+    if (view.loadLayers !== undefined && (!object(view.loadLayers) || Object.entries(view.loadLayers).some(([name,value])=>!["AERO_LOADS","AERO_MOMENTS","VLM_MESH","VLM_FORCES","PLOAD_VECTORS","PLOAD_CONTOUR","PLOAD_FORCES","PLOAD_RESULTANT","PLOAD_MOMENT"].includes(name)||typeof value!=="boolean"))) throw new Error("Invalid load-layer display preferences.");
     if(view.ribBayFilter!==undefined){
       const api=typeof WingRibBayFilter!=="undefined"?WingRibBayFilter:typeof require==="function"?require("./rib_bay_filter.js"):null;
       if(!api)throw new Error("Rib-bay filtering requires the updated viewer. Refresh JFEM-Boxer.");

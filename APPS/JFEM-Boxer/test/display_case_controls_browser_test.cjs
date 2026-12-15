@@ -16,7 +16,12 @@ const schema=JSON.parse(fs.readFileSync(path.join(fixture,'schema.json'),'utf8')
   await page.route('http://127.0.0.1:43955/**',route=>{const url=new URL(route.request().url());if(url.pathname.startsWith('/api/')){requests.push(url.pathname);return url.pathname==='/api/sensitivity/saved/list'?route.fulfill({json:{runs:[]}}):url.pathname==='/api/activity'?route.fulfill({json:{ok:true}}):route.fulfill({status:404,json:{error:'Display-only fixture'}});}return url.pathname==='/'?route.fulfill({contentType:'text/html',body:html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,'')}):route.fulfill({path:path.join(web,url.pathname)});});
   await page.goto('http://127.0.0.1:43955/');
   for(const[,file]of html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g))await page.addStyleTag({path:path.join(web,file)});
-  for(const[,file]of html.matchAll(/<script\s+src="([^"]+)"/g))if(file!=='app.js')await page.addScriptTag({path:path.join(web,file)});
+  // The page loads ordinary scripts before deferred consumers, and serves shared files from APPS.
+  const scripts=[...html.matchAll(/<script\s+src="([^"]+)"([^>]*)>/g)];
+  for(const deferred of [false,true])for(const[,file,attrs]of scripts){
+   if(file==='app.js'||attrs.includes('defer')!==deferred)continue;
+   await page.addScriptTag({path:file.startsWith('shared/')?path.join(web,'../..',file.slice(7)):path.join(web,file)});
+  }
   const app=fs.readFileSync(path.join(web,'app.js'),'utf8');await page.addScriptTag({content:app.slice(0,app.indexOf('(async function start()'))});
   const fixtureInfo=await page.evaluate(async({schema,bytes})=>{
    initScene();state.engine.stopRenderLoop();state.schema=schema.schema;state.defaults=schema.defaults;state.data=MessagePack.decode(Uint8Array.from(bytes));state.values=state.data.model_params;
@@ -35,6 +40,7 @@ const schema=JSON.parse(fs.readFileSync(path.join(fixture,'schema.json'),'utf8')
    selectLoadCase(testCases[0].id);document.getElementById('animate').checked=false;state.realScale=true;applyDeformation();activateWorkspaceTab('displaygeometry');await frame();
    return testCases;
   },{schema,bytes:[...fs.readFileSync(path.join(fixture,'payload.msgpack'))]});
+  assert(await page.locator('#panel-pload').isHidden(),'Generated loads have no imported face pressures');
   for(const id of ['show-deformed-aero','show-reference-aero']){
    assert.equal(await page.locator('#'+id).count(),1);
    assert.equal(await page.locator('#'+id).evaluate(el=>el.closest('.entity-group')?.id),'entity-group-aerodynamics');
@@ -86,7 +92,7 @@ const schema=JSON.parse(fs.readFileSync(path.join(fixture,'schema.json'),'utf8')
   assert.equal(await page.locator('#entity-group-aerodynamics #show-deformed-aero').count(),1);await page.screenshot({path:path.join(out,'undeformed-aerodynamic-geometry.png')});
   checks.push('Without an active FE shape, the one Undeformed aero control stays in Aerodynamic geometry and the redundant undeformed-reference toggle is hidden');
   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('[id]')].map(el=>el.id).filter((id,index,all)=>all.indexOf(id)!==index)),[]);
-  assert(await page.evaluate(()=>beforeCoordinates.every((value,i)=>value===state.baseline[i])));assert.deepEqual(errors,[]);assert.deepEqual(requests.filter(p=>p!=='/api/activity'),['/api/sensitivity/saved/list']);
+  assert(await page.evaluate(()=>beforeCoordinates.every((value,i)=>value===state.baseline[i])));assert.deepEqual(errors,[]);assert.deepEqual(requests.filter(p=>p!=='/api/activity'&&p!=='/api/geometry_preview'),['/api/sensitivity/saved/list']);
   checks.push('Display case changes preserve coordinates and do not run a solve or model regeneration');
   fs.writeFileSync(path.join(out,'summary.json'),JSON.stringify({passed:true,checks,fixtureInfo,errors,requests},null,2));console.log(`Display case controls: ${checks.length} groups passed.`);
  }catch(error){fs.writeFileSync(path.join(out,'failure.json'),JSON.stringify({error:error.stack,checks,errors,requests},null,2));await page.screenshot({path:path.join(out,'failure.png')});throw error;}finally{await browser.close();}

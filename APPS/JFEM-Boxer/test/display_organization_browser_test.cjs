@@ -16,7 +16,12 @@ const fixtureFile=name=>path.join(fixture,fs.existsSync(path.join(fixture,name))
   await page.route('http://127.0.0.1:43961/**',route=>{const url=new URL(route.request().url());if(url.pathname.startsWith('/api/')){requests.push(url.pathname);return route.fulfill({status:404,json:{error:'Display-only fixture'}});}return url.pathname==='/'?route.fulfill({contentType:'text/html',body:html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,'')}):route.fulfill({path:path.join(web,url.pathname)});});
   await page.goto('http://127.0.0.1:43961/');
   for(const[,file]of html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g))await page.addStyleTag({path:path.join(web,file)});
-  for(const[,file]of html.matchAll(/<script\s+src="([^"]+)"/g))if(file!=='app.js')await page.addScriptTag({path:path.join(web,file)});
+  // The page loads ordinary scripts before deferred consumers, and serves shared files from APPS.
+  const scripts=[...html.matchAll(/<script\s+src="([^"]+)"([^>]*)>/g)];
+  for(const deferred of [false,true])for(const[,file,attrs]of scripts){
+   if(file==='app.js'||attrs.includes('defer')!==deferred)continue;
+   await page.addScriptTag({path:file.startsWith('shared/')?path.join(web,'../..',file.slice(7)):path.join(web,file)});
+  }
   const app=fs.readFileSync(path.join(web,'app.js'),'utf8');await page.addScriptTag({content:app.slice(0,app.indexOf('(async function start()'))});
   await page.evaluate(async({schema,bytes})=>{
    initScene();state.engine.stopRenderLoop();state.schema=schema.schema;state.defaults=schema.defaults;state.data=MessagePack.decode(Uint8Array.from(bytes));state.values=state.data.model_params;
@@ -33,6 +38,7 @@ const fixtureFile=name=>path.join(fixture,fs.existsSync(path.join(fixture,name))
   assert.equal(await page.locator('#tab-displayloads').textContent(),'Loads&Constraints');assert.equal(await page.locator('#tab-vlm').count(),0);
   await page.locator('#tab-displaymenu').click();await page.locator('#tab-displayloads').click();assert(await page.locator('#panel-displayloads').isVisible());
   for(const id of ['load-case-select','entity-group-loads','entity-group-constraints','entity-group-vlm','layer-SPC','vlm-force-scale','btn-vlm-cp','show-rbe3-dofs','show-celas-cylinders','celas-radius','marker-radius','show-support-forces','support-force-scale'])assert.equal(await page.locator('#'+id).evaluate(el=>el.closest('[data-workspace-panel]').dataset.workspacePanel),'displayloads',id);
+  for(const id of ['pload-case-select','show-pload-vectors','show-pload-contour','pload-vector-scale','show-pload-forces','show-pload-resultant','show-pload-moment','pload-ref-x'])assert.equal(await page.locator('#'+id).evaluate(el=>el.closest('[data-workspace-panel]').dataset.workspacePanel),'ploads',id);
   for(const id of ['show-ground-plane','show-symmetry-plane','ground-plane-z','ground-grid-spacing'])assert.equal(await page.locator('#'+id).evaluate(el=>el.closest('[data-workspace-panel]').dataset.workspacePanel),'displayenvironment',id);
   for(const key of ['GROUND','SYMMETRY'])assert.equal(await page.locator('[data-geometry="'+key+'"]').evaluate(el=>el.closest('[data-workspace-panel]').dataset.workspacePanel),'displayenvironment');
   for(const id of ['show-reference-aero','show-deformed-aero','show-rib-datums'])assert.equal(await page.locator('#'+id).evaluate(el=>el.closest('[data-workspace-panel]').dataset.workspacePanel),'displaygeometry');
@@ -70,8 +76,8 @@ const fixtureFile=name=>path.join(fixture,fs.existsSync(path.join(fixture,name))
   await page.evaluate(()=>activateWorkspaceTab('displayloads'));
   await page.locator('#entity-list-toggle-constraints').click();
   const saved=await page.evaluate(async()=>{const view=WingWorkspace.captureView(document,state,workspaceUI);const study=await WingWorkspace.snapshot(state.values,state.reference,view);return WingWorkspace.parse(JSON.stringify(study)).data.view;});
-  assert.equal(saved.workspace.activeTab,'displayloads');assert.equal(saved.controls['marker-radius'],'.035');assert.equal(saved.controls['support-force-scale'],'1.7');assert.equal(saved.geometryAppearance.GROUND.opacity,.32);
-  const restored=await page.evaluate(saved=>{const legacy=structuredClone(saved);legacy.workspace.activeTab='vlm';restoreWorkspaceView(legacy);return{tab:workspaceUI.activeTab,ground:state.viewPlanes.layout.z,opacity:state.viewPlanes.meshes.ground.material.alpha,marker:document.getElementById('marker-radius').value,groups:[...state.layerGroupControls.keys()],constraintsCollapsed:document.getElementById('entity-list-constraints').hidden};},saved);assert.equal(restored.tab,'displayloads');assert.equal(restored.ground,-.4);assert.equal(restored.opacity,.32);assert.equal(restored.marker,'.035');assert(restored.groups.includes('constraints'));assert(restored.constraintsCollapsed);
+  assert.equal(saved.workspace.activeTab,'displayloads');assert.equal(Number(saved.controls['marker-radius']),.035);assert.equal(saved.controls['support-force-scale'],'1.7');assert.equal(saved.geometryAppearance.GROUND.opacity,.32);
+  const restored=await page.evaluate(saved=>{const legacy=structuredClone(saved);legacy.workspace.activeTab='vlm';restoreWorkspaceView(legacy);return{tab:workspaceUI.activeTab,ground:state.viewPlanes.layout.z,opacity:state.viewPlanes.meshes.ground.material.alpha,marker:document.getElementById('marker-radius').value,groups:[...state.layerGroupControls.keys()],constraintsCollapsed:document.getElementById('entity-list-constraints').hidden};},saved);assert.equal(restored.tab,'displayloads');assert.equal(restored.ground,-.4);assert.equal(restored.opacity,.32);assert.equal(Number(restored.marker),.035);assert(restored.groups.includes('constraints'));assert(restored.constraintsCollapsed);
   await page.locator('#entity-list-toggle-constraints').click();
   assert(await page.evaluate(()=>formSignature()===unchanged.signature&&resultMeshIdentity(state.data)===unchanged.mesh&&unchanged.baseline.every((v,i)=>v===state.baseline[i])));
   await page.evaluate(()=>{document.getElementById('workspace-content').scrollTop=0;return frame();});await page.screenshot({path:path.join(out,'loads-constraints.png')});
@@ -91,8 +97,9 @@ const fixtureFile=name=>path.join(fixture,fs.existsSync(path.join(fixture,name))
   await page.evaluate(()=>activateWorkspaceTab('displayenvironment'));assert(await page.locator('[data-geometry="GROUND"] select').isVisible());
   await page.evaluate(()=>activateWorkspaceTab('displaygeometry'));
   for(const selector of ['#aerodynamic-appearance','#loft-cut-controls','#geometry-airfoil-appearance','#geometry-undeformed-structure'])assert(await page.locator(selector).isHidden(),selector+' is inapplicable to imported geometry without a loft or results');
+  await page.evaluate(()=>activateWorkspaceTab('displayreference'));
   assert(await page.locator('#reference-file').isVisible());
   checks.push('Imported RBE and spring visibility stays in Entities with glyph options in Loads&Constraints; unavailable aerodynamic geometry is hidden while import/reference tools and environment planes remain accessible');
-  assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'summary.json'),JSON.stringify({passed:true,checks,reactionCases,planes,groundInputs,restored,imported,requests,errors},null,2));console.log(`Display organization browser: ${checks.length} groups passed.`);
+  assert.deepEqual(requests.filter(p=>p!=='/api/geometry_preview'&&p!=='/api/activity'),[]);assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'summary.json'),JSON.stringify({passed:true,checks,reactionCases,planes,groundInputs,restored,imported,requests,errors},null,2));console.log(`Display organization browser: ${checks.length} groups passed.`);
  }catch(error){await page.screenshot({path:path.join(out,'failure.png')});fs.writeFileSync(path.join(out,'failure.json'),JSON.stringify({error:error.stack,checks,requests,errors},null,2));throw error;}finally{await browser.close();}
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});

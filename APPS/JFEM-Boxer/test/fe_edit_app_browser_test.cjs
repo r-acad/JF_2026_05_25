@@ -21,7 +21,7 @@ function fuselage(){
   await page.evaluate(()=>{document.getElementById('auto-mesh').checked=false;document.getElementById('auto-save').checked=false;});
   await page.getByRole('button',{name:'Start new study',exact:true}).click();await page.waitForFunction(()=>state.autoMeshReady&&!state.workspaceBusy);
   assert(await page.evaluate(async text=>await loadReferenceSource({kind:'reference',name:'synthetic_fuselage.bdf',text,includes:[]}),fuselage()));
-  await page.locator('#tab-feedit').click();
+  await page.locator('#tab-utilsmenu').click();await page.locator('#tab-feedit').click();
   const camera=await page.evaluate(()=>({alpha:state.camera.alpha,beta:state.camera.beta,radius:state.camera.radius,target:state.camera.target.asArray()}));
   await operation('initialize');assert(await page.evaluate(()=>!!state.importedDeck?.source?.text&&state.studyDirty));
   await input('point_x').fill('1.5');await input('point_y').fill('0');await input('point_z').fill('0');await input('side_length').fill('5');

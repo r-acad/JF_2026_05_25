@@ -13,6 +13,7 @@ try{
  await context.route('http://127.0.0.1:43964/**',route=>{const p=new URL(route.request().url()).pathname;
   if(p==='/shared/jfem_graphics.js')return route.fulfill({path:path.resolve(web,'../../jfem_graphics.js')});
   if(p==='/api/input')return route.fulfill({json:schema});
+  if(['/api/restore_workspace','/api/validate_workspace'].includes(p))return route.fulfill({json:{ok:true,parameters:route.request().postDataJSON()}});
   if(['/api/prepare_workspace','/api/generate'].includes(p))return route.fulfill({body:fs.readFileSync(path.join(fixture,'payload.msgpack')),contentType:'application/msgpack'});
   if(p==='/api/last_deck')return route.fulfill({json:{ok:true,available:false}});
   if(p==='/api/jfem_probe')return route.fulfill({json:{found:false}});
@@ -20,6 +21,8 @@ try{
   return route.fulfill({path:path.join(web,p==='/'?'index.html':decodeURIComponent(p))});
  });
  await page.goto('http://127.0.0.1:43964/');await page.locator('.startup-study-dialog [data-choice="new"]').click();
+ await page.waitForFunction(()=>state.autoMeshReady&&!state.workspaceBusy);
+ await page.evaluate(()=>createFEM());
  await page.waitForFunction(()=>typeof state!=='undefined'&&state.data&&state.autoMeshReady&&!state.workspaceBusy,null,{timeout:120000});
  const metadata=await page.evaluate(()=>{
   state.autoMeshEnabled=false;document.getElementById('auto-mesh').checked=false;cancelAutoMeshTimer();state.engine.stopRenderLoop();
@@ -78,11 +81,11 @@ try{
  await page.evaluate(()=>installResult());
  const scopes=await page.evaluate(()=>{
   const host=document.createElement('div');host.id='shared-range-test';host.style='position:fixed;left:450px;top:90px;z-index:9999;width:300px';document.body.append(host);
-  window.scopeFixture=['fe','sensitivity','properties','vlm'].map((kind,i)=>({kind,limitKey:'slider-fixture:'+kind,title:kind,unit:kind==='vlm'?'Pa':'dimensionless',min:-100,max:100,paletteKey:kind}));
+  window.scopeFixture=['fe','sensitivity','properties','vlm','pload'].map(kind=>({kind,limitKey:'slider-fixture:'+kind,title:kind,unit:kind==='vlm'?'Pa':kind==='pload'?'force / area':'dimensionless',min:-100,max:100,paletteKey:kind}));
   WingLegends.render(host,scopeFixture);return scopeFixture.map(e=>e.kind);
  });
  for(const scope of scopes){const box=page.locator('#shared-range-test [data-scale="'+scope+'"]');await box.locator('[data-legend-action="limits"]').click();await box.locator('[data-limit-slider="minimum"]').focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('Escape');assert(await page.evaluate(scope=>{const r=WingLegends.getLimits('slider-fixture:'+scope);return Math.abs(r[0]+99.8)<1e-10&&r[1]===100;},scope));}
- checks.push('Shared min/max sliders cover FE, sensitivity, properties and VLM with independent keys');
+ checks.push('Shared min/max sliders cover FE, sensitivity, properties, VLM and PLOAD with independent keys');
  await page.evaluate(()=>document.getElementById('shared-range-test').remove());
  const propertyPalette=await page.evaluate(()=>{const saved=WingLegends.capture();WingLegends.restore(null);state.propertyDisplay.restore({enabled:true,field:'shell_thickness',materialRole:'single'});applyContour();const initial=WingLegends.getPalette(contourPaletteKey(contourValues()));WingLegends.setPalette('properties','inferno');state.propertyDisplay.restore({enabled:true,field:'beam_area',materialRole:'single'});applyContour();state.propertyDisplay.restore({enabled:true,field:'shell_thickness',materialRole:'single'});applyContour();const explicit=WingLegends.getPalette('properties');state.propertyDisplay.setEnabled(false);WingLegends.restore(saved);applyContour();return{initial,explicit};});assert.deepEqual(propertyPalette,{initial:'spectrum',explicit:'inferno'});checks.push('Shell thickness starts with the blue/green/red spectrum while an explicit property palette survives field changes.');
  await page.evaluate(()=>{

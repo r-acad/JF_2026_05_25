@@ -32,7 +32,7 @@ function source(){
   await page.evaluate(()=>{document.getElementById('auto-mesh').checked=false;document.getElementById('auto-save').checked=false;});await page.getByRole('button',{name:'Start new study',exact:true}).click();await page.waitForFunction(()=>state.autoMeshReady&&!state.workspaceBusy);
   assert(await page.evaluate(async text=>await loadReferenceSource({kind:'reference',name:'retained_103300.bdf',text,includes:[]}),source()));
   console.log('FE pick workflow: source loaded');
-  await page.locator('#tab-feedit').click();await operation('initialize');
+  await page.locator('#tab-utilsmenu').click();await page.locator('#tab-feedit').click();await operation('initialize');
   await page.getByRole('button',{name:'Top view',exact:true}).click();
   await page.evaluate(()=>{
    window.fePickEffects={showElement:0,showNode:0,inspectReserveFactor:0,refreshStressReport:0,requestSizingSections:0,rfCreate:0,rfEvaluate:0};
@@ -60,7 +60,7 @@ function source(){
   await page.evaluate(()=>{document.getElementById('inspect-entity').value='all';resetFEPickEffects();});await clickModel({element:9});await page.waitForFunction(()=>state.selectedElement!=null);
   const normalInspectEffects=await page.evaluate(()=>({...fePickEffects}));assert(normalInspectEffects.showElement>0&&normalInspectEffects.inspectReserveFactor>0,JSON.stringify(normalInspectEffects));
   checks.push('The ordinary Inspect element click still selects the element and invokes its reserve-factor inspection.');
-  await page.locator('#tab-feedit').click();await operation('cut');
+  await page.locator('#tab-utilsmenu').click();await page.locator('#tab-feedit').click();await operation('cut');
   assert.match(await panel.locator('[data-role=message-text]').innerText(),/103300/);
   await operation('parts');assert.equal(await panel.locator('[data-role=parts-summary] li').count(),2);
   await page.waitForFunction(()=>state.scene.meshes.some(m=>m.name.startsWith('fe-part-fill-')));

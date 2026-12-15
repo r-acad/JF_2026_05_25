@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### JFEM-Boxer surface pressures and resultants
+
+- Utils / PLOADS now plots pressure profiles on parallel section planes defined by a global normal, origin, count and signed step. The colored traces, optional pressure offsets and plane outlines follow the displayed geometry and persist in a Study.
+- Utils / PLOADS integrates PLOAD, PLOAD2 and surface PLOAD4 tractions to report net forces by element, total force and moment about an editable global reference point. The reference defaults to the FE origin.
+- Pressure, element force, total force and moment each have independent arrow, scale and value controls. The signed pressure contour and load case or pressure set selection remain available. Display / Loads&Constraints links to the new tab.
+
 ### Shell elements
 
 - CQUADR now respects the selected backend. The default uses the projected shell formulation, while explicit TACS uses its four-node shell residual. Adding a CQUADR no longer switches an entire model to TACS.

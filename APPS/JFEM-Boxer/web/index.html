@@ -59,6 +59,7 @@
   <link rel="stylesheet" href="mesh_quality_review.css">
   <link rel="stylesheet" href="form_help.css">
   <link rel="stylesheet" href="fe_edit.css">
+  <link rel="stylesheet" href="pressure_loads.css">
   <link rel="stylesheet" href="boxer_chat.css">
 </head>
 <body>
@@ -154,6 +155,93 @@
       <details id="imported-deck-info" hidden><summary id="imported-deck-title"></summary><p>Imported deck is authoritative. Review source cases in Loads → Cases and boundary conditions in Model → Constraints. These forms are read-only; selecting a case updates the loads and constraints in the viewport. Review properties in Display → Properties or Inspect; use Analysis, Sensitivity and Results normally. Read Nastran replaces the deck; New Study returns to generated geometry. Save Study embeds the complete source, including INCLUDE content. TOML describes generated lifting surfaces only.</p><ul id="imported-deck-warnings"></ul></details>
       <div id="form"><p class="muted">reading parameters&hellip;</p></div>
       <section id="panel-feedit" class="workspace-panel" data-workspace-panel="feedit" role="tabpanel" aria-labelledby="tab-feedit" hidden></section>
+      <section id="panel-ploads" class="workspace-panel" data-workspace-panel="ploads" role="tabpanel" aria-labelledby="tab-ploads" hidden>
+        <div class="parameter-heading"><h2>Surface pressure loads</h2></div>
+        <label class="display-control">Load case <select id="pload-case-select" aria-label="PLOAD load case" disabled></select></label>
+        <label class="display-control" id="pload-set-row" hidden>Pressure set
+          <select id="pload-set-select"></select>
+        </label>
+        <p id="pload-status" class="pick-note" role="status">Import a BDF with surface PLOAD, PLOAD2 or PLOAD4 entries to inspect its forces and moments.</p>
+        <p id="pload-warning" class="pick-note model-warning" hidden></p>
+        <div id="panel-pload" hidden>
+          <fieldset>
+            <legend>Viewport overlays</legend>
+            <div class="pload-grid">
+              <span>Quantity</span><span>Arrow</span><span>Value</span><span>Scale ×</span>
+              <label class="pload-pressure" for="show-pload-vectors">Pressure</label>
+              <input id="show-pload-vectors" type="checkbox" aria-label="Pressure vectors">
+              <input id="show-pload-values" type="checkbox" aria-label="Pressure values">
+              <input id="pload-vector-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Pressure arrow scale">
+              <label class="pload-force" for="show-pload-forces">Element force</label>
+              <input id="show-pload-forces" type="checkbox" aria-label="Element force vectors">
+              <input id="show-pload-force-values" type="checkbox" aria-label="Element force values">
+              <input id="pload-force-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Element force arrow scale">
+              <label class="pload-resultant" for="show-pload-resultant">Total force</label>
+              <input id="show-pload-resultant" type="checkbox" aria-label="Resultant force vector">
+              <input id="show-pload-resultant-values" type="checkbox" aria-label="Resultant force values">
+              <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Resultant force arrow scale">
+              <label class="pload-moment" for="show-pload-moment">Total moment</label>
+              <input id="show-pload-moment" type="checkbox" aria-label="Resultant moment vector">
+              <input id="show-pload-moment-values" type="checkbox" aria-label="Resultant moment values">
+              <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Resultant moment arrow scale">
+            </div>
+            <label class="layer pload-contour"><input id="show-pload-contour" type="checkbox"><span>Pressure color contour</span></label>
+          </fieldset>
+          <details id="pload-cuts">
+            <summary>Pressure sections</summary>
+            <div class="pload-cut-options">
+              <label><input id="show-pload-cuts" type="checkbox">Show pressure lines</label>
+              <label><input id="show-pload-cut-diagram" type="checkbox" checked>Offset by pressure</label>
+              <label><input id="show-pload-cut-planes" type="checkbox">Plane outlines</label>
+            </div>
+            <div class="pload-coordinates">
+              <label>Normal X<input type="number" step="any" id="pload-cut-nx" value="0" required></label>
+              <label>Normal Y<input type="number" step="any" id="pload-cut-ny" value="1" required></label>
+              <label>Normal Z<input type="number" step="any" id="pload-cut-nz" value="0" required></label>
+              <label>Origin X<input type="number" step="any" id="pload-cut-x" value="0" required></label>
+              <label>Origin Y<input type="number" step="any" id="pload-cut-y" value="0" required></label>
+              <label>Origin Z<input type="number" step="any" id="pload-cut-z" value="0" required></label>
+              <label>Planes<input type="number" min="1" max="200" step="1" id="pload-cut-count" value="1" required></label>
+              <label>Step<input type="number" step="any" id="pload-cut-step" value="1" required></label>
+              <label>Offset ×<input type="number" min="0.01" max="100" step="any" id="pload-cut-scale" value="1" required></label>
+            </div>
+            <div class="pload-reset"><span>Global XYZ · deck length units</span><button type="button" class="mini" id="pload-cut-reset">Reset sections</button></div>
+            <p class="pick-note">Color shows signed pressure. Offsets run perpendicular to the cut within each plane, using the same scale for all sections.</p>
+            <p id="pload-cut-status" class="pick-note" role="status" aria-live="polite"></p>
+          </details>
+          <fieldset id="pload-ref">
+            <legend>Moment reference · global XYZ</legend>
+            <div class="pload-coordinates">
+              <label>X<input type="number" step="any" id="pload-ref-x" value="0" required></label>
+              <label>Y<input type="number" step="any" id="pload-ref-y" value="0" required></label>
+              <label>Z<input type="number" step="any" id="pload-ref-z" value="0" required></label>
+            </div>
+            <div class="pload-reset"><span>Deck length units</span><button type="button" class="mini" id="pload-reset-reference">Reset to origin</button></div>
+          </fieldset>
+          <fieldset id="pload-totals">
+            <legend>Resultant · global axes</legend>
+            <table id="pload-summary" aria-label="Total force and moment">
+              <thead><tr><th>Axis</th><th class="pload-resultant">Force</th><th class="pload-moment">Moment</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="pick-note">Source units of force and force × length. Totals include all loaded faces in the selection, including hidden elements, on the undeformed model.</p>
+          </fieldset>
+          <details id="pload-element-details">
+            <summary>Element forces <span id="pload-element-count"></span></summary>
+            <input id="pload-element-filter" type="search" aria-label="Filter by element ID" placeholder="Find element or face…">
+            <div class="pload-scroll">
+              <table id="pload-elements" aria-label="Element force components">
+                <thead><tr><th>EID</th><th>Fx</th><th>Fy</th><th>Fz</th><th>|F|</th></tr></thead><tbody></tbody>
+              </table>
+            </div>
+            <div class="pload-pager">
+              <button id="pload-previous" type="button" class="mini">Previous</button>
+              <span id="pload-page"></span>
+              <button id="pload-next" type="button" class="mini">Next</button>
+            </div>
+          </details>
+        </div>
+      </section>
       <section id="panel-material-allowables" class="workspace-panel" data-workspace-panel="material" role="tabpanel" aria-labelledby="tab-material" hidden></section>
       <section class="workspace-panel" data-workspace-panel="cases" data-imported-only role="tabpanel" aria-labelledby="tab-cases" hidden><div id="imported-cases" hidden></div></section>
       <section class="workspace-panel" data-workspace-panel="supports" data-imported-only role="tabpanel" aria-labelledby="tab-supports" hidden><div id="imported-supports" hidden></div></section>
@@ -204,9 +292,10 @@
 
       <section id="panel-displayloads" class="workspace-panel display-pane" data-workspace-panel="displayloads" role="tabpanel" aria-labelledby="tab-displayloads" hidden>
         <div class="parameter-heading"><h2>Loads&amp;Constraints</h2></div>
-        <p class="pick-note">Display applied forces, moments, aerodynamic pressures, connections and constraints. These controls change only the view.</p>
+        <p class="pick-note">Display applied forces, moments, connections and constraints. Surface pressures and resultants are in Utils → PLOADS.</p>
         <label class="display-control">Load case <select id="load-case-select" aria-label="Displayed load case"></select></label>
         <div class="hud-row"><button class="mini" data-workspace-target="cases">Define load cases</button><button class="mini" data-workspace-target="supports">Define constraints</button></div>
+        <button class="mini" data-workspace-target="ploads">Open PLOADS</button>
         <div id="load-constraint-layers"></div>
         <fieldset id="panel-vlm-view"><legend>Applied loads and aerodynamic results</legend>
         <select id="vlm-case-select" aria-label="VLM load case" hidden></select>
@@ -753,6 +842,8 @@
 <script src="plan_view_window.js" defer></script>
 <script src="support_glyphs.js" defer></script>
 <script src="load_glyphs.js" defer></script>
+<script src="pressure_sections.js" defer></script>
+<script src="pressure_loads.js" defer></script>
 <script src="vlm_deformation.js" defer></script>
 <script src="scene_lighting.js" defer></script>
 <script src="transparency.js" defer></script>

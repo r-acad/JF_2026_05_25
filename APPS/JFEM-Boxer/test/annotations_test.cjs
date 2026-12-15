@@ -95,5 +95,24 @@ controls.set('show-global-axis-labels',{checked:true});annotations.render(true);
 assert.deepEqual([...annotations.stats.globalAxesShown].sort(),['x','y','z']);
 for(const text of ['x','y','z'])assert(drawing.some(item=>item.text===text),'Global axis label '+text+' is actually painted');
 controls.get('show-global-axis-labels').checked=false;annotations.render(true);assert.equal(annotations.stats.shown,0);
+// Numerical PLOAD overlays work without vectors, ordinary labels or FE IDs.
+const loads = ["ΣF 12", "ΣM 4", "p 3", "F 12", "p 8"].map((text,id) =>
+  ({kind:"pload",id,point:[0,0,0],text,color:"#eaeaea"}));
+state.root = new B.TransformNode("model",scene);
+state.pressureDisplay = {hasLabels:()=>true,labels(p){assert.equal(p,positions);return loads;}};
+annotations.render(true);
+assert.equal(annotations.stats.eligible,5);
+assert.deepEqual(annotations.stats.ploadValuesShown,["ΣF 12","ΣM 4","p 3","F 12"],"reserve space for resultants before crowded face labels");
+assert.deepEqual(drawing.map(label=>label.text),annotations.stats.ploadValuesShown);
+assert.equal(new Set(drawing.map(label=>label.x+","+label.y)).size,4,"coincident values occupy separate positions");
+assert.match(controls.get("id-label-status").textContent,/4 \/ 5 labels shown/);
+const originalX=drawing[0].x;
+state.root.position.x=.5;scene.render();annotations.render(true);
+assert.notEqual(drawing[0].x,originalX,"values follow the model transform");
+state.pressureDisplay.hasLabels=()=>false;
+annotations.render(true);
+assert.deepEqual(annotations.stats.ploadValuesShown,[]);
+assert.equal(controls.get("id-label-status").textContent,"");
+assert.equal(drawing.length,0);
 annotations.dispose();assert(overlay.removed);scene.dispose();engine.dispose();
 console.log("Annotation checks passed: typed IDs/colors, visible entities, luminous selection/ID, deformation, toggles, overlap status, resized projection and disposal.");

@@ -245,7 +245,7 @@
     canvas.parentElement.appendChild(overlay);
     const ctx = overlay.getContext("2d"), screen = new B.Vector3(), world = new B.Vector3();
     let dirty = true, lastKey = "", lastData = null, lastPositions = null, lastTime = -Infinity;
-    let lastStatus = "", stats = { shown: 0, eligible: 0, occluded: 0, selected: null };
+    let lastStatus = "", stats = { shown: 0, eligible: 0, occluded: 0, selected: null, ploadValuesShown: [] };
     const control = (id) => doc.getElementById(id);
     const invalidate = () => { dirty = true; };
     function legend() {
@@ -265,6 +265,8 @@
       const showPanels=control("show-panel-ids")?.checked!==false&&(!!state.panelView||!!state.panelExplosion?.active&&state.panelExplosion.by!=="property");
       const showForceValues=!!control("show-support-force-values")?.checked,showMomentValues=!!control("show-support-moment-values")?.checked;
       const showReactions=showForceValues||showMomentValues;
+      const showPloads = !!state.pressureDisplay?.hasLabels?.();
+      const ploadWorld = showPloads && state.root?.computeWorldMatrix?.();
       const showCoordinates=!!control('show-coordinate-labels')?.checked;
       const showGlobalAxes=!!control('show-global-axis-labels')?.checked;
       const showRbe3Dofs=!!control('show-rbe3-dofs')?.checked;
@@ -277,7 +279,7 @@
       const occluders = opaqueOccluders(scene);
       const occluderKey = occluders.map((mesh) => mesh.uniqueId + ":" + Array.from(mesh.computeWorldMatrix().m).join(",")).join(";");
       const key = [width, height, showNodes, showElements, showRibs, showStringers, showPanels, showForceValues,showMomentValues,showCoordinates,showGlobalAxes,showRbe3Dofs,showSprings,showActuators,showMaterialAxes,state.selectedCoordinate, size, state.selectedElement,
-        occluderKey, ...scene.getTransformMatrix().m, ...Array.from(state.layers, ([, layer]) => +layer.visible)].join("|");
+        showPloads, ploadWorld?.m, occluderKey, ...scene.getTransformMatrix().m, ...Array.from(state.layers, ([, layer]) => +layer.visible)].join("|");
       const now = performance.now();
       if (!force && (!dirty && key === lastKey && state.data === lastData && positions === lastPositions || now - lastTime < 30)) return;
       lastTime = now; lastKey = key; lastData = state.data; lastPositions = positions; dirty = false;
@@ -286,28 +288,28 @@
         overlay.width = Math.round(width * ratio); overlay.height = Math.round(height * ratio);
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height);
-      stats = { shown: 0, eligible: 0, occluded: 0, selected: null };
+      stats = { shown: 0, eligible: 0, occluded: 0, selected: null, ploadValuesShown: [] };
       if (!positions || !width || !height) { setStatus(""); return; }
       const renderWidth = engine.getRenderWidth(), renderHeight = engine.getRenderHeight();
       const viewport = camera.viewport.toGlobal(renderWidth, renderHeight), matrix = scene.getTransformMatrix();
-      const project = (point) => {
+      const projectInWorld = (point, transform) => {
         world.copyFromFloats(...point);
-        B.Vector3.ProjectToRef(world, B.Matrix.IdentityReadOnly, matrix, viewport, screen);
+        B.Vector3.ProjectToRef(world, transform, matrix, viewport, screen);
         if (!Number.isFinite(screen.x + screen.y + screen.z) || screen.z < 0 || screen.z > 1) return null;
         return { x: screen.x * width / renderWidth, y: screen.y * height / renderHeight, z: screen.z };
       };
+      const project = point => projectInWorld(point, B.Matrix.IdentityReadOnly);
       const boxes = new Map(), cellSize = 48;
       let occlusion = null;
       const depthIndex = () => occlusion || (occlusion = buildOcclusionIndex(B, occluders, camera, matrix, viewport, width, height, renderWidth, renderHeight, state.diag || 1));
       function occupied(rect, insert = false) {
-        let hit = false;
         for (let x = Math.floor(rect.x / cellSize); x <= Math.floor((rect.x + rect.w) / cellSize); x++)
           for (let y = Math.floor(rect.y / cellSize); y <= Math.floor((rect.y + rect.h) / cellSize); y++) {
             const key = x + ":" + y, bucket = boxes.get(key) || [];
             if (insert) { bucket.push(rect); boxes.set(key, bucket); }
-            else for (const b of bucket) if (rect.x < b.x + b.w && rect.x + rect.w > b.x && rect.y < b.y + b.h && rect.y + rect.h > b.y) hit = true;
+            else for (const b of bucket) if (rect.x < b.x + b.w && rect.x + rect.w > b.x && rect.y < b.y + b.h && rect.y + rect.h > b.y) return true;
           }
-        return hit;
+        return false;
       }
       function badge(text, point, color, picked = false, candidate = null) {
         ctx.font = (picked ? "bold " : "") + (picked ? size + 2 : size) + "px Segoe UI, sans-serif";
@@ -322,11 +324,18 @@
           }lines.push(current);
         }
         const w = Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width))) + 10, lineHeight=size+(picked?5:3),firstHeight=size+(picked?12:7),h=firstHeight+(lines.length-1)*lineHeight;
-        const rect = { x: Math.max(2, Math.min(width - w - 2, point.x + 5)), y: Math.max(2, Math.min(height - h - 2, point.y - h - 3)), w, h };
-        if (!picked && occupied(rect)) return false;
-        // Coordinate definitions are reference overlays. Their shared origin
-        // may lie inside a closed shell although the defining axes are visible.
-        if (candidate && !['coordinate','global-axis'].includes(candidate.kind) && depthIndex().isOccluded(candidate, point)) { if (!picked) stats.occluded++; return false; }
+        const rectAt = (x, y) => ({ x: Math.max(2, Math.min(width - w - 2, x)), y: Math.max(2, Math.min(height - h - 2, y)), w, h });
+        let rect = rectAt(point.x + 5, point.y - h - 3);
+        if (!picked && occupied(rect)) {
+          if (candidate?.kind !== "pload") return false;
+          // With arrows off, pressure and force share a face centre, and the
+          // resultant force and moment can share the same reference point.
+          rect = [rectAt(point.x + 5, point.y + 3), rectAt(point.x - w - 5, point.y - h - 3),
+            rectAt(point.x - w - 5, point.y + 3)].find(box => !occupied(box));
+          if (!rect) return false;
+        }
+        // Reference axes and load overlays can originate inside a closed shell.
+        if (candidate && !['coordinate','global-axis','pload'].includes(candidate.kind) && depthIndex().isOccluded(candidate, point)) { if (!picked) stats.occluded++; return false; }
         occupied({ x: rect.x - 2, y: rect.y - 2, w: rect.w + 4, h: rect.h + 4 }, true);
         ctx.fillStyle = picked ? "#251d08" : "#08121ee8"; ctx.fillRect(rect.x, rect.y, w, h);
         ctx.strokeStyle = color; ctx.lineWidth = picked ? 2 : .65; ctx.strokeRect(rect.x, rect.y, w, h);
@@ -388,7 +397,21 @@
       let coordinateSelected=false;
       if(pickedCoordinate){const point=project(pickedCoordinate.point);if(point)coordinateSelected=badge(pickedCoordinate.text,point,COLORS.selected,true,pickedCoordinate);}
       const coordinateGroups=showCoordinates?WingModelEntities.coordinateLabelGroups(coordinateLabels):[];
-      if (showNodes || showElements || showRibs || showStringers || showPanels || showReactions || showCoordinates || showGlobalAxes || showRbe3Dofs || showSprings || showActuators || showMaterialAxes) {
+      // The load display supplies resultants first. Reserve their space before
+      // placing individual face values and ordinary depth-sorted annotations.
+      if (showPloads) {
+        for (const item of state.pressureDisplay.labels(positions)) {
+          const point = projectInWorld(item.point, ploadWorld || B.Matrix.IdentityReadOnly);
+          if (!point || point.x < 0 || point.x > width || point.y < 0 || point.y > height) continue;
+          stats.eligible++;
+          if (badge(item.text, point, item.color, false, item)) {
+            stats.shown++;
+            stats.ploadValuesShown.push(item.text);
+          }
+        }
+      }
+      const showOther = showNodes || showElements || showRibs || showStringers || showPanels || showReactions || showCoordinates || showGlobalAxes || showRbe3Dofs || showSprings || showActuators || showMaterialAxes;
+      if (showOther) {
         const materialLabels=showMaterialAxes?(state.materialAxisLabels||[]).filter(row=>{const el=state.elements.get(row.id);return el&&visibleElement(state,el);}).map(row=>({kind:'material-axis',id:row.id,ownEids:[row.id],point:displayedPoint(state,row.id,centroid(positions,row.nodes)),text:row.text,color:'#ffbfc6'})):[];
         const candidates = [...(showGlobalAxes?state.globalAxes||[]:[]),...materialLabels,...actuatorLabels,...springLabels,...(globalThis.WingRbe3Labels?.candidates(state,positions,showRbe3Dofs)||[]),...coordinateGroups,...(showReactions?supportValueCandidates(state,showForceValues,showMomentValues):[]),...panelLabelCandidates(state,positions,showPanels),...labelCandidates(state, positions, showNodes, showElements),
           ...physicalLabelCandidates(state, positions, showRibs, showStringers)]
@@ -396,7 +419,7 @@
           .map((candidate) => ({ ...candidate, screen: project(candidate.point) }))
           .filter((item) => item.screen && item.screen.x >= 0 && item.screen.x <= width && item.screen.y >= 0 && item.screen.y <= height)
           .sort((a, b) => (b.kind==='global-axis')-(a.kind==='global-axis') || (b.kind==='panel')-(a.kind==='panel') || a.screen.z - b.screen.z);
-        stats.eligible = candidates.length;
+        stats.eligible += candidates.length;
         stats.panelsShown=[];
         stats.supportValuesShown=[];
         stats.springPropertiesShown=[];
@@ -410,6 +433,8 @@
           if (badge(item.text, item.screen, item.color, false, item)){stats.shown++;if(item.kind==='global-axis')stats.globalAxesShown.push(item.text);if(item.kind==='material-axis')stats.materialAxesShown.push(item.id);if(item.kind==='panel')stats.panelsShown.push(item.id);if(item.kind==='reaction')stats.supportValuesShown.push(item.text);if(item.kind==='spring-label')stats.springPropertiesShown.push(item.id);if(item.kind==='actuator-label')stats.actuatorStiffnessShown.push(item.id);if(item.kind==='coordinate')stats.coordinateSystemsShown.push(...(item.ids||[item.id]));}
         }
         stats.occlusion = occlusion && occlusion.metrics;
+      }
+      if (showOther || showPloads) {
         setStatus(stats.shown + " / " + stats.eligible + " labels shown" + (stats.occluded ? " · labels behind opaque surfaces omitted" : "") + (stats.shown + stats.occluded < stats.eligible ? " · zoom in to separate overlapping labels" : ""));
       } else setStatus("");
     }

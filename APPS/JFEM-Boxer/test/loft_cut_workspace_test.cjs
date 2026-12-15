@@ -4,7 +4,10 @@ const view=controls=>({controls,layers:{},camera:{target:[0,0,0],alpha:0,beta:1,
 let checks=0;
 for(const n of ['1','10','200'])for(const enabled of [true,false]){
  const controls={'show-loft-cuts':enabled,'loft-cut-count':n,'loft-cut-color':'#ff4080','show-reference-loft-cuts':!enabled,'reference-loft-cut-color':'#ff40d8'},saved=W.completeView(view(controls),null);
- assert.deepEqual(saved.controls,{'show-fuel-tank':true,...controls});checks++;
+ // A sparse Study also receives the current Loads&Constraints defaults.
+ assert.deepEqual(saved.controls,{'show-fuel-tank':true,'support-force-diameter':'0',
+   'show-support-fx':true,'show-support-fy':true,'show-support-fz':true,
+   'show-support-mx':true,'show-support-my':true,'show-support-mz':true,...controls});checks++;
  const nodes={'show-loft-cuts':{checked:!enabled},'loft-cut-count':{value:'99'},'loft-cut-color':{value:'#00ffff'},'show-reference-loft-cuts':{checked:enabled},'reference-loft-cut-color':{value:'#000000'}};
  W.applyControls({getElementById:id=>nodes[id]},saved.controls);
  assert.equal(nodes['show-loft-cuts'].checked,enabled);assert.equal(nodes['loft-cut-count'].value,n);assert.equal(nodes['loft-cut-color'].value,'#ff4080');assert.equal(nodes['show-reference-loft-cuts'].checked,!enabled);assert.equal(nodes['reference-loft-cut-color'].value,'#ff40d8');checks++;
