@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Shared Julia installation
+
+- Setup can now build a compact shared image with 10 GiB available. Full training retains its 16 GiB threshold. Compatible images are reused, and custom training cases continue to request the full build.
+- The installer checks Windows commit headroom and Linux container memory limits, logs build measurements, and keeps normal Julia loading available on low-memory machines.
+- Compact setup builds the solver and web libraries first, then prepares and verifies Boxer's package cache against that image.
+- JFEM now loads AlgebraicMultigrid when the iterative solver needs it, reducing startup and compact image compilation work for direct solves.
+- The iterative preconditioner now receives the sparse matrix format expected by AlgebraicMultigrid, including for symmetric matrices stored as one triangle.
+
 ### JFEM-Boxer Global Forces
 
 - Utils / Global Forces replaces PLOADS. Inspect all supported static mechanical loads or select an individual card type for each imported load case. The totals and per-type table use a common editable moment reference at the FE origin by default.

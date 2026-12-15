@@ -4,7 +4,6 @@ using LinearAlgebra
 using SparseArrays
 using Statistics
 using IterativeSolvers
-using AlgebraicMultigrid
 using KrylovKit
 using Dates
 using StaticArrays

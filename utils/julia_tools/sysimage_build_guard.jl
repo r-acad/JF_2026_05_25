@@ -2,10 +2,15 @@
 module JFEMSysimageBuildGuard
 
 using TOML
+include("sysimage_memory.jl")
+using .JFEMSysimageMemory: BasicJobLimits, JobIOCounters, ExtendedJobLimits,
+    windows_commit_available, peak_job_commit, linux_cgroup_limits
 
 const GIB = UInt64(1024)^3
 const MINIMUM_AVAILABLE = 16GIB
 const MINIMUM_RESERVE = 2GIB
+const COMPACT_MINIMUM = 10GIB
+const COMPACT_RESERVE = GIB
 
 struct BuildUnavailable <: Exception
     reason::Symbol
@@ -20,8 +25,11 @@ function memory_snapshot()
         available = UInt64(Sys.free_memory())
         total = UInt64(Sys.total_memory())
         total > 0 && available <= total || return nothing
-        return (; available, total)
-    catch
+        physical = (; available, total)
+        bounded = something(linux_cgroup_limits(; physical), physical)
+        return (; bounded..., commit=windows_commit_available())
+    catch failure
+        failure isa InterruptException && rethrow()
         return nothing
     end
 end
@@ -29,33 +37,19 @@ end
 function sample_memory(probe)
     try
         probe()
-    catch
+    catch failure
+        failure isa InterruptException && rethrow()
         nothing
     end
 end
 
 gibibytes(bytes) = string(round(bytes / GIB; digits=1), " GiB")
-# MEMORYSTATUSEX reports the calling process's remaining commit capacity.
-struct WindowsMemoryStatus
-    length::UInt32
-    load::UInt32
-    physical_total::UInt64
-    physical_available::UInt64
-    commit_limit::UInt64
-    commit_available::UInt64
-    virtual_total::UInt64
-    virtual_available::UInt64
-    extended_virtual_available::UInt64
-end
 
 function print_build_resources(io, directory)
     snapshot = memory_snapshot()
     isnothing(snapshot) || println(io, "Available physical memory: ", gibibytes(snapshot.available))
-    if Sys.iswindows()
-        info = Ref(WindowsMemoryStatus(sizeof(WindowsMemoryStatus),0,0,0,0,0,0,0,0))
-        ok = ccall((:GlobalMemoryStatusEx,"kernel32"), Cint, (Ref{WindowsMemoryStatus},), info)
-        ok != 0 && println(io, "Available Windows commit headroom: ", gibibytes(info[].commit_available))
-    end
+    commit = windows_commit_available()
+    isnothing(commit) || println(io, "Available Windows commit headroom: ", gibibytes(commit))
     free_disk = try
         Base.Filesystem.diskstat(directory).available
     catch
@@ -64,38 +58,41 @@ function print_build_resources(io, directory)
     isnothing(free_disk) || println(io, "Available disk space on the image volume: ", gibibytes(free_disk))
 end
 
-memory_reserve(snapshot) = max(MINIMUM_RESERVE, snapshot.total ÷ 10)
-
-# These layouts follow JOBOBJECT_EXTENDED_LIMIT_INFORMATION. UInt gives the
-# platform SIZE_T/ULONG_PTR layout used by the supported Windows Julia runtime.
-struct BasicJobLimits
-    process_time::Int64
-    job_time::Int64
-    flags::UInt32
-    minimum_working_set::UInt
-    maximum_working_set::UInt
-    active_process_limit::UInt32
-    affinity::UInt
-    priority_class::UInt32
-    scheduling_class::UInt32
+# A compact build omits analysis traces. Keep the larger allowance for
+# workloads that compile the solver, sensitivity, HTTP and VLM examples.
+function minimum_available(profile)
+    profile == :compact && return COMPACT_MINIMUM
+    profile == :full && return MINIMUM_AVAILABLE
+    throw(ArgumentError("Unknown sysimage profile $profile"))
 end
 
-struct JobIOCounters
-    read_operations::UInt64
-    write_operations::UInt64
-    other_operations::UInt64
-    read_bytes::UInt64
-    write_bytes::UInt64
-    other_bytes::UInt64
+memory_reserve(snapshot, profile=:full) = profile == :compact ? COMPACT_RESERVE :
+    max(MINIMUM_RESERVE, snapshot.total ÷ 10)
+
+function check_memory(snapshot, profile; directory="")
+    starting = isempty(directory)
+    isnothing(snapshot) && throw(BuildUnavailable(:memory_unknown,
+        "Available memory could not be measured", directory))
+    threshold = starting ? max(minimum_available(profile), memory_reserve(snapshot,profile)) :
+        memory_reserve(snapshot,profile)
+    stage = starting ? "Starting the $profile image" : "Continuing the $profile image"
+    snapshot.available >= threshold || throw(BuildUnavailable(:low_memory,
+        "$stage requires $(gibibytes(threshold)) available. Detected $(gibibytes(snapshot.available)).", directory))
+    commit = get(snapshot,:commit,nothing)
+    if !isnothing(commit) && commit < threshold
+        throw(BuildUnavailable(:low_commit,
+            "$stage requires $(gibibytes(threshold)) of commit headroom. Detected $(gibibytes(commit)).", directory))
+    end
+    nothing
 end
 
-struct ExtendedJobLimits
-    basic::BasicJobLimits
-    io::JobIOCounters
-    process_memory::UInt
-    job_memory::UInt
-    peak_process_memory::UInt
-    peak_job_memory::UInt
+function choose_profile(snapshot, requested=:auto)
+    requested == :auto || return requested
+    isnothing(snapshot) && return :compact  # run_build rejects unmeasurable memory
+    commit = get(snapshot,:commit,nothing)
+    required=max(MINIMUM_AVAILABLE,memory_reserve(snapshot))
+    snapshot.available >= required && (isnothing(commit) || commit >= required) ?
+        :full : :compact
 end
 
 mutable struct OwnedBuild
@@ -186,18 +183,19 @@ function close_owned_build!(owned)
 end
 
 """Run one owned compiler tree, stopping it if available memory becomes low."""
-function run_build(command; log_root, memory_probe=memory_snapshot, sample_interval=1.)
+function run_build(command; log_root, memory_probe=memory_snapshot, profile=:full,
+                   sample_interval=profile == :compact ? 0.25 : 1.)
     initial = sample_memory(memory_probe)
-    initial === nothing && throw(BuildUnavailable(:memory_unknown,
-        "Available memory could not be measured", ""))
-    initial.available >= MINIMUM_AVAILABLE || throw(BuildUnavailable(:low_memory,
-        "Available memory is $(gibibytes(initial.available)); image creation needs $(gibibytes(MINIMUM_AVAILABLE)) of free memory", ""))
-
+    check_memory(initial,profile)
     mkpath(log_root)
     directory = mktempdir(log_root; prefix="setup_", cleanup=false)
     log_path = joinpath(directory, "compiler.log")
     status = Dict{String,Any}("status"=>"starting", "initial_available_bytes"=>initial.available,
-        "minimum_available_bytes"=>MINIMUM_AVAILABLE, "reserve_bytes"=>memory_reserve(initial))
+        "profile"=>string(profile), "lowest_available_bytes"=>initial.available,
+        "minimum_available_bytes"=>minimum_available(profile), "reserve_bytes"=>memory_reserve(initial,profile))
+    if !isnothing(get(initial,:commit,nothing))
+        status["initial_commit_available_bytes"] = status["lowest_commit_available_bytes"] = initial.commit
+    end
     started = time()
     owned = nothing
     try
@@ -207,10 +205,13 @@ function run_build(command; log_root, memory_probe=memory_snapshot, sample_inter
             status["status"] = "running"
             while process_running(owned.process)
                 current = sample_memory(memory_probe)
-                current === nothing && throw(BuildUnavailable(:memory_unknown,
-                    "Memory monitoring became unavailable", directory))
-                current.available >= memory_reserve(current) || throw(BuildUnavailable(:low_memory,
-                    "Available memory fell below $(gibibytes(memory_reserve(current))) while creating the image", directory))
+                if !isnothing(current)
+                    status["lowest_available_bytes"] = min(status["lowest_available_bytes"],current.available)
+                    if !isnothing(get(current,:commit,nothing))
+                        status["lowest_commit_available_bytes"] = min(get(status,"lowest_commit_available_bytes",current.commit),current.commit)
+                    end
+                end
+                check_memory(current,profile; directory)
                 sleep(sample_interval)
             end
             success(owned.process) || throw(BuildUnavailable(:compiler_failed,
@@ -224,7 +225,11 @@ function run_build(command; log_root, memory_probe=memory_snapshot, sample_inter
         failure isa BuildUnavailable && rethrow()
         throw(BuildUnavailable(:compiler_failed, sprint(showerror, failure), directory))
     finally
-        owned === nothing || close_owned_build!(owned)
+        if owned !== nothing
+            peak = peak_job_commit(owned.job)
+            isnothing(peak) || (status["peak_job_commit_bytes"] = peak)
+            close_owned_build!(owned)
+        end
         status["elapsed_seconds"] = time() - started
         open(joinpath(directory, "status.toml"), "w") do io
             TOML.print(io, status)

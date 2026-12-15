@@ -1278,6 +1278,30 @@ end
     return free_dofs, fixed_dofs
 end
 
+# Loading AMG also loads LinearSolve and its extensions. Keep that graph
+# out of ordinary direct solves and the compact startup image. The whole
+# solve must see the newly loaded preconditioner methods on the first call.
+function _iterative_amg_solve(K_sym, F_ff, diagnostics)
+    amg = Base.require(@__MODULE__, :AlgebraicMultigrid)
+    Base.invokelatest() do
+        log_msg("[SOLVER] Computing Preconditioner (Smoothed Aggregation)...")
+        # AMG requires a CSC matrix. Reuse storage for an already symmetric
+        # matrix and honor the selected triangle when only one side is stored.
+        K_amg = issymmetric(parent(K_sym)) ? parent(K_sym) : sparse(K_sym)
+        ml = amg.smoothed_aggregation(K_amg)
+        P = amg.aspreconditioner(ml)
+        log_msg("[SOLVER] Solving Linear System (CG + AMG)...")
+        try
+            diagnostics["linear_solver"]["backend"] = "iterative_cg_amg"
+            cg(K_sym, F_ff; reltol=1e-8, maxiter=5000, Pl=P)
+        catch e
+            log_msg("[SOLVER] CG Failed ($e). Trying MINRES...")
+            diagnostics["linear_solver"]["backend"] = "iterative_minres"
+            minres(K_sym, F_ff; reltol=1e-8, maxiter=5000)
+        end
+    end
+end
+
 @solver_stage "constraints_linear_solve" "Constraints and linear equilibrium" function apply_bc_and_solve(K, ndof, model, id_map, F_applied, node_R, rbe3_map, max_elem_stiff, orig_diag;
                             linear_cache=nothing, unsymmetric::Bool=false, autospc_matrix=K,
                             enforced_overrides=Dict{Int,Float64}())
@@ -1797,18 +1821,7 @@ end
         # Ensure perfect symmetry for iterative solver
         K_sym = Symmetric(K_ff)
         diagnostics["linear_solver"]["strategy"] = "iterative"
-        log_msg("[SOLVER] Computing Preconditioner (Smoothed Aggregation)...")
-        ml = smoothed_aggregation(K_sym)
-        P = aspreconditioner(ml)
-        log_msg("[SOLVER] Solving Linear System (CG + AMG)...")
-        u_ff = try
-            diagnostics["linear_solver"]["backend"] = "iterative_cg_amg"
-            cg(K_sym, F_ff; reltol=1e-8, maxiter=5000, Pl=P)
-        catch e
-            log_msg("[SOLVER] CG Failed ($e). Trying MINRES...")
-            diagnostics["linear_solver"]["backend"] = "iterative_minres"
-            minres(K_sym, F_ff; reltol=1e-8, maxiter=5000)
-        end
+        u_ff = _iterative_amg_solve(K_sym, F_ff, diagnostics)
     end
 
     diagnostics["bc_partition"]["unconstrained_dofs"] = length(free_dofs) + length(inactive_dofs)

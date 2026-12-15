@@ -1,15 +1,7 @@
 module JFEMSharedPrecompileWorkloads
 using HTTP, MsgPack
 
-const SHARED_PACKAGES = [:OpenJFEM, :HTTP, :MsgPack, :JSON, :WingFEGen, :Pkg]
-
-function required_packages(; find_package=Base.find_package)
-    for package in SHARED_PACKAGES
-        find_package(String(package)) === nothing &&
-            error("Shared sysimage requires $package; run setup in the complete repository")
-    end
-    return copy(SHARED_PACKAGES)
-end
+include("shared_image_packages.jl")
 
 """Warm the production request contract; failed routes or analyses abort the build."""
 function exercise_pandeator(handler, decks)

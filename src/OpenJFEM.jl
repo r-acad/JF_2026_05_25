@@ -1,9 +1,7 @@
 module OpenJFEM
 
-# Eager `using` of every external dep so the precompile cache image bakes
-# them in. First `using OpenJFEM` after precompile is a few seconds;
-# subsequent sessions pull straight from the cache instead of re-parsing
-# HDF5 / KrylovKit / ForwardDiff / AlgebraicMultigrid / WriteVTK / ...
+# Keep common dependencies in the precompile cache. The large-system
+# iterative solver loads AlgebraicMultigrid only when selected.
 using LinearAlgebra
 using SparseArrays
 using Statistics
@@ -15,7 +13,6 @@ using HDF5
 using WriteVTK
 using KrylovKit
 using IterativeSolvers
-using AlgebraicMultigrid
 using ForwardDiff
 using PrecompileTools
 

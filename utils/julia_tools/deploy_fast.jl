@@ -275,36 +275,32 @@ function deploy_main(args=ARGS)
     println("  threads: ", Threads.nthreads())
     println()
 
-    old_env = Dict{String,Union{Nothing,String}}()
-    try
-        _setenv_preserving!(old_env, "JFEM_PRECOMPILE_WORKLOAD", "true")
-        _setenv_preserving!(old_env, "JFEM_PRECOMPILE_BDF", join(decks, ";"))
-        _setenv_preserving!(old_env, "JFEM_PRECOMPILE_FLAGS", flags)
-        _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_WORKLOAD", "true")
-        _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_BDF", join(decks, ";"))
-        _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_FLAGS", flags)
-        _setenv_preserving!(old_env, "JFEM_SUPPRESS_THREAD_HINT", "1")
-
-        if isempty(sysimage)
+    if !isempty(sysimage)
+        # PackageCompiler prepares dependencies in its own child process.
+        # The execution file already trains all selected decks and app routes.
+        # Keeping an extra loaded solver and package precompiler alive here
+        # adds to the high-water mark without adding any training coverage.
+        GC.gc(true)
+        _maybe_build_sysimage(sysimage, decks, flags, install_packagecompiler)
+    else
+        old_env = Dict{String,Union{Nothing,String}}()
+        try
+            _setenv_preserving!(old_env, "JFEM_PRECOMPILE_WORKLOAD", "true")
+            _setenv_preserving!(old_env, "JFEM_PRECOMPILE_BDF", join(decks, ";"))
+            _setenv_preserving!(old_env, "JFEM_PRECOMPILE_FLAGS", flags)
+            _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_WORKLOAD", "true")
+            _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_BDF", join(decks, ";"))
+            _setenv_preserving!(old_env, "JFEM_SOL105_PRECOMPILE_FLAGS", flags)
+            _setenv_preserving!(old_env, "JFEM_SUPPRESS_THREAD_HINT", "1")
             println("Instantiating dependencies and refreshing the requested package workload...")
             refresh_deployment_precompile!(Base.PkgId(
                 Base.UUID("5f27aa24-1c38-4f48-8d29-0194396c76b2"), "OpenJFEM"))
-        else
-            # The image's execution script runs every requested deck below. Reuse
-            # current package caches instead of rebuilding them immediately after
-            # setup; Pkg still compiles missing or stale package sources normally.
-            println("Instantiating dependencies and reusing current package caches...")
-            Pkg.instantiate(;allow_autoprecomp=false)
-            Pkg.precompile()
+            println("Verifying package load...")
+            @eval using OpenJFEM
+        finally
+            _restore_env!(old_env)
         end
-
-        println("Verifying package load...")
-        @eval using OpenJFEM
-    finally
-        _restore_env!(old_env)
     end
-
-    _maybe_build_sysimage(sysimage, decks, flags, install_packagecompiler)
 
     println()
     println("OpenJFEM fast deployment complete.")

@@ -23,11 +23,17 @@ workers provide the same features through ordinary Julia loading.
 Each app also has its own `Windows/`, `Linux/` and `Mac/` launcher folders
 under [`APPS/`](APPS/README.md). Only the shared setup launchers live at the repository root. Run setup again after a Julia or dependency update to check the packages.
 
-No image-build decision is required during normal installation. When a build
-can proceed, it may take an hour or longer; keep the console open. If setup uses
-the automatic fallback, app startup and the first calculation may compile Julia
-code. Later calculations reuse the running process and package cache. See your
-OS guide for repair and the explicit `--no-sysimage` option.
+If there is no compatible image, setup chooses a build using **available**
+memory after the package checks. With at least 16 GiB it can run the full
+solver and application training. With 10 to under 16 GiB it can build a compact
+image on one thread and prepare Boxer's package cache separately. With less headroom it keeps
+ordinary Julia loading. These thresholds apply to image creation only.
+Windows commit headroom and Linux container limits can also affect the choice.
+
+Keep the console open during setup. A full build can take an hour or longer.
+The first calculation may compile additional code, especially with a compact
+image or normal package loading. See [shared image options](utils/julia_tools/README.md#shared-image-workloads)
+for manual profile selection, diagnostics and the explicit `--no-sysimage` option.
 
 | Application | Purpose |
 | --- | --- |

@@ -7,6 +7,9 @@ using Libdl
 using SHA
 include("sysimage_provenance.jl")
 include("sysimage_build_guard.jl")
+include("sysimage_publication.jl")
+const Guard=JFEMSysimageBuildGuard
+const Provenance=JFEMSysimageProvenance
 
 repo_root()=normpath(joinpath(@__DIR__,"..",".."))
 function usage(io=stdout)
@@ -27,7 +30,8 @@ function usage(io=stdout)
       --dry-run             Print the setup plan without installing anything.
       --sysimage[=PATH]      Build/refresh the shared local image (default).
       --no-sysimage          Skip image builds; use normal Julia package loading.
-      --sysimage-threads=N|auto  Build-process threads (default: 2).
+      --sysimage-profile=auto|compact|full  Choose an image workload (default: auto).
+      --sysimage-threads=N|auto  Full build threads (default: 2). Compact uses one.
       --deck PATH           Representative sysimage deck; repeatable.
       --manifest PATH       JSON batch manifest for the sysimage workload.
       --flags VALUE         Workload FLAG=value,... overrides.
@@ -37,6 +41,9 @@ function usage(io=stdout)
     --no-precompile alone does not prevent verification from compiling;
     combine it with --no-verify for download-only setup.
     Setup reuses a current shared image or creates one when memory allows.
+    Auto prefers full training on systems with enough free memory. Compact
+    loads the shared packages and defers analysis compilation until first use.
+    A custom deck, manifest or flags requires full training.
     Low memory or an image-build error automatically keeps normal Julia package
     loading available and setup completes successfully. Its first numerical
     operation may compile code. Package precompilation uses one task/image thread
@@ -50,7 +57,7 @@ end
 function parse_options(args)
     options=Dict{Symbol,Any}(:precompile=>true,:verify=>true,:offline=>false,
         :update_registry=>false,:selection=>:all,:dry_run=>false,:wingfegen=>nothing,
-        :sysimage=>"",:sysimage_threads=>"2",:workload=>String[])
+        :sysimage=>"",:sysimage_threads=>"2",:profile=>:auto,:workload=>String[])
     i=1; image_options=false
     while i<=length(args)
         arg=args[i]
@@ -65,6 +72,11 @@ function parse_options(args)
         elseif startswith(arg,"--sysimage=")
             value=chopprefix(arg,"--sysimage=");isempty(value)&&error("Sysimage path is empty")
             options[:sysimage]=abspath(value)
+        elseif startswith(arg,"--sysimage-profile=")
+            image_options=true
+            value=chopprefix(arg,"--sysimage-profile=")
+            value in ("auto","compact","full") || error("Choose auto, compact or full for --sysimage-profile")
+            options[:profile]=Symbol(value)
         elseif startswith(arg,"--sysimage-threads=")
             image_options=true
             value=chopprefix(arg,"--sysimage-threads=")
@@ -96,6 +108,10 @@ function parse_options(args)
         i+=1
     end
     options[:sysimage]===nothing && image_options && error("Workload/build options cannot be combined with --no-sysimage")
+    if !isempty(options[:workload])
+        options[:profile]==:compact && error("Custom decks, manifests and flags require the full image profile")
+        options[:profile]=:full
+    end
     options[:wingfegen]!==nothing &&
         normpath(options[:wingfegen])!=normpath(joinpath(repo_root(),"APPS","JFEM-Boxer")) &&
         error("All applications use the repository environment and bundled APPS/JFEM-Boxer package")
@@ -215,10 +231,24 @@ end
 sysimage_path(repo,options)=options[:sysimage]===nothing ? nothing :
     isempty(options[:sysimage]) ? joinpath(repo,"sysimage","OpenJFEM_sysimage."*Libdl.dlext) : options[:sysimage]
 
-function sysimage_command(repo,options)
+function sysimage_command(repo,options; profile=options[:profile], candidate=nothing)
+    profile == :auto && (profile=Guard.choose_profile(Guard.memory_snapshot()))
     image=sysimage_path(repo,options);image===nothing && error("No sysimage requested")
-    script=joinpath(repo,"utils","julia_tools","deploy_fast.jl")
     executable=joinpath(Sys.BINDIR,Sys.iswindows() ? "julia.exe" : "julia")
+    if profile == :compact
+        target=something(candidate,image)
+        script=joinpath(repo,"utils","julia_tools","compact_sysimage.jl")
+        # These settings belong to the compiler tree, never the applications.
+        command=`$executable --startup-file=no --history-file=no --project=$repo --threads=1 -O0 --heap-size-hint=384M $script $target`
+        command=addenv(command, "JULIA_NUM_THREADS"=>"1", "JULIA_NUM_GC_THREADS"=>"1",
+            "JULIA_NUM_PRECOMPILE_TASKS"=>"1", "JULIA_IMAGE_THREADS"=>"1",
+            "OPENBLAS_NUM_THREADS"=>"1", "OMP_NUM_THREADS"=>"1",
+            "JFEM_SOL105_PRECOMPILE_WORKLOAD"=>"false", "JFEM_PRECOMPILE_WORKLOAD"=>"false",
+            "JFEM_SOL105_PRECOMPILE_BDF"=>nothing, "JFEM_PRECOMPILE_BDF"=>nothing,
+            "JFEM_SUPPRESS_THREAD_HINT"=>"1", "JULIA_HEAP_SIZE_HINT"=>"1600M")
+        return options[:offline] ? addenv(command,"JULIA_PKG_OFFLINE"=>"true") : command
+    end
+    script=joinpath(repo,"utils","julia_tools","deploy_fast.jl")
     command=`$executable --startup-file=no --history-file=no --project=$repo --threads=$(options[:sysimage_threads]) $script --sysimage=$image $(options[:workload])`
     command=addenv(command,"JFEM_PRECOMPILE_BOXER"=>"1",
         "JFEM_SOL105_PRECOMPILE_WORKLOAD"=>"true",
@@ -228,43 +258,121 @@ function sysimage_command(repo,options)
     return options[:offline] ? addenv(command,"JULIA_PKG_OFFLINE"=>"true") : command
 end
 
-function build_sysimage(repo,options;runner=run,checker=JFEMSysimageProvenance.check_sysimage)
+# A stopped compiler can only affect this run's private candidate. Publish
+# after the monitored process and its descendants have finished, so cancelling
+# a build cannot interrupt replacement of the prior image/receipt pair.
+function build_compact(repo,options,image,memory_probe,io)
+    Provenance.environment_directory(repo,nothing)==realpath(repo) ||
+        error("Use build_prepared_sysimage.jl for a prepared package environment")
+    builds=joinpath(dirname(image),"builds")
+    mkpath(builds)
+    work=mktempdir(builds;prefix="compact_",cleanup=false)
+    candidate=joinpath(work,basename(image))
+    inputs=Provenance.input_hashes(repo)
+    environment=Provenance.environment_identity(repo;environment=repo)
+    workload=Provenance.workload_hashes(String[],"")
+    command=sysimage_command(repo,options;profile=:compact,candidate)
+    GC.gc(true)
+    directory=Guard.run_build(command;log_root=work,profile=:compact,memory_probe)
+    println(io, "Image build measurements: ",joinpath(directory,"status.toml"))
+    Provenance.write_sidecar(repo,candidate,inputs,workload;environment=repo,
+        environment_before=environment,profile="compact")
+    function validate(path)
+        valid,reason=Provenance.check_sysimage(repo,path;environment=repo)
+        valid || error("Compact image validation failed: $reason")
+    end
+    validate(candidate)
+    JFEMSysimagePublication.publish_image(candidate,image;validator=()->validate(image))
+end
+
+function build_sysimage(repo,options;runner=nothing,checker=Provenance.check_sysimage,
+                        memory_probe=Guard.memory_snapshot, io=stdout)
     image=sysimage_path(repo,options)
     image===nothing && return nothing
-    valid,reason=checker(repo,image)
-    if valid&&isempty(options[:workload])
-        println("Reusing current shared image: ",image);return image
+    valid,_=checker(repo,image)
+    upgrade=valid && options[:profile]==:full && Provenance.image_profile(image)=="compact"
+    if valid && !upgrade && isempty(options[:workload])
+        println(io,"Reusing current shared image: ",image)
+        return image
     end
-    runner(sysimage_command(repo,options))
+    runner===nothing && GC.gc(true)
+    snapshot=Guard.sample_memory(memory_probe)
+    profile=Guard.choose_profile(snapshot,options[:profile])
+    println(io, "Shared image profile: ",profile,
+        profile==:compact ? " (one thread, packages only)" : " (solver and application training)")
+    if snapshot!==nothing
+        println(io, "Available RAM: ",Guard.gibibytes(snapshot.available),
+            ". Build threshold: ",Guard.gibibytes(Guard.minimum_available(profile)),
+            ". Reserve: ",Guard.gibibytes(Guard.memory_reserve(snapshot,profile)), ".")
+    end
+    flush(io)
+    if runner!==nothing
+        runner(sysimage_command(repo,options;profile))
+    elseif profile==:compact
+        Guard.check_memory(snapshot,profile)
+        build_compact(repo,options,image,memory_probe,io)
+    else
+        command=sysimage_command(repo,options;profile)
+        GC.gc(true)
+        try
+            directory=Guard.run_build(command;log_root=joinpath(repo,"sysimage","builds"),profile,memory_probe)
+            println(io, "Image build measurements: ",joinpath(directory,"status.toml"))
+        catch failure
+            # Reconsider only a pre-start drop in headroom. Never replay a
+            # costly failed workload or silently skip a requested deck.
+            if options[:profile]==:auto && failure isa Guard.BuildUnavailable &&
+                    isempty(failure.directory) && failure.reason in (:low_memory,:low_commit)
+                Guard.check_memory(Guard.sample_memory(memory_probe),:compact)
+                println(io, "Memory availability changed. Selecting compact image creation.")
+                build_compact(repo,options,image,memory_probe,io)
+            else
+                rethrow()
+            end
+        end
+    end
     valid,reason=checker(repo,image)
     valid || error("Sysimage build did not produce an eligible image and receipt: $reason")
-    println("Verified local sysimage: ",image)
+    println(io,"Verified local sysimage: ",image)
     return image
 end
 
 # Compatibility helpers use the same image and environment.
 boxer_sysimage_command(repo,options)=sysimage_command(repo,options)
-build_boxer_sysimage(repo,options;runner=run)=build_sysimage(repo,options;runner)
+build_boxer_sysimage(repo,options;runner=nothing)=build_sysimage(repo,options;runner)
 
 """Complete the optional startup acceleration stage after dependencies are ready."""
 function prepare_shared_image(repo, options;
-        runner=command->JFEMSysimageBuildGuard.run_build(command;log_root=joinpath(repo,"sysimage","builds")),
+        runner=nothing, memory_probe=Guard.memory_snapshot,
         checker=JFEMSysimageProvenance.check_sysimage, io=stdout)
     options[:sysimage] === nothing && return :disabled
     try
-        build_sysimage(repo, options; runner, checker)
+        build_sysimage(repo, options; runner, checker, memory_probe, io)
         println(io, "Startup acceleration is ready.")
         return :ready
     catch failure
         failure isa InterruptException && rethrow()
-        println(io, "Setup is ready using normal Julia package loading.")
+        # A requested upgrade may be too costly today. Reuse an earlier
+        # verified image only if its receipt still passes after the attempt.
+        image=sysimage_path(repo,options)
+        retained = if isfile(image)
+            try
+                first(checker(repo,image))
+            catch err
+                err isa InterruptException && rethrow()
+                false
+            end
+        else
+            false
+        end
+        println(io, retained ? "Setup is ready using the previous shared image." :
+            "Setup is ready using normal Julia package loading.")
         println(io, "Shared image creation was skipped: ", sprint(showerror, failure))
         image_dir = joinpath(repo, "sysimage")
         JFEMSysimageBuildGuard.print_build_resources(io, isdir(image_dir) ? image_dir : repo)
         if failure isa JFEMSysimageBuildGuard.BuildUnavailable && !isempty(failure.directory)
             println(io, "Image-build diagnostics: ", failure.directory)
         end
-        return :source
+        return retained ? :ready : :source
     end
 end
 
@@ -281,9 +389,10 @@ function main(args=ARGS; image_preparer=prepare_shared_image)
         "; image threads: ",ENV["JULIA_IMAGE_THREADS"],
         "; solver training workload: ",ENV["JFEM_SOL105_PRECOMPILE_WORKLOAD"])
     if options[:sysimage]!==nothing
-        # Print arguments only: Cmd's full display also exposes its inherited environment.
-        println("  Shared image build/reuse with automatic memory fallback: ",Cmd(sysimage_command(repo,options).exec))
-        isempty(options[:workload]) && println("  Workload: tiny SOL101/103/105/106, sensitivity, generation and application handlers")
+        # The profile is selected after verification, when actual headroom is known.
+        println("  Shared image build/reuse with automatic memory fallback: ",sysimage_path(repo,options))
+        println("  Image policy: ",options[:profile],". Compact needs ",Guard.gibibytes(Guard.COMPACT_MINIMUM),
+            " available. Full training needs ",Guard.gibibytes(Guard.MINIMUM_AVAILABLE),".")
     else
         println("  Sysimage: skipped by --no-sysimage")
     end

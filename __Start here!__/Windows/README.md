@@ -103,6 +103,12 @@ ordinary Julia loading and setup continues. The console explains which mode is
 ready. This automatic check is a resource safeguard, not a guarantee of a fixed
 peak-memory requirement.
 
+When a new image is needed, setup selects full training from 16 GiB of
+available memory, compact package loading from 10 GiB, and ordinary Julia
+loading below that. See [shared image profiles and diagnostics](../../utils/julia_tools/README.md#shared-image-workloads)
+for details. A compact build uses one thread. You can request that profile
+with `--sysimage-profile=compact` or upgrade it later with `--sysimage-profile=full`.
+
 All applications provide the same features without an image. Initial startup
 and the first calculation may compile Julia code; later requests reuse the
 running process and normal package caches.

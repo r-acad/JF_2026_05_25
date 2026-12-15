@@ -157,7 +157,55 @@ These output/request limitations must remain separate from spectrum matching.
 
 ## Shared image workloads
 
-The shared image build includes representative static, modal, buckling, nonlinear,
+Setup reuses a compatible image before deciding whether to compile. With
+`--sysimage-profile=auto` (the default), a new build uses the following policy.
+
+| Available memory at the start | Profile | Work performed |
+| --- | --- | --- |
+| At least 16 GiB | Full | Load the shared packages and train on the application and solver examples. |
+| 10 GiB to under 16 GiB | Compact | Build an incremental image with OpenJFEM, HTTP, MsgPack, JSON and Pkg. Prepare Boxer separately against that image. |
+| Below 10 GiB or unknown | Ordinary loading | Keep the installed packages and standard Julia caches. |
+
+These are start thresholds. Peak demand depends on Julia, the platform and
+the workload. On Windows the same checks apply to available commit headroom.
+On Linux the installer also considers visible cgroup memory limits. Compact
+builds keep 1 GiB available and check every quarter second. Full builds keep
+the larger of 2 GiB and 10% of total memory available.
+
+In a Windows test with Julia 1.13.1 and 12.1 GiB of RAM available, the
+compact build and verification took about 14 minutes. The test process tree
+peaked at 8.27 GiB of committed memory and 7.57 GiB of sampled working sets.
+The 10 GiB threshold includes a margin above that observation. Actual peaks
+can change with the package versions, operating system and other activity.
+
+Use `--sysimage-profile=compact` to choose a smaller **new** build, or
+`--sysimage-profile=full` to upgrade an existing compact image. Both honor the
+memory checks. Compact creation limits compiler, garbage collection and BLAS
+concurrency, sets a [Julia heap size hint](https://docs.julialang.org/en/v1/manual/memory-management/),
+and skips the analysis and application training runs. PackageCompiler still
+prepares its own dependency caches for a fresh installation. The hint affects
+garbage collection and cannot bound native compiler allocations. The build
+settings are confined to the builder and its children. Compact builds use
+lower optimization when emitting native code. Later Julia sessions use
+their usual settings for new compilations. The installer checks
+the compact image in a fresh process before publishing it. That same process
+imports WingFEGen, checks its default parameters and prepares the normal Julia
+cache for Boxer and its aerodynamic dependencies. Updating or clearing that
+cache can require a new precompile. First analyses can still compile code.
+
+The static solver loads AlgebraicMultigrid on first use of its iterative
+branch, currently selected above two million free degrees of freedom for
+symmetric systems. That first solve may take longer. The dependency is
+still installed during setup.
+
+The console prints the path to the build's `status.toml` alongside
+`compiler.log`. The report includes initial and minimum available memory
+and, on Windows, peak committed bytes for the compiler process tree. Peak
+commit includes memory that may be paged out. The system-wide free-memory
+change can also include other applications.
+
+Custom `--deck`, `--manifest` or `--flags` options select full training.
+The full build includes representative static, modal, buckling, nonlinear,
 generation and sensitivity workloads. Sensitivity warmup includes imported
 material properties and generated skin, T-stringer and material dimensions.
 To add your own representative cases,

@@ -171,7 +171,8 @@ workload_hashes(decks, flags::AbstractString) = Dict("flags"=>String(flags),
     "decks"=>Dict(abspath(p)=>digest(p) for p in decks))
 
 function write_sidecar(root::AbstractString, image::AbstractString, before::AbstractDict,
-        workload_before::AbstractDict;kind="solver",environment=nothing,environment_before=nothing)
+        workload_before::AbstractDict;kind="solver",environment=nothing,environment_before=nothing,profile="full")
+    profile in ("compact","full") || error("Unknown image profile $profile")
     isfile(fs_path(image)) || error("sysimage build did not produce a file")
     now_inputs = input_hashes(root;kind)
     before == now_inputs || error("project inputs changed while building the sysimage")
@@ -184,7 +185,7 @@ function write_sidecar(root::AbstractString, image::AbstractString, before::Abst
     data = Dict{String,Any}("schema"=>SCHEMA,"root"=>realpath(root),"kind"=>"shared",
         "runtime"=>runtime_identity(),"inputs"=>now_inputs,"package_environment"=>current_environment,
         "image"=>Dict("sha256"=>digest(image),"bytes"=>filesize(fs_path(image))),
-        "workload"=>workload_now)
+        "profile"=>profile,"workload"=>workload_now)
     destination = sidecar(image)
     # A crash while writing cannot create a valid partial TOML receipt.
     tmp = destination * ".tmp"
@@ -195,6 +196,11 @@ function write_sidecar(root::AbstractString, image::AbstractString, before::Abst
     return destination
 end
 
+function image_profile(image)
+    receipt = TOML.parsefile(fs_path(sidecar(image)))
+    get(receipt,"profile","full")
+end
+
 """Return eligibility/reason for automatic selection; never load a custom image."""
 function check_sysimage(root::AbstractString, image::AbstractString;kind="solver",environment=nothing)
     try
@@ -203,6 +209,7 @@ function check_sysimage(root::AbstractString, image::AbstractString;kind="solver
         saved = TOML.parsefile(fs_path(sidecar(image)))
         get(saved,"schema",nothing) == SCHEMA || return (false,"schema_mismatch")
         get(saved,"kind",nothing) == "shared" || return (false,"environment_mismatch")
+        get(saved,"profile","full") in ("compact","full") || return (false,"profile_mismatch")
         get(saved,"root",nothing) == realpath(root) || return (false,"project_moved")
         get(saved,"runtime",nothing) == runtime_identity() || return (false,"runtime_changed")
         get(saved,"inputs",nothing) == input_hashes(root;kind) || return (false,"project_changed")
