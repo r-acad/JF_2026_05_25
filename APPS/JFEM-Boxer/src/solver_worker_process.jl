@@ -2,6 +2,7 @@
 # protocol replies only, while every analysis owns its complete on-disk log.
 length(ARGS)==1 || error("Expected the enclosing JFEM repository")
 const WORKER_REPO=realpath(ARGS[1])
+include("runtime_manifest.jl")
 redirect_stdout(stderr) do
     include(joinpath(WORKER_REPO,"utils","julia_tools","run_manifest.jl"))
     include(joinpath(WORKER_REPO,"utils","julia_tools","jfem_output_formats.jl"))
@@ -43,7 +44,7 @@ end
 const WORKER_SESSION=string(Dates.format(Dates.now(Dates.UTC),dateformat"yyyymmddTHHMMSS"),"-pid",getpid())
 const WORKER_RUNTIME=Dict{String,Any}(
     "pid"=>getpid(),"session_id"=>WORKER_SESSION,"project"=>Base.active_project(),
-    "manifest_sha256"=>bytes2hex(SHA.sha256(read(joinpath(WORKER_REPO,"Manifest.toml")))),
+    "manifest_sha256"=>runtime_manifest_digest(WORKER_REPO),
     "image"=>unsafe_string(Base.JLOptions().image_file),"julia_version"=>string(VERSION),
     "threads"=>Threads.nthreads(),"blas_threads"=>LinearAlgebra.BLAS.get_num_threads())
 

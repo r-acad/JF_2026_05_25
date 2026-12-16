@@ -1,24 +1,14 @@
 module JFEMEnvironmentSetup
 include("compilation_defaults.jl")
-using Pkg,TOML
-
-function recorded_version(project)
-    path=joinpath(project,"Manifest.toml")
-    isfile(path) || return nothing
-    value=get(TOML.parsefile(path),"julia_version",nothing)
-    value===nothing ? nothing : VersionNumber(value)
-end
+using Pkg
+include("package_installation.jl")
 
 function check_runtime(project;version=VERSION)
-    recorded=recorded_version(project)
-    recorded===nothing && return nothing
-    (version.major,version.minor)==(recorded.major,recorded.minor) && return nothing
-    channel="$(recorded.major).$(recorded.minor)"
-    error("This checkout records Julia $recorded dependencies; the running Julia is $version. "*
-        "Install the latest patch in that release line with `juliaup add $channel`, then run "*
-        "`julia +$channel --startup-file=no \"utils/julia_tools/install_julia_packages.jl\"`. "*
-        "Alternatively select an installed matching executable with JFEM_JULIA/WINGFEGEN_JULIA. "*
-        "The manifests were not changed.")
+    # The manifest's julia_version records which Julia wrote the dependency lock.
+    # Runtime-specific binary compatibility is checked by sysimage_provenance.
+    version >= v"1.13.0" && return nothing
+    error("JFEM requires Julia 1.13 or newer. Running Julia $version for $project. "*
+        "Install a current Julia release or set JFEM_JULIA to its executable, then rerun root setup.")
 end
 
 function missing_sources(dependencies=Pkg.dependencies())
@@ -42,13 +32,14 @@ function package_environment(project)
     selected=abspath(expanduser(configured))
     isfile(selected)&&(selected=dirname(selected))
     isfile(joinpath(selected,"Project.toml"))||error("JFEM_PACKAGE_ENV must contain an existing Project.toml: $selected")
-    isfile(joinpath(selected,"Manifest.toml"))||error("JFEM_PACKAGE_ENV must contain its prepared Manifest.toml: $selected")
+    Base.project_file_manifest_path(joinpath(selected,"Project.toml"))===nothing &&
+        error("JFEM_PACKAGE_ENV must contain its prepared Manifest.toml: $selected")
     return (selected,true)
 end
 
 """Check dependencies before app imports, without changing prepared metadata.
-Legacy opt-in JFEM_AUTO_INSTALL=1 installs missing sources only; explicit setup
-also repairs artifacts. A shared image is optional. An explicit JFEM_PACKAGE_ENV
+JFEM_AUTO_INSTALL=1 also checks and repairs native artifacts after an interrupted
+installation. A shared image is optional. An explicit JFEM_PACKAGE_ENV
 uses its recorded versions and existing depot exclusively, even if automatic
 installation was enabled elsewhere."""
 function ensure_environment(project;io=stderr)
@@ -65,8 +56,20 @@ function ensure_environment(project;io=stderr)
         empty!(LOAD_PATH)
         append!(LOAD_PATH,unique([selected,project,"@stdlib"]))
         ENV["JULIA_LOAD_PATH"]=join(LOAD_PATH,Sys.iswindows() ? ';' : ':')
+    elseif lowercase(strip(get(ENV,"JFEM_AUTO_INSTALL","0"))) in ("1","true","yes","on")
+        # A previous install may have fetched all sources but only some native
+        # artifacts. Leave the more expensive artifact check to opt-in launches.
+        try
+            return install_packages(;io).installed
+        catch failure
+            failure isa InterruptException && rethrow()
+            error("Automatic package installation failed: $(sprint(showerror,failure)). "*
+                "Check network/proxy access and folder permissions, then rerun setup.cmd, setup.sh or setup.command at the repository root.")
+        end
+    elseif Base.project_file_manifest_path(Base.active_project())===nothing
+        error("Missing Manifest.toml for $selected. Extract the complete JFEM repository before running setup.")
     end
-    missing=try missing_sources() catch; ["uninstalled project environment"] end
+    missing=missing_sources()
     if isempty(missing)
         prepared&&println(io,"JFEM: using existing package environment ",selected)
         return false
@@ -76,19 +79,11 @@ function ensure_environment(project;io=stderr)
             join(missing,", ")*". Depots: "*join(DEPOT_PATH,", ")*
             ". Use its matching hydrated depot/Manifest; nothing was installed, resolved or updated.")
     end
-    if lowercase(get(ENV,"JFEM_AUTO_INSTALL","0")) in ("0","false","no","off")
-        error("Missing Julia packages: $(join(missing,", ")). Run setup.cmd (Windows), bash setup.sh (Linux), or "*
-            "bash setup.command (macOS) at the repository root first.")
-    end
-    println(io,"Installing missing Julia dependencies for ",project," (first launch; network access may be needed).")
-    flush(io)
-    try
-        Pkg.instantiate(;allow_autoprecomp=false,io)
-    catch failure
-        error("Automatic package installation failed: $(sprint(showerror,failure)). "*
-            "Check network/proxy access and folder permissions, then rerun setup.cmd, setup.sh or setup.command at the repository root. "*
-            "Offline setup requires an already populated matching Julia depot.")
-    end
-    return true
+    setup=Sys.iswindows() ? ".\\setup.cmd" : Sys.isapple() ? "bash setup.command" : "bash setup.sh"
+    sample=join(first(missing,5),", ")*(length(missing)>5 ? ", ..." : "")
+    error("Shared package installation is incomplete. Missing Julia packages: $(length(missing)) ($sample).\n"*
+        "Run $setup from $project as this user and wait for exit code 0 before launching.\n"*
+        "If a download failed, check network/proxy access and rerun setup. Existing downloads are reused.\n"*
+        "Julia $VERSION, package depot $(first(DEPOT_PATH)). The sysimage is optional.")
 end
 end

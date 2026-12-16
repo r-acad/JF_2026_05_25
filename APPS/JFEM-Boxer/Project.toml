@@ -23,5 +23,5 @@ VortexLattice = "7a09bdf8-3785-11e9-0bdd-57d0ec69af3f"
 
 [compat]
 CodecZlib = "=0.7.9"
-julia = "1.12"
+julia = ">= 1.13"
 VortexLattice = "=0.2.3"

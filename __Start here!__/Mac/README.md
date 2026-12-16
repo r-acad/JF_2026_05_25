@@ -5,9 +5,8 @@
 ## Install once
 
 1. Run `julia --version` in a new Terminal if Julia is already installed.
-   This checkout records **Julia 1.13.1**; setup accepts the **1.13** release
-   line, so an existing 1.13.x installation can be reused. Otherwise install
-   **Julia 1.13** for your Mac's processor architecture from
+   Use **Julia 1.13 or newer**. Any 1.13 patch release works.
+   If necessary, download a current release for your Mac's processor architecture from
    [Julia downloads](https://julialang.org/downloads/manual-downloads/), make
    `julia` available on PATH and reopen Terminal. For an older installation,
    see **Repair and updates** below.
@@ -53,7 +52,7 @@ containing `Project.toml`, `Manifest.toml` and `setup.command`.
   `juliaup status`, `juliaup add 1.13`, then `juliaup default 1.13`.
   The last command changes the default Julia for your other projects too.
   Reopen Terminal and confirm `julia --version` before `bash setup.command`.
-  Without Juliaup, install 1.13 alongside the older version using step 1 above.
+  Without Juliaup, install 1.13 or newer alongside the older version using step 1 above.
   Keep your other Julia installations and package cache. If the old Julia still
   starts, check `command -v julia`, or set `JFEM_JULIA` to the matching executable
   path without flags. Remove an obsolete `WINGFEGEN_JULIA` override for Boxer,
@@ -67,8 +66,9 @@ containing `Project.toml`, `Manifest.toml` and `setup.command`.
   after source/package updates may compile when using this fallback.
 - **Julia not found:** put the tested Julia executable on PATH and reopen the
   terminal or launcher. `JFEM_JULIA` can name its full executable path without flags.
-- **Download failure:** restore network/proxy access and rerun setup; completed
-  downloads are reused. Keep the error text if it fails again.
+- **If a download stalls**, setup retries automatically. If
+  setup still fails, follow the [package download instructions](../README.md#package-downloads).
+  Rerun setup with the same account and wait for exit code 0 before launching.
 - **Image missing or stale:** the app runs through normal Julia loading. No
   rebuild is needed to use it. Launchers check compatibility before loading
   an existing image. Do not force an old image with `-J`.

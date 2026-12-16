@@ -12,7 +12,9 @@ tests=try
     @test length(runtime.command.exec)==1 # GUI -J flags cannot be inherited.
     @test haskey(runtime.metadata,"sysimage_status")
     @test realpath(Base.active_project())==realpath(joinpath(repo,"Project.toml"))
-    @test runtime.metadata["manifest_sha256"]==bytes2hex(W.SHA.sha256(read(joinpath(repo,"Manifest.toml"))))
+    expected_manifest=Base.project_file_manifest_path(Base.active_project())
+    @test runtime.metadata["manifest_sha256"]==bytes2hex(W.SHA.sha256(read(expected_manifest)))
+    @test runtime.metadata["worker_julia_version"]==string(VERSION)
     if require_images
         @test runtime.metadata["sysimage_status"]=="current"
         @test only(runtime.sysimage_args)=="--sysimage="*runtime.metadata["sysimage"]
@@ -68,7 +70,7 @@ tests=try
     @test saved["sysimage_status"]==runtime.metadata["sysimage_status"]
     actual=W.JSON.parsefile(joinpath(job.outdir,"worker_runtime.json"))
     @test realpath(actual["project"])==realpath(Base.active_project())
-    @test bytes2hex(W.SHA.sha256(read(joinpath(dirname(actual["project"]),"Manifest.toml"))))==saved["manifest_sha256"]
+    @test bytes2hex(W.SHA.sha256(read(expected_manifest)))==saved["manifest_sha256"]
     @test actual["manifest_sha256"]==saved["manifest_sha256"]
     @test actual["packages"]==expected_packages
     @test actual["threads"]>=1

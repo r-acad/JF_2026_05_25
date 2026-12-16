@@ -4,6 +4,7 @@ const IMPORT_SERVICE=length(ARGS)==4&&ARGS[1]=="--serve"
 (IMPORT_SERVICE||length(ARGS)==3)||error("Expected [--serve] import directory, native repository and generator root")
 const IMPORT_DIR,IMPORT_REPO,IMPORT_APP=abspath.(IMPORT_SERVICE ? ARGS[2:4] : ARGS)
 const IMPORT_BOOT_STARTED=time()
+include("runtime_manifest.jl")
 bootstrap_stage(label)=write(joinpath(IMPORT_DIR,"bootstrap_stage.txt"),label)
 bootstrap_stage("Loading input parsers and model definitions; no solver is started")
 include(joinpath(@__DIR__,"native_solver_loader.jl"))
@@ -15,7 +16,7 @@ const W=WingFEGen
 import_json_write(path,data)=write(path,W.JSON.json(data))
 import_json_write(joinpath(IMPORT_DIR,"runtime.json"),Dict(
     "project"=>Base.active_project(),"image"=>unsafe_string(Base.JLOptions().image_file),
-    "manifest_sha256"=>bytes2hex(W.SHA.sha256(read(joinpath(IMPORT_REPO,"Manifest.toml")))),
+    "manifest_sha256"=>runtime_manifest_digest(IMPORT_REPO),
     "runtime"=>"import-only","repository"=>IMPORT_REPO,
     "packages"=>Dict("JSON"=>string(Base.pkgversion(W.JSON)),
         "MsgPack"=>string(Base.pkgversion(W.MsgPack)),"CodecZlib"=>string(Base.pkgversion(W.CodecZlib))),

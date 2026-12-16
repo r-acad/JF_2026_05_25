@@ -109,9 +109,8 @@ function prepare_environment(root,prepared,destination;preferences=Dict(),prefer
     source_env=Pkg.Types.EnvCache(source_project)
     isfile(source_env.manifest_file) || error("The prepared environment has no existing manifest")
     manifest=TOML.parsefile(source_env.manifest_file)
-    recorded=VersionNumber(get(manifest,"julia_version",string(VERSION)))
-    (recorded.major,recorded.minor)==(VERSION.major,VERSION.minor) ||
-        error("Prepared packages record Julia $recorded; build using its Julia release line. Running Julia: $VERSION")
+    # julia_version identifies the writer of the manifest. The actual Julia
+    # requirements are checked below against each project's [compat] section.
     entries=_single_entries(manifest)
     for record in values(entries)
         if haskey(record,"path")

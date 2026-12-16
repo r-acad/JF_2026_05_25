@@ -35,6 +35,7 @@ YAML = "ddb6d928-2868-570f-bddf-ab3f9cf99eb6"
 WingFEGen = {path = "APPS/JFEM-Boxer"}
 
 [compat]
+julia = ">= 1.13"
 ForwardDiff = "0.10.39"
 HDF5 = "0.17.2"
 HTTP = "2.7.0"

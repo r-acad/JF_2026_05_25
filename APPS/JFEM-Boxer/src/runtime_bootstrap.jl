@@ -2,6 +2,10 @@
 # TOML is a Julia standard library; no Pkg environment must be installed yet.
 module WingFEGenBootstrap
 using TOML
+include("runtime_manifest.jl")
+
+const MINIMUM_JULIA = v"1.13.0"
+runtime_compatible(version) = version >= MINIMUM_JULIA
 
 function solver_candidates(root)
     candidates=String[];folder=abspath(root)
@@ -80,18 +84,13 @@ function probe_runtime(executable)
     end
 end
 
+# Kept for callers displaying the version that wrote the lock file.
+# Runtime selection depends on the application minimum, not that version.
 function requirements(root;repo=locate_solver(root))
-    versions=VersionNumber[]
-    for project in (repo===nothing ? root : repo,)
-        project===nothing&&continue
-        file=joinpath(project,"Manifest.toml");isfile(file)||continue
-        value=get(TOML.parsefile(file),"julia_version",nothing)
-        value===nothing||push!(versions,VersionNumber(value))
-    end
-    pairs=unique([(v.major,v.minor) for v in versions])
-    isempty(pairs)&&push!(pairs,(1,12))
-    length(pairs)==1||error("The repository manifest must record one Julia minor version")
-    only(pairs)
+    file=runtime_manifest(something(repo,root))
+    value=isnothing(file) ? nothing : get(TOML.parsefile(file),"julia_version",nothing)
+    version=isnothing(value) ? MINIMUM_JULIA : VersionNumber(value)
+    (version.major,version.minor)
 end
 
 function restart_if_needed(root,entry,args=ARGS;use_image=true)
@@ -99,19 +98,18 @@ function restart_if_needed(root,entry,args=ARGS;use_image=true)
         JFEMRuntimeImages.configure_compilation_defaults!()
         JFEMRuntimeImages.consume_no_sysimage_option!(args)
     end
-    major,minor=requirements(root)
-    if VERSION.major==major&&VERSION.minor==minor
+    if runtime_compatible(VERSION)
         use_image&&restart_with_image(root,entry,args)
         return nothing
     end
     for candidate in runtime_candidates()
         found=probe_runtime(candidate);found===nothing&&continue
-        found.version.major==major&&found.version.minor==minor||continue
-        println("JFEM-Boxer: using Julia $(found.version) for the recorded dependencies.");flush(stdout)
+        runtime_compatible(found.version)||continue
+        println("JFEM-Boxer: using Julia $(found.version).");flush(stdout)
         command=Cmd(vcat([found.executable,"--startup-file=no","--threads=auto","--project="*abspath(something(locate_solver(root),root)),abspath(entry)],String.(args)))
         exit(run(ignorestatus(command)).exitcode)
     end
-    error("JFEM-Boxer needs Julia $major.$minor.x for this checkout. Run `juliaup add $major.$minor` to install the latest matching patch, or set WINGFEGEN_JULIA to its executable. Then run setup.cmd, setup.sh or setup.command at the repository root. No input files were changed.")
+    error("JFEM-Boxer needs Julia $MINIMUM_JULIA or newer. Install a supported release or set WINGFEGEN_JULIA to its executable. Then run setup.cmd, setup.sh or setup.command at the repository root. No input files were changed.")
 end
 
 # Include before runtime functions are called, so Julia's binding world age is

@@ -4,6 +4,10 @@
 
 ### Shared Julia installation
 
+- Setup, application launchers and Boxer workers accept Julia 1.13.0 and newer, including every 1.13 patch. Workers use the application's Julia version and check the selected manifest. Shared images still require a matching runtime receipt.
+- Shared setup retries transient connection and server failures over HTTP/1.1. When the default public server fails, setup checks official regional servers and carries the working connection through verification. Explicit package servers, direct mode and offline mode are respected.
+- Complete caches work without fetching a registry. Rerunning setup or using the existing opt-in automatic installation also repairs missing native artifacts after an interrupted download.
+- Boxer now summarizes missing packages and points to the root setup command when package installation is incomplete.
 - Setup can now build a compact shared image with 10 GiB available. Full training retains its 16 GiB threshold. Compatible images are reused, and custom training cases continue to request the full build.
 - The installer checks Windows commit headroom and Linux container memory limits, logs build measurements, and keeps normal Julia loading available on low-memory machines.
 - Compact setup builds the solver and web libraries first, then prepares and verifies Boxer's package cache against that image.

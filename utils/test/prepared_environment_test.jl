@@ -9,6 +9,62 @@ function prepared_toml(file,data)
     open(file,"w") do io;TOML.print(io,data);end
 end
 
+@testset "Only opted-in ordinary launches repair interrupted artifact downloads" begin
+    oldproject=Base.active_project();olddepots=copy(DEPOT_PATH);oldload=copy(LOAD_PATH)
+    oldloadenv=get(ENV,"JULIA_LOAD_PATH",nothing);oldoffline=Pkg.OFFLINE_MODE[]
+    try
+        mktempdir() do work
+            repo=mkpath(joinpath(work,"local project"))
+            write(joinpath(repo,"Project.toml"),"[deps]\n")
+            empty!(DEPOT_PATH);push!(DEPOT_PATH,mkpath(joinpath(work,"producer")))
+            hash=Pkg.Artifacts.create_artifact() do dir
+                write(joinpath(dir,"payload"),"complete")
+            end
+            archive=joinpath(work,"fixture.tar.gz")
+            digest=Pkg.Artifacts.archive_artifact(hash,archive)
+            path=replace(archive,'\\'=>'/'," "=>"%20")
+            url=(startswith(path,"/") ? "file://" : "file:///")*path
+            Pkg.Artifacts.bind_artifact!(joinpath(repo,"Artifacts.toml"),"fixture",hash;download_info=[(url,digest)])
+            depot=mkpath(joinpath(work,"consumer"))
+            empty!(DEPOT_PATH);push!(DEPOT_PATH,depot)
+            withenv("JFEM_PACKAGE_ENV"=>nothing,"JFEM_AUTO_INSTALL"=>"0","JULIA_PKG_SERVER"=>"") do
+                err=try PreparedEnvironment.ensure_environment(repo;io=devnull) catch e; e end
+                @test occursin("Missing Manifest.toml",sprint(showerror,err))
+                manifest=joinpath(repo,"Manifest.toml")
+                write(manifest,"manifest_format = \"2.0\"\njulia_version = \"$VERSION\"\n[deps]\n")
+                before=read(manifest)
+                @test !PreparedEnvironment.ensure_environment(repo;io=devnull)
+                @test isempty(PreparedEnvironment.missing_sources())
+                ENV["JFEM_AUTO_INSTALL"]="1"
+                Pkg.offline(true)
+                withenv("JFEM_PACKAGE_ENV"=>repo) do
+                    @test !PreparedEnvironment.ensure_environment(repo;io=devnull)
+                end
+                err=try PreparedEnvironment.ensure_environment(repo;io=devnull) catch e; e end
+                @test occursin("Offline setup",sprint(showerror,err))
+                @test !Pkg.Artifacts.artifact_exists(hash)
+                @test !isdir(joinpath(depot,"registries"))
+
+                # A local registry and file URL exercise real Pkg installation without network access.
+                prepared_toml(joinpath(depot,"registries","Fixture","Registry.toml"),
+                    Dict("name"=>"Fixture","uuid"=>string(uuid4()),"packages"=>Dict()))
+                Pkg.offline(false)
+                @test PreparedEnvironment.ensure_environment(repo;io=devnull)
+                @test read(joinpath(Pkg.Artifacts.artifact_path(hash),"payload"),String)=="complete"
+                Pkg.offline(true)
+                @test !PreparedEnvironment.ensure_environment(repo;io=devnull)
+                @test read(manifest)==before
+            end
+        end
+    finally
+        empty!(LOAD_PATH);append!(LOAD_PATH,oldload)
+        empty!(DEPOT_PATH);append!(DEPOT_PATH,olddepots)
+        oldloadenv===nothing ? pop!(ENV,"JULIA_LOAD_PATH",nothing) : (ENV["JULIA_LOAD_PATH"]=oldloadenv)
+        Pkg.offline(oldoffline)
+        oldproject===nothing ? Pkg.activate(;io=devnull) : Pkg.activate(dirname(oldproject);io=devnull)
+    end
+end
+
 @testset "Prepared package metadata, cached trees and separate solver source" begin
     oldproject=Base.active_project();oldload=copy(LOAD_PATH);olddepots=copy(DEPOT_PATH)
     oldloadenv=get(ENV,"JULIA_LOAD_PATH",nothing)

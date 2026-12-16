@@ -590,8 +590,8 @@ bash APPS/JFEM-solver/Linux/jfem  -jrsvh  model.bdf  out       # viewer + report
 ```
 
 A `run_manifest.json` recording the exact inputs and flags is always written.
-The wrappers use `JFEM_JULIA` when set, otherwise `julia` on `PATH` (the
-checkout records Julia 1.13.1) and automatically load a prebuilt sysimage from `sysimage/` when its
+The wrappers use `JFEM_JULIA` when set, otherwise `julia` on `PATH`. They
+accept Julia 1.13 or newer and automatically load a prebuilt sysimage from `sysimage/` when its
 build receipt matches. (See "How to invoke it" above to call `jfem` from any
 directory.)
 

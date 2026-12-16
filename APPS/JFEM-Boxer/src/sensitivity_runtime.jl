@@ -2,16 +2,15 @@
 isdefined(@__MODULE__,:WingFEGenBootstrap)||include("runtime_bootstrap.jl")
 function sensitivity_runtime_requirements(repo;generator=dirname(@__DIR__))
     requirements=Dict{String,VersionNumber}()
-    for project in (abspath(repo),)
-        manifest=joinpath(project,"Manifest.toml")
-        isfile(manifest)||continue
+    manifest=WingFEGenBootstrap.runtime_manifest(repo)
+    if manifest!==nothing
         value=get(TOML.parsefile(manifest),"julia_version",nothing)
         value===nothing|| (requirements[manifest]=VersionNumber(value))
     end
     requirements
 end
 
-sensitivity_runtime_compatible(version,requirements)=all(v->version.major==v.major&&version.minor==v.minor,values(requirements))
+sensitivity_runtime_compatible(version,requirements)=WingFEGenBootstrap.runtime_compatible(version)
 
 function sensitivity_runtime_candidates(;current=joinpath(Sys.BINDIR,Sys.iswindows() ? "julia.exe" : "julia"),
                                          environment=ENV,user_home=homedir())
@@ -67,19 +66,18 @@ end
 function sensitivity_worker_runtime(repo;generator=dirname(@__DIR__),requirements=sensitivity_runtime_requirements(repo;generator),
                                     candidates=sensitivity_runtime_candidates(),probe=sensitivity_probe_runtime,
                                     parent_version=VERSION,select_image=false)
-    pairs=unique([(v.major,v.minor) for v in values(requirements)])
-    length(pairs)<=1||throw(ArgumentError("The shared repository manifest must require one Julia minor version"))
+    # The server and its workers exchange Julia-serialized models and load the
+    # same local packages. Keep their runtimes aligned even across upgrades.
     attempted=String[]
     for executable in candidates
         found=probe(executable);found===nothing&&continue
         push!(attempted,"$(found.version) ($(found.executable))")
-        sensitivity_runtime_compatible(found.version,requirements)||continue
+        found.version==parent_version && sensitivity_runtime_compatible(found.version,requirements)||continue
         metadata=Dict("parent_julia_version"=>string(parent_version),"worker_julia_version"=>string(found.version),
             "worker_executable"=>found.executable,"manifest_versions"=>Dict(k=>string(v) for (k,v) in requirements),
-            "runtime_switched"=>found.version.major!=parent_version.major||found.version.minor!=parent_version.minor)
+            "runtime_switched"=>false)
         metadata["project"]=joinpath(abspath(repo),"Project.toml")
-        manifest=joinpath(abspath(repo),"Manifest.toml")
-        metadata["manifest_sha256"]=isfile(manifest) ? bytes2hex(SHA.sha256(read(manifest))) : ""
+        metadata["manifest_sha256"]=WingFEGenBootstrap.runtime_manifest_digest(repo)
         image_args=String[]
         if select_image
             helper=WingFEGenBootstrap.JFEMRuntimeImages
@@ -90,7 +88,6 @@ function sensitivity_worker_runtime(repo;generator=dirname(@__DIR__),requirement
         end
         return (command=Cmd([found.executable]),sysimage_args=image_args,metadata=metadata)
     end
-    expected=isempty(pairs) ? "a working Julia runtime" : "Julia $(pairs[1][1]).$(pairs[1][2]).x"
     detail=isempty(attempted) ? "No installed Julia executable could be queried." : "Found: "*join(attempted,"; ")
-    throw(ArgumentError("Sensitivity needs $expected for the recorded project dependencies. $detail Set WINGFEGEN_JULIA to a compatible installed julia executable, or install the matching runtime. The study has not been changed."))
+    throw(ArgumentError("The worker needs the same Julia version as JFEM-Boxer ($parent_version). $detail Restart JFEM-Boxer using a supported Julia executable. The study has not been changed."))
 end

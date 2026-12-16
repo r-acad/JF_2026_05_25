@@ -295,6 +295,11 @@ function build_sysimage(repo,options;runner=nothing,checker=Provenance.check_sys
         println(io,"Reusing current shared image: ",image)
         return image
     end
+    # PackageCompiler calls Pkg.instantiate again. Julia 1.13.0 can try
+    # to install General even when its caller explicitly requested offline.
+    if options[:offline] && VERSION == v"1.13.0" && isempty(Pkg.Registry.reachable_registries())
+        error("Julia 1.13.0 needs a cached registry for offline image creation. Ordinary package loading is ready.")
+    end
     runner===nothing && GC.gc(true)
     snapshot=Guard.sample_memory(memory_probe)
     profile=Guard.choose_profile(snapshot,options[:profile])
@@ -399,28 +404,35 @@ function main(args=ARGS; image_preparer=prepare_shared_image)
     options[:dry_run] && return 0
     println("[Browser assets] Checking bundled app files before package installation...");flush(stdout)
     verify_browser_asset_files(repo;selection=options[:selection])
-    Pkg.offline(options[:offline])
+    options[:offline] |= Pkg.OFFLINE_MODE[]
     options[:offline] && println("Offline mode: only existing package/artifact caches can be used.")
-    for (name,project) in projects
-        println("\n[$name] Installing recorded dependencies...");flush(stdout)
-        Pkg.activate(project)
-        options[:update_registry] && !options[:offline] && Pkg.Registry.update()
-        Pkg.instantiate(;allow_autoprecomp=false)
-        verify_viewer_assets(repo;selection=options[:selection])
-        println("[Browser assets] Local scripts, styles and pinned bundle checksums verified; no CDN downloads are needed.")
-        if options[:precompile]
-            println("[$name] Precompiling packages (may take several minutes)...");flush(stdout)
-            withenv("JULIA_NUM_PRECOMPILE_TASKS"=>ENV["JULIA_NUM_PRECOMPILE_TASKS"],
-                    "JULIA_IMAGE_THREADS"=>ENV["JULIA_IMAGE_THREADS"],
-                    "JFEM_SOL105_PRECOMPILE_WORKLOAD"=>ENV["JFEM_SOL105_PRECOMPILE_WORKLOAD"]) do
-                Pkg.precompile()
-            end
+    name,project=only(projects)
+    println("\n[$name] Installing recorded dependencies...");flush(stdout)
+    Pkg.activate(project)
+    result=JFEMEnvironmentSetup.install_packages(;offline=options[:offline],update_registry=options[:update_registry])
+    # Some packages fetch lazy artifacts in precompile/verification children.
+    # Retain the successful route for these children only, including image setup.
+    offline=options[:offline] ? "true" : get(ENV,"JULIA_PKG_OFFLINE",nothing)
+    withenv("JULIA_PKG_SERVER"=>result.server,"JULIA_PKG_OFFLINE"=>offline) do
+        finish_setup(repo,name,project,options,image_preparer)
+    end
+end
+
+function finish_setup(repo,name,project,options,image_preparer)
+    verify_viewer_assets(repo;selection=options[:selection])
+    println("[Browser assets] Local scripts, styles and pinned bundle checksums verified; no CDN downloads are needed.")
+    if options[:precompile]
+        println("[$name] Precompiling packages (may take several minutes)...");flush(stdout)
+        withenv("JULIA_NUM_PRECOMPILE_TASKS"=>ENV["JULIA_NUM_PRECOMPILE_TASKS"],
+                "JULIA_IMAGE_THREADS"=>ENV["JULIA_IMAGE_THREADS"],
+                "JFEM_SOL105_PRECOMPILE_WORKLOAD"=>ENV["JFEM_SOL105_PRECOMPILE_WORKLOAD"]) do
+            Pkg.precompile(;already_instantiated=true)
         end
-        if options[:verify]
-            println("[$name] Verifying module loading in the shared repository project...");flush(stdout)
-            options[:selection]!=:wingfegen&&run(verification_command("JFEM",project))
-            options[:selection]!=:solver&&run(verification_command("JFEM-Boxer",project))
-        end
+    end
+    if options[:verify]
+        println("[$name] Verifying module loading in the shared repository project...");flush(stdout)
+        options[:selection]!=:wingfegen&&run(verification_command("JFEM",project))
+        options[:selection]!=:solver&&run(verification_command("JFEM-Boxer",project))
     end
     if options[:verify] && options[:selection]!=:wingfegen
         println("[PANDEATOR] Verifying server and browser routes without a warm-up solve...");flush(stdout)
@@ -444,7 +456,10 @@ if abspath(PROGRAM_FILE)==abspath(@__FILE__)
         exit(JFEMPackageSetup.main())
     catch failure
         println(stderr,"Package setup failed: ",sprint(showerror,failure))
-        println(stderr,"Rerun setup after checking Julia version, network/proxy access and write permissions. See __Start here!__/README.md.")
+        if JFEMPackageSetup.JFEMEnvironmentSetup.transient_download_error(failure)
+            println(stderr,"Julia could not complete a package download. Check HTTPS access to the Julia package server and its redirects, or configure your network's proxy or JULIA_PKG_SERVER mirror.")
+        end
+        println(stderr,"Setup did not finish. Rerun root setup after fixing the error and wait for exit code 0 before starting an app. Completed downloads are reused. See __Start here!__/README.md.")
         exit(1)
     end
 end

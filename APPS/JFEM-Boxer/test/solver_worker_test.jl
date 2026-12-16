@@ -79,7 +79,7 @@ suite=@testset "Persistent Boxer FE worker" begin
                 @test r1["request_index"]==1 && r2["request_index"]==2
                 @test r1["finished_unix"]<=r2["started_unix"]
                 @test realpath(r2["project"])==realpath(joinpath(REPO,"Project.toml"))
-                @test r2["manifest_sha256"]==bytes2hex(sha256(read(joinpath(REPO,"Manifest.toml"))))
+                @test r2["manifest_sha256"]==bytes2hex(sha256(read(Base.project_file_manifest_path(Base.active_project()))))
                 save_record(second)
 
                 failed=make_job("native_failure";deck=replace(BASE_DECK,"SOL 101"=>"SOL 999"))

@@ -5,9 +5,8 @@
 ## Install once
 
 1. Check an existing Julia installation with `julia --version` in a new
-   PowerShell window. This checkout records **Julia 1.13.1**; setup accepts the
-   **1.13** release line. An existing 1.13.x installation can be reused.
-   If Julia is missing, install **Julia 1.13 (64-bit)** from
+   PowerShell window. Use **Julia 1.13 or newer**. Any 1.13 patch release works.
+   If necessary, download a current release for 64-bit Windows from
    [Julia downloads](https://julialang.org/downloads/manual-downloads/).
    **Tick Add Julia to PATH**, then reopen the terminal/File Explorer window.
    For an older Julia installation, see **Repair and updates** below.
@@ -56,7 +55,7 @@ the folder containing `Project.toml`, `Manifest.toml` and `setup.cmd`.
   `juliaup status`, `juliaup add 1.13`, then `juliaup default 1.13`.
   The last command changes the default Julia for your other projects too.
   Reopen PowerShell and check `julia --version` before running `.\setup.cmd`.
-  Without Juliaup, install 1.13 alongside the older version using step 1 above.
+  Without Juliaup, install 1.13 or newer alongside the older version using step 1 above.
   Keep your existing Julia installations and package cache. If the old Julia
   still starts, use `where.exe julia` to inspect PATH, or set `JFEM_JULIA` to
   the full matching `julia.exe` path. Do not include `+1.13` or other flags in
@@ -71,8 +70,9 @@ the folder containing `Project.toml`, `Manifest.toml` and `setup.cmd`.
   after source/package updates may compile when using this fallback.
 - **Julia not found:** put the tested Julia executable on PATH and reopen the
   terminal or launcher. `JFEM_JULIA` can name its full executable path without flags.
-- **Download failure:** restore network/proxy access and rerun setup; completed
-  downloads are reused. Keep the error text if it fails again.
+- **If a download stalls**, setup retries automatically. If
+  setup still fails, follow the [package download instructions](../README.md#package-downloads).
+  Rerun setup with the same account and wait for exit code 0 before launching.
 - **Image missing or stale:** the app runs through normal Julia loading. No
   rebuild is needed to use it. Launchers check compatibility before loading
   an existing image. Do not force an old image with `-J`.

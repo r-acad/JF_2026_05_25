@@ -38,7 +38,9 @@ tests=@testset "Portable checkout discovery and defaults" begin
         mkpath(version);exe=joinpath(version,Sys.iswindows() ? "julia.exe" : "julia");write(exe,"")
         candidates=W.WingFEGenBootstrap.runtime_candidates(;current="unavailable",environment=Dict("JULIAUP_DEPOT_PATH"=>depot),user_home=root)
         @test exe in candidates
-        @test W.sensitivity_runtime_compatible(v"1.12.3",Dict("generator"=>v"1.12.1"))
+        @test !W.sensitivity_runtime_compatible(v"1.12.3",Dict("generator"=>v"1.12.1"))
+        @test W.sensitivity_runtime_compatible(v"1.13.5",Dict("generator"=>v"1.13.1"))
+        @test W.sensitivity_runtime_compatible(v"1.14.0",Dict("generator"=>v"1.13.1"))
     end
     repo,launcher=W.find_jfem(dirname(@__DIR__))
     @test repo!==nothing&&isfile(launcher)

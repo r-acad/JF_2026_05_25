@@ -6,6 +6,9 @@ browser **results viewer**.
 
 ## Install and launch
 
+Use **Julia 1.13 or newer**. All 1.13 patch releases are accepted. Keep the
+bundled manifest even when a different Julia version wrote it.
+
 Download the [public JFEM repository](https://github.com/flt-acdesign/OpenJFEM_2026_12_08) with **Code / Download ZIP** and extract it.
 **Run setup at the repository root before launching any app.** Choose your operating system:
 
@@ -22,6 +25,10 @@ continues successfully without the image. Boxer, PANDEATOR, the solver and their
 workers provide the same features through ordinary Julia loading.
 Each app also has its own `Windows/`, `Linux/` and `Mac/` launcher folders
 under [`APPS/`](APPS/README.md). Only the shared setup launchers live at the repository root. Run setup again after a Julia or dependency update to check the packages.
+
+Setup automatically retries temporary download failures and can switch to a
+working Julia server. If setup exits with an error, [repair the package installation](<__Start here!__/README.md#package-downloads>)
+before launching Boxer. Completed downloads are reused.
 
 If there is no compatible image, setup chooses a build using **available**
 memory after the package checks. With at least 16 GiB it can run the full

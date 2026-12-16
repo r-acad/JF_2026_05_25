@@ -183,7 +183,7 @@ try
             "julia_version"=>string(VERSION),"executable_directory"=>Sys.BINDIR,
             "project"=>Base.active_project(),"image"=>unsafe_string(Base.JLOptions().image_file),
             "threads"=>Threads.nthreads(),"blas_threads"=>LinearAlgebra.BLAS.get_num_threads(),
-            "manifest_sha256"=>bytes2hex(W.SHA.sha256(read(joinpath(REPOSITORY[],"Manifest.toml")))),
+            "manifest_sha256"=>W.WingFEGenBootstrap.runtime_manifest_digest(REPOSITORY[]),
             "packages"=>Dict("WingFEGen"=>string(Base.pkgversion(W)),
                 "OpenJFEM"=>string(Base.pkgversion(native)),
                 "HTTP"=>string(Base.pkgversion(W.HTTP)),"JSON"=>string(Base.pkgversion(W.JSON)),

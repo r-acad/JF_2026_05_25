@@ -4,12 +4,13 @@
 
 **Already have a prepared Linux package environment and hydrated depot?** Use
 [Already prepared Linux packages](Linux/README.md#already-prepared-linux-packages)
-explains source-mode launch and an optional local image build from cached dependencies.
+for source-mode launch and an optional local image build from cached dependencies.
 Keep the complete repository and your matching prepared package records.
 
 Each operating-system folder contains application shortcuts and a guide covering installation, repair and offline use. There are no app-specific installers.
+
 Already have Julia from another course or an earlier JFEM download? Check its
-version first; your OS guide explains version selection, cached-package reuse
+version first. Your OS guide explains version selection, cached-package reuse
 and updates without deleting your Studies or reinstalling Julia unnecessarily.
 
 | System | Open this guide |
@@ -44,3 +45,35 @@ For installation on a disconnected computer, follow your operating system's
 [Illustrated installation PDF](jfem_2026_installation_guide.pdf) ·
 [Solver commands and automation](../utils/julia_tools/README.md) ·
 [Application user guides](../Reference_documentation/README.md)
+
+## Package downloads
+
+Use Julia **1.13.0 or newer** for setup and launch. The version in
+`Manifest.toml` identifies the Julia release that recorded the packages.
+Keep that file. After a Julia upgrade, run setup again so it can check the
+packages and the compatibility of any existing image.
+
+The first installation needs a connection to Julia's package service or a
+complete local cache. If a transfer stalls during a redirect, the log can
+show **HTTP/2 302** with **Operation too slow**. Setup allows 90 seconds of
+inactivity. If Julia reports a timeout, a dropped connection or a temporary
+server error, setup retries once over HTTP/1.1 with a 120-second idle limit
+and fewer simultaneous transfers by default.
+
+When the default public service fails, setup checks Julia's regional servers
+for the General registry and can use a responding server for the rest of
+that run. The installer preserves explicit `JULIA_PKG_SERVER` settings,
+including direct mode, and keeps certificate and package integrity checks
+enabled. No system settings are changed.
+
+If setup exits with an error, check HTTPS access to `pkg.julialang.org`
+and its redirected hosts or use the package mirror approved for your network
+via `JULIA_PKG_SERVER`. Keep your package cache. Rerun the root installer as
+the same user and wait for exit code 0. On Windows, use
+`.\setup.cmd --no-sysimage` in PowerShell to install and verify the packages
+without building the optional image. Rerunning setup also repairs incomplete
+native library downloads. Use `--offline` only with a complete cache.
+
+Ordinary app startup leaves installation to root setup. Sites that already
+enable `JFEM_AUTO_INSTALL=1` also get package and native library repair at
+startup. A prepared `JFEM_PACKAGE_ENV` always stays read-only.

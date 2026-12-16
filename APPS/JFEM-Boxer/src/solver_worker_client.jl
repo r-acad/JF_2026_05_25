@@ -33,6 +33,7 @@ end
 function solver_worker_signature(repo)
     provenance=WingFEGenBootstrap.JFEMRuntimeImages.JFEMSysimageProvenance
     (realpath(repo),provenance.input_hashes(repo),get(ENV,"WINGFEGEN_JULIA",""),get(ENV,"JFEM_NO_SYSIMAGE",""),
+        get(ENV,"JFEM_PACKAGE_ENV",""),WingFEGenBootstrap.runtime_manifest_digest(repo),
         get(ENV,"JFEM_KRYLOVKIT_THREADS","1")) # Applied by OpenJFEM.__init__.
 end
 

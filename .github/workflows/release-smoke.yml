@@ -13,6 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+        julia: ["1.13"]
+        include:
+          - os: windows-latest
+            julia: "1.13.0"
+          - os: ubuntu-latest
+            julia: "1"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     env:
@@ -24,11 +30,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9
         with:
-          version: "1.13.1"
+          version: ${{ matrix.julia }}
+      - name: Check package recovery and version selection
+        shell: bash
+        run: |
+          julia --project=. --startup-file=no utils/test/package_installation_test.jl
+          julia --project=. --startup-file=no utils/test/prepared_environment_test.jl
+          julia --project=. --startup-file=no APPS/JFEM-Boxer/test/runtime_compatibility_test.jl
       - name: Install using Windows setup
         if: runner.os == 'Windows'
         shell: cmd
-        run: setup.cmd --no-sysimage --no-precompile
+        run: setup.cmd --no-sysimage
       - name: Install using the platform launcher
         if: runner.os != 'Windows'
         shell: bash

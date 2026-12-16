@@ -2405,7 +2405,7 @@ Run setup once to prepare the shared Julia environment, then open the app launch
 Read the [illustrated JFEM-Boxer user's guide](../../Reference_documentation/00_Getting_Started/jfem_2026_fgen_user_guide.pdf)
 for the complete workflow with screenshots.
 
-Install **Julia 1.13.1**, download and extract this repository, then open a terminal in the folder containing `Project.toml`:
+Install **Julia 1.13 or newer**, download and extract this repository, then open a terminal in the folder containing `Project.toml`.
 
 ```sh
 julia --project=. utils/julia_tools/install_julia_packages.jl
