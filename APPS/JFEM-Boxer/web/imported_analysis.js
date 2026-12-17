@@ -52,6 +52,7 @@
    const deck=read();host.hidden=!isExternalDeck(deck);if(host.hidden){delete host.dataset.analysisSolution;globalThis.WingUILayout?.sync(host.ownerDocument);return;}
    const value=options(deck.source?.analysis),sol=solution(deck),isAbaqus=deck.source_format==='abaqus'||deck.source?.format==='abaqus';
    host.dataset.analysisSolution=sol;
+   host.dataset.compactOutput=String(value.buckling_output_override ? value.buckling_compact : !!deck.buckling_compact);
    abaqusInfo.hidden=!isAbaqus;
    if(isAbaqus){
     abaqusInfo.replaceChildren();const note=document.createElement('p');note.textContent=deck.analysis_ready===false?'This Abaqus file is a mesh-only or incomplete model. Inspect its named sets below. To solve a solid mesh, read it again and enable the explicit material, constraint and static/modal setup. No missing material or loading is invented.':'Abaqus analysis uses the authored input steps or the explicit setup saved with this Study. The original source and completion settings are retained. Reference-only solution/follower overlays are unavailable.';abaqusInfo.append(note);

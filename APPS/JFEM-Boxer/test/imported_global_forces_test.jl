@@ -7,7 +7,7 @@ include(joinpath(@__DIR__,"..","src","reference_import_runtime.jl"))
 const N=ImportNative
 const W=WingFEGen
 
-function force_cases(control,loads;sol=101,numerical=false,metadata=false)
+function force_cases(control,loads;sol=101,numerical=false,metadata=false,full=false)
     text="""
 SOL $sol
 CEND
@@ -34,8 +34,29 @@ ENDDATA
     @test N.needs_numerical_load_runtime(model)==numerical
     W.imported_prepare_loads!(numerical ? OpenJFEM : N,imported)
     payload=W.imported_mesh_payload(imported)
+    full && return payload
     metadata && return payload["imported_deck"]["cases"]
     Dict(case["id"]=>case["loads"] for case in payload["load_cases"])
+end
+
+@testset "All source SIDs exclude combinations and repeated case references" begin
+    control="SUBCASE 1\n LOAD=70\nSUBCASE 2\n LOAD=70\nSUBCASE 3"
+    cards="""FORCE,10,22,0,4.,1.,0.,0.
+PLOAD2,11,3.,101
+MOMENT,12,33,0,5.,0.,1.,0.
+LOAD,70,2.,1.,10,-1.,11"""
+    payload=force_cases(control,cards;full=true)
+    raw=payload["source_loads"]
+    @test raw["pressure_unselected"]
+    @test sort([r["sid"] for r in raw["external_loads"]])==[10,12]
+    @test only(raw["pressure_faces"])["force"]≈[0.,0.,6.]
+    @test only(filter(r->r["sid"]==10,raw["external_loads"]))["force"]==[4.,0.,0.]
+    for c in payload["load_cases"][1:2]
+        @test only(c["loads"]["pressure_faces"])["force"]≈[0.,0.,-12.]
+        @test only(c["loads"]["external_loads"])["force"]==[8.,0.,0.]
+    end
+    @test isempty(last(payload["load_cases"])["loads"]["external_loads"])
+    @test force_cases("",cards;full=true)["source_loads"]===nothing
 end
 
 @testset "Geometric card metadata and per-case exclusions" begin

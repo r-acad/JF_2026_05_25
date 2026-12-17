@@ -355,7 +355,8 @@ end
 # One double-precision GRID buffer shared across all cuts and cases. Using
 # rounded viewport coordinates can split a point load from its own station.
 function imported_force_grid(m,cases)
-    any(c->!isempty(get(c["loads"],"pressure_faces",())) ||
+    get(m.params,"imported.source_loads",nothing)!==nothing ||
+        any(c->!isempty(get(c["loads"],"pressure_faces",())) ||
            !isempty(get(c["loads"],"external_loads",())),cases) || return nothing
     io=IOBuffer(;sizehint=8*length(m.xyz))
     for x in m.xyz
@@ -415,7 +416,8 @@ function imported_mesh_payload(m)
         "materials"=>Dict{String,Any}("library"=>[material_cache[id] for id in sort!(collect(keys(material_cache)))],
             "allowables"=>deepcopy(get(params,"materials.allowables",Any[])),
             "note"=>"Elastic material data comes from the imported model. Study allowables are editable assessment criteria and do not modify the source deck."),
-        "imported_signature"=>source["signature"],"imported_deck"=>Dict("signature"=>source["signature"],"name"=>source["name"],"source_format"=>get(source,"format","reference"),"analysis_ready"=>ready,"solution"=>(ready ? params["output.solution"] : ""),"solution_label"=>(ready ? "SOL "*params["output.solution"] : "Mesh only - analysis not defined"),"abaqus"=>abaqus,"cases"=>[Dict(k=>v for (k,v) in row if k!="spc") for row in params["imported.cases"]],"warnings"=>warnings,"unsupported_visual_cards"=>params["imported.unsupported_visual_cards"],"card_inventory"=>params["imported.inventory"],"unprocessed_cards"=>unprocessed,"source_card_count"=>source_card_count,"parsed_card_count"=>parsed_card_count,"case_control"=>get(params,"imported.case_control",Dict())),
+        "imported_signature"=>source["signature"],"imported_deck"=>Dict("signature"=>source["signature"],"name"=>source["name"],"source_format"=>get(source,"format","reference"),"analysis_ready"=>ready,"buckling_compact"=>(get(native,"PARAM_JFBKCOMP",0)==1),"solution"=>(ready ? params["output.solution"] : ""),"solution_label"=>(ready ? "SOL "*params["output.solution"] : "Mesh only - analysis not defined"),"abaqus"=>abaqus,"cases"=>[Dict(k=>v for (k,v) in row if k!="spc") for row in params["imported.cases"]],"warnings"=>warnings,"unsupported_visual_cards"=>params["imported.unsupported_visual_cards"],"card_inventory"=>params["imported.inventory"],"unprocessed_cards"=>unprocessed,"source_card_count"=>source_card_count,"parsed_card_count"=>parsed_card_count,"case_control"=>get(params,"imported.case_control",Dict())),
+        "source_loads"=>get(params,"imported.source_loads",nothing),
         "nodes"=>Dict("count"=>length(m.node_ids),"n_structural"=>m.n_struct,"ids"=>blob_i32(m.node_ids),"xyz"=>blob_f32(m.xyz),
             "force_xyz64"=>imported_force_grid(m,cases)),"groups"=>groups,"imported_buffers"=>buffers,
         "rbe3"=>rbe,"fuel_rbe3"=>deepcopy(emptyspider),"imported_connections"=>imported_connection_payload(native,index;source_entities=get(params,"imported.entity_sources",Dict())),"spc"=>imported_supports(m),
@@ -585,6 +587,19 @@ function imported_prepare_loads!(native,m)
             push!(m.params["imported.warnings"],"Subcase $sid: "*loads["note"])
         end
         cases[Int(sid)]=loads
+    end
+    # Global Loads can inspect the authored sets independently of case control.
+    # A combination can scale or reuse a SID. Summing resolved subcases would
+    # count it repeatedly and omit any sets that no subcase selected.
+    m.params["imported.source_loads"]=nothing
+    if !raw_pressures
+        source=Dict{String,Any}("method"=>"imported","available"=>true)
+        imported_pressure_faces!(source,native,model,index,X,nothing,true)
+        imported_external_loads!(source,native,model,index,X,nothing,true,catalog)
+        imported_global_beam_loads!(source,native,model,index,X,nothing,true)
+        if !isempty(source["pressure_faces"]) || !isempty(source["external_loads"])
+            m.params["imported.source_loads"]=source
+        end
     end
     m.params["imported.loads"]=cases
     m

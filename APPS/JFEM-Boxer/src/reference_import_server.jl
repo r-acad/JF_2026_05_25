@@ -15,16 +15,18 @@ function request_imported_model(raw)
     signature=get(value,"signature",nothing)
     signature===nothing||signature==model.params["imported.source"]["signature"]||throw(ArgumentError("The imported deck handle belongs to a different source. Read the deck again."))
     model=imported_analysis_model(model,get(value,"analysis",nothing))
-    if haskey(parameters,"jfem.timeout_minutes")||haskey(parameters,"materials.allowables")||any(is_assessment_parameter,keys(parameters))
+    if haskey(parameters,"jfem.timeout_minutes") || haskey(parameters,"jfem.output_formats") ||
+       haskey(parameters,"materials.allowables") || any(is_assessment_parameter,keys(parameters))
         params=copy(model.params)
-        if haskey(parameters,"jfem.timeout_minutes")
-            params["jfem.timeout_minutes"]=coerce_value(SCHEMA_BY_KEY["jfem.timeout_minutes"],parameters["jfem.timeout_minutes"])
+        for key in ("jfem.timeout_minutes","jfem.output_formats")
+            haskey(parameters,key) && (params[key]=coerce_value(SCHEMA_BY_KEY[key],parameters[key]))
         end
         if haskey(parameters,"materials.allowables")
             params["materials.allowables"]=normalize_material_allowables(parameters["materials.allowables"])
         end
         apply_assessment_policy!(params,parameters)
         solver_timeout_seconds(params)
+        solver_output_formats(params)
         model=Model((field===:params ? params : getfield(model,field) for field in fieldnames(Model))...)
     end
     return model

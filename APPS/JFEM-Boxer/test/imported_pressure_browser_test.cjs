@@ -241,7 +241,7 @@ async function checkSections(page){
         return Array.from(m.metadata.pressures,(p,i)=>({p,node:m.metadata.nodes[i],y:positions[3*i+1],color:[...colors.slice(i*4,i*4+3)]}));
       });
       const {force,moment,reference,elements=[]}=state.pressureDisplay.summary()||{};
-      const labels=state.pressureDisplay.labels(currentPositions()).map(({text,quantity})=>({text,quantity}));
+      const labels=state.pressureDisplay.labels(currentPositions()).filter(l=>l.quantity!=="reference").map(({text,quantity})=>({text,quantity}));
       state.annotations.render(true);
       const visibleLabels=state.annotations.stats.ploadValuesShown||[];
       const drawn=['PLOAD_FORCES','PLOAD_COUPLES','PLOAD_RESULTANT','PLOAD_MOMENT'].filter(name=>meshes(name).some(m=>m.getTotalVertices()>0));
@@ -259,7 +259,8 @@ async function checkSections(page){
     await page.locator('#panel-displayloads [data-workspace-target="ploads"]').click();
     assert(await page.locator('#panel-ploads').isVisible());
     assert.match(await page.locator('#tab-ploads').innerText(),/Global Loads/i);
-    assert(await vectors.isVisible() && await contour.isVisible() && await sets.isHidden());
+    assert(await vectors.isVisible() && await contour.isVisible() && await sets.isVisible());
+    assert.equal(await sets.inputValue(),"case");
     assert(!await vectors.isChecked() && !await contour.isChecked());
     const source=await page.evaluate(()=>JSON.stringify(state.data.load_cases));
     await checkSections(page);
@@ -284,6 +285,48 @@ async function checkSections(page){
     assert.equal(new Set(both.corners.map(c=>c.color.join(','))).size,4);
     assert.match(both.legend,/PLOAD/);
     assert.match(both.status,/-7.*2/);
+    const offset=page.locator('#pload-offset'),colors=page.locator('#show-global-line-colors');
+    const lineColors=layer=>page.evaluate(layer=>Array.from(state.layers.get(layer).meshes[0].getVerticesData("color")||[]),layer);
+    await colors.check();
+    assert.equal((await arrowGeometry('PLOAD_VECTORS'))[0].length,6);
+    const pressureColor=await lineColors('PLOAD_VECTORS');
+    assert.equal(pressureColor.length,8);
+    closeVector(pressureColor.slice(0,3),await page.evaluate(()=>fieldColor(-2,-7,2,"pload").map(Math.fround)));
+    await offset.fill('1');
+    const adjusted=await capture();
+    assert.deepEqual(adjusted.corners.map(c=>c.p),[0,1,-5,-8]);
+    closeVector(adjusted.force,[0,0,-3]);
+    closeVector(adjusted.moment,[-25/12,4/3,0]);
+    await page.locator('#pload-offset-reset').click();
+    await sets.selectOption('all');
+    const combined=await capture();
+    closeVector(combined.force,[4,0,-15]);
+    assert.equal(combined.arrows.length,2);
+    assert.deepEqual(combined.corners.filter(c=>c.p>0).map(c=>c.p),[11,12,6,3]);
+    await offset.fill('2');
+    closeVector((await capture()).force,[4,0,-18]);
+    await forces.check();await couples.check();
+    const breakdownPanel=page.locator('#global-breakdown');
+    await breakdownPanel.locator('summary').click();
+    await page.locator('#global-by-type').getByText('Pressure offset',{exact:true}).waitFor();
+    const offsetRow=(await tableRows('global-by-type')).find(([name])=>name==='Pressure offset');
+    assert.equal(Number(offsetRow[3]),-3);
+    await breakdownPanel.locator('summary').click();
+    assert.equal((await lineColors('PLOAD_FORCES')).length,32);
+    assert.equal((await lineColors('PLOAD_COUPLES')).length,8);
+    assert.match((await capture()).legend,/Force magnitude/i);
+    assert.match((await capture()).legend,/Moment magnitude/i);
+    const originalColors=await lineColors('PLOAD_FORCES');
+    await page.evaluate(()=>WingLegends.setPalette("pload","viridis"));
+    assert.notDeepEqual(await lineColors('PLOAD_FORCES'),originalColors);
+    await page.evaluate(()=>WingLegends.setPalette("pload","signed"));
+    await forces.uncheck();await couples.uncheck();await colors.uncheck();
+    await offset.fill('0');
+    await sets.selectOption("130");
+    closeVector((await capture()).force,[0,0,-20]);
+    await sets.selectOption("case");
+    closeVector((await capture()).force,both.force);
+    assert.equal(await page.evaluate(()=>JSON.stringify(state.data.load_cases)),source);
     await scale.fill('2');
     assert(Math.abs((await capture()).arrows[0].dy/arrow.dy-2)<1e-5);
     await vectors.uncheck();
@@ -403,8 +446,9 @@ async function checkSections(page){
     closeVector(momentLine.slice(0,3),[1,0,1]);
     assert(sumLine[4]>0 && momentLine[3]>1 && momentLine[5]<1);
     const [elementLines]=await arrowGeometry('PLOAD_FORCES');
-    assert(elementLines[4]>0 && elementLines[22]<0);
-    assert(Math.abs(elementLines[22]/elementLines[4]+.3)<1e-6);
+    assert.equal(elementLines.length,12);
+    assert(elementLines[4]>0 && elementLines[10]<0);
+    assert(Math.abs(elementLines[10]/elementLines[4]+.3)<1e-6);
     await page.evaluate(()=>toggleEntityFamily('fe'));
     const hidden=await capture();
     assert.deepEqual(hidden.drawn,shifted.drawn);
@@ -494,7 +538,7 @@ async function checkSections(page){
     await radio('ALL').check();
 
     // Components are independent of total arrows and share their scale. Read
-    // the actual GPU input in FE coordinates, including the second moment head.
+    // the actual GPU input in FE coordinates, with exactly one segment per vector.
     const component=(axis,choice)=>page.locator('#global-vector-'+axis+'-'+choice);
     const componentLabels=page.locator('#show-global-component-values');
     const componentMeshes=()=>page.evaluate(()=>{
@@ -517,8 +561,8 @@ async function checkSections(page){
     assert.deepEqual(Object.keys(separate).sort(),['GLOBAL_FORCE_X','GLOBAL_MOMENT_Z']);
     closeVector(separate.GLOBAL_FORCE_X.vector,[sumX,0,0]);
     closeVector(separate.GLOBAL_MOMENT_Z.vector,[0,0,torqueZ]);
-    assert.equal(separate.GLOBAL_FORCE_X.vertices,6);
-    assert.equal(separate.GLOBAL_MOMENT_Z.vertices,10);
+    assert.equal(separate.GLOBAL_FORCE_X.vertices,2);
+    assert.equal(separate.GLOBAL_MOMENT_Z.vertices,2);
     assert.deepEqual((await capture()).drawn,['PLOAD_FORCES','PLOAD_COUPLES']);
     await componentLabels.check();
     const compText=async()=>(await capture()).labels.filter(l=>l.quantity.endsWith('-component')).map(l=>l.text);
@@ -537,34 +581,34 @@ async function checkSections(page){
     await resultant.check();await moment.check();
     assert.deepEqual(await componentMeshes(),together);
 
-    // Transport the mixed case to its central axis. Check actual GPU origins,
-    // the residual couple and the separately retained reference totals.
+    // The marker is fixed. The movable XYZ triad and total vectors stay at the moment reference.
     const application=page.locator('#show-global-application-point');
     const pointStatus=page.locator('#global-application-status');
     const marker=()=>page.evaluate(()=>state.scene.meshes.filter(m=>m.name==='GLOBAL_APPLICATION_POINT').length);
     const applicationRows=()=>page.locator('#global-application-table tbody tr').evaluateAll(rows=>
       rows.map(row=>Array.from(row.cells).slice(1).map(cell=>Number(cell.title))));
-    assert(!await application.isChecked());
-    await application.check();
+    assert(await application.isChecked());
     assert.equal(await marker(),1);
     const P=[91/113,92/113,-104/113], transferred=await applicationRows();
     closeVector(transferred.map(row=>row[0]),P);
     closeVector(transferred.map(row=>row[1]),[-96/113,0,-84/113]);
     closeVector((await capture()).moment,allLoads.moment);
     closeVector((await tableRows('pload-summary')).slice(0,3).map(row=>Number(row[2])),allLoads.moment);
-    const atP=await componentMeshes();
-    assert(!atP.GLOBAL_MOMENT_Y);
-    assert((await compText()).some(s=>s.startsWith('Mx(P)')));
-    for (const item of Object.values(atP)) closeVector(item.origin,P.map(Math.fround));
-    for (const layer of ['PLOAD_RESULTANT','PLOAD_MOMENT']) {
-      const [[y,z,x]]=await arrowGeometry(layer);
-      closeVector([x,y,z],P.map(Math.fround));
+    assert.deepEqual(await componentMeshes(),together);
+    const crossPositions=()=>page.evaluate(()=>Array.from(state.scene.getMeshByName("GLOBAL_APPLICATION_POINT").getVerticesData("position")));
+    const markerBefore=await crossPositions();
+    await enterReference(-3,4,-2);
+    assert.deepEqual(await crossPositions(),markerBefore);
+    closeVector((await applicationRows()).map(row=>row[0]),P);
+    const triad=()=>page.evaluate(()=>["X","Y","Z"].map(axis=>Array.from(state.scene.getMeshByName("GLOBAL_REFERENCE_"+axis).getVerticesData("position"))));
+    const axes=await triad();
+    for (const [i,line] of axes.entries()){
+      closeVector(line.slice(0,3),[4,-2,-3]);
+      assert(line[3+(i+2)%3]>line[(i+2)%3]);
     }
     await radio('FORCE').check();
     closeVector((await applicationRows()).map(row=>row[0]),[0,1,0]);
-    assert.equal((await arrowGeometry('PLOAD_MOMENT')).length,0);
-    await enterReference(-3,4,-2);
-    closeVector((await applicationRows()).map(row=>row[0]),[-3,1,0]);
+    assert.equal((await arrowGeometry('PLOAD_MOMENT'))[0].length,6);
     await enterReference(0,0,0);
     await radio('ALL').check();
     assert.equal(await marker(),1);
@@ -651,6 +695,14 @@ async function checkSections(page){
     assert.match(await exportPlot('global-bending-svg',['bending'],'#ffffff'),/Bx/);
     assert.deepEqual(await axisValues(),axisInitial);
 
+    // A pressure datum affects the field, all cut integrations and the
+    // total force. Point loads, applied couples and deck rows stay unchanged.
+    await offset.fill('2');
+    closeVector((await axisValues()).samples[0].force,[4,0,.5]);
+    closeVector((await axisValues()).samples[0].moment,(await capture()).moment);
+    await offset.fill('0');
+    assert.deepEqual(await axisValues(),axisInitial);
+
     // Changing the overall moment reference leaves all station axes unchanged.
     await enterReference(1,1,0);
     closeVector((await capture()).moment,[-1.5,-3,0]);
@@ -680,8 +732,9 @@ async function checkSections(page){
     await component('x','force').check();
     await component('z','off').check();
 
-    await radio('MOMENT').check();
     await application.check();
+    await radio('MOMENT').check();
+    assert(await application.isDisabled());
     assert.match(await pointStatus.innerText(),/pure couple/i);
     assert.equal(await marker(),0);
     await page.locator('#global-origin-x').fill('.25');
@@ -723,12 +776,15 @@ async function checkSections(page){
     assert.equal(await page.evaluate(()=>JSON.stringify(state.data.load_cases)),source);
 
     await load('punch');
-    assert(!await application.isChecked());
+    assert(await application.isChecked());
     assert(!await componentLabels.isChecked() && !await light.isChecked());
     assert.deepEqual(await componentMeshes(),{});
     assert.equal(await axisLine(),undefined);
     assert(await sets.isVisible());
-    assert.deepEqual(await sets.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),['110','120','130','140']);
+    assert.deepEqual(await sets.locator('option').evaluateAll(rows=>rows.map(o=>o.value)),['all','110','120','130','140']);
+    assert.equal(await sets.inputValue(),'110');
+    await sets.selectOption('all');
+    closeVector((await capture()).force,[4,0,-15]);
     await sets.selectOption('130');
     closeVector((await capture()).force,[0,0,-20]);
     await sets.selectOption('120');
@@ -796,7 +852,7 @@ async function checkSections(page){
     closeVector((await capture()).reference,[0,0,0]);
     await vectors.check();await forces.check();await resultant.check();await moment.check();
     await enterReference(100,-300,-.125);
-    await application.check();
+    assert(await application.isDisabled());
     assert.match(await pointStatus.innerText(),/pure couple/i);
     assert.equal(await marker(),0);
     const couple=await capture();
@@ -805,7 +861,7 @@ async function checkSections(page){
     assert.deepEqual(couple.drawn,['PLOAD_MOMENT']);
     closeVector(couple.moment,[0,-1/6,0]);
     await load('balanced');
-    await application.check();
+    assert(await application.isDisabled());
     assert.match(await pointStatus.innerText(),/no unique application point/i);
     assert.equal(await marker(),0);
     await vectors.check();await forces.check();await resultant.check();await moment.check();await contour.check();
@@ -828,12 +884,13 @@ async function checkSections(page){
     }),[true,1,4100,4100,false,0,true,1]);
     closeVector((await capture()).force,[0,9,0]);
     await load('unloaded');
-    assert(await sets.isHidden());
+    assert(await sets.isVisible());
+    assert.equal(await sets.inputValue(),"case");
     const reset=await capture();
     assert.equal(reset.arrows.length+reset.corners.length+reset.drawn.length+reset.labels.length,0);
     assert.doesNotMatch(reset.legend,/PLOAD/);
     assert.deepEqual(errors,[]);
-    console.log('Global Loads passed (equivalent point, free moment, components, SVG, light mode, shear, pressure sections, FORCE, MOMENT, filters, diagrams, annotations, cases, deformation, punch sets, Study restore, replacement).');
+    console.log('Global Loads passed (all SIDs, offsets, line colors, fixed application point, reference triad, components, SVG, light mode, shear, pressure sections, FORCE, MOMENT, filters, diagrams, annotations, cases, deformation, punch sets, Study restore, replacement).');
   } finally {
     await browser?.close();
     fs.rmSync(out,{recursive:true,force:true});

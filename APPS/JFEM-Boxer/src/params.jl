@@ -467,8 +467,9 @@ const SCHEMA = ParamSpec[
               help = "Parent results folder, relative to the app. Each run keeps its own timestamped folder; SOL106 comparisons keep separate case/SOL101 and case/SOL106 decks and results"),
     ParamSpec("jfem.output_formats", "Output formats", :string, "jrs",
               "JFEM solver";
-              help = "Letters passed to the launcher: j viewer file, " *
-                     "r report, s results JSON, v VTK, h HDF5"),
+              help = "Choose files to write for each run. Boxer always needs results JSON (s). " *
+                     "Optional formats include JFEM binary (j), Markdown report (r), VTK (v), " *
+                     "HDF5 (h), model JSON (m) and card inventory (c)."),
     ParamSpec("jfem.timeout_minutes", "Run timeout (0 = unlimited)", :int, 0, "JFEM solver";
               unit = "min",
               help = "Optional elapsed-time limit in minutes. Zero (default) lets FE and sensitivity analyses finish without a time limit; Stop remains available. A positive value limits each individual FE run (including startup and compilation) or the whole sensitivity study. Each SOL101/SOL106 comparison child has its own limit. Saved with the Study; existing studies retain their chosen value."),
@@ -483,6 +484,24 @@ Flat, dotted-key parameter dictionary holding every schema default.
 """
 default_params() = merge(Dict{String,Any}(s.key => deepcopy(s.default) for s in SCHEMA),
                          Dict{String,Any}(REFERENCE_METADATA_KEY => Any[], PLAN_VIEW_METADATA_KEY => "", DRAWINGS_METADATA_KEY => ""))
+
+"""Validate the same format string for generated models and imported decks."""
+function solver_output_formats(p::AbstractDict)
+    fmt = strip(String(p["jfem.output_formats"]), ['-', ' '])
+    (!isempty(fmt) && all(c -> c in "jrsvhmc", fmt)) || throw(ArgumentError(
+        "jfem.output_formats must be a non-empty combination of the letters " *
+        "jrsvhmc, got $(repr(String(p["jfem.output_formats"])))"))
+    occursin('s', fmt) || throw(ArgumentError(
+        "jfem.output_formats must include 's', the results JSON the viewer reads"))
+    return String(fmt)
+end
+
+function solver_output_summary(params)
+    formats = solver_output_formats(params)
+    names = ('j'=>"JFEM binary", 'r'=>"Markdown report", 's'=>"results JSON",
+             'v'=>"VTK", 'h'=>"HDF5", 'm'=>"model JSON", 'c'=>"card inventory")
+    return join((name for (flag,name) in names if flag in formats), ", ")
+end
 
 """User-selected elapsed-time limit for FE/sensitivity jobs; zero disables it."""
 function solver_timeout_seconds(params::AbstractDict)
@@ -1184,12 +1203,7 @@ function validate_params(p::AbstractDict; check_cases::Bool = true)
     end
 
     solver_timeout_seconds(p)
-    fmt = strip(String(p["jfem.output_formats"]), ['-', ' '])
-    (!isempty(fmt) && all(c -> c in "jrsvhmc", fmt)) || throw(ArgumentError(
-        "jfem.output_formats must be a non-empty combination of the letters " *
-        "jrsvhmc, got $(repr(String(p["jfem.output_formats"])))"))
-    occursin('s', fmt) || throw(ArgumentError(
-        "jfem.output_formats must include 's', the results JSON the viewer reads"))
+    solver_output_formats(p)
 
     # The generator needs both airfoil codes to be readable before meshing.
     validate_airfoil_selection(p, "root")

@@ -218,7 +218,16 @@ end
     @test face["area"]≈1.2807892752734047 atol=1e-11
     @test face["center"]≈[.5251560400538704,.5251560400538704,.2745572005724967] atol=1e-11
     @test face["moment_center"]≈face["moment"]-cross(face["center"],face["force"])
+    @test face["unit_force"]≈[-.5,-.5,1.]
+    @test face["unit_moment_center"]≈[2/3,-2/3,0.]-cross(face["center"],face["unit_force"])
+    shifted=only(patch_cases(element,"PLOAD4,1,101,-1.,1.,8.,2.,,";z=1.))
+    @test face["force"]-2*face["unit_force"]≈shifted["force"]
+    @test face["moment_center"]-2*face["unit_moment_center"]≈shifted["moment_center"]
     fixed=only(patch_cases(element,card*"\n+,0,0.,0.,2.";z=1.))
+    @test !haskey(fixed,"unit_force") && !haskey(fixed,"unit_moment_center")
+    fixed_shifted=only(patch_cases(element,"PLOAD4,1,101,-1.,1.,8.,2.,,\n+,0,0.,0.,2.";z=1.))
+    @test fixed["force"]-2*fixed["area"]*fixed["direction"]≈fixed_shifted["force"]
+    @test fixed["moment_center"]≈fixed_shifted["moment_center"]
     @test fixed["force"]≈[0.,0.,6.050460066773014] atol=1e-10
     @test fixed["moment"]≈[3.720687433482066,-3.611336279669703,0.] atol=1e-10
     # Equal pressures along opposite centre directions do not cancel on a
@@ -229,6 +238,7 @@ end
     # Translation by 10^11 must not destroy the small local pressure couple.
     translated=only(patch_cases(element,card;z=1.,origin=1.e11))
     @test translated["moment_center"]≈face["moment_center"] atol=1e-12
+    @test translated["unit_moment_center"]≈face["unit_moment_center"] atol=1e-12
     @test translated["moment"]≈face["moment"]+cross([1.e11,0.,0.],face["force"])
 end
 
@@ -262,6 +272,8 @@ GRID,66,,.5,.5,.25
 GRID,77,,0.,.5,0.
 CTRIA6,101,2,11,22,44,55,66,77""","PLOAD2,1,1.,101"))
     @test tri["force"]≈[-1/6,0.,.5]
+    @test tri["unit_force"]≈tri["force"]
+    @test tri["unit_moment_center"]≈tri["moment_center"]
     @test tri["moment"]≈[1/6,-11/60,1/12]
     @test tri["area"]≈(sqrt(2)+asinh(1))/4 atol=1e-7
     quad=only(patch_cases("""

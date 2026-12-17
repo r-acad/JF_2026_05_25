@@ -3093,12 +3093,21 @@ boxes follow each GRID's displacement axes, including non-BASIC coordinates.
 #### Global Loads
 
 Open **Utils / Global Loads** (formerly **Global Forces**) or use the shortcut in
-**Display / Loads&Constraints**. Select a BDF load case. For a bulk deck with
-no LOAD selection, inspect one **Load set** at a time. **All loads** combines
-the resolved mechanical loads, including nested LOAD factors and SOL 105
-static preloads. Choose an individual card type to isolate its contribution
-in the viewport, totals and diagrams. **Resultants by load type** compares
-the case contributions about the same reference.
+**Display / Loads&Constraints**. Choose a BDF load case. The **Load set**
+selector offers three ways to inspect the model.
+
+- **Active case** follows the selected subcase, including nested LOAD factors
+  and SOL 105 static preloads. Changing case restores this mode.
+- **SID** shows the original cards in one source set without LOAD combination
+  factors. For a bulk deck without case selections, the first SID opens by default.
+- **All load sets** superposes the original load cards across all sets once,
+  including sets unused by any case. A SID reused by several cases still counts
+  once. Treat this as a visual check when sets represent alternative conditions.
+
+Select **All loads** to include every supported mechanical family in that
+selection, or filter by card type. The filter applies to the viewport,
+totals and diagrams. **Resultants by load type** compares contributions
+about the same reference.
 
 | Source cards | Contribution to the selected case |
 | --- | --- |
@@ -3118,45 +3127,46 @@ the native beam solver's local-axis convention before analysing PLOAD1.
 The equivalent nodal overlay in Display is independent and never added to
 the authored loads a second time.
 
-Use the **Arrow** and **Value** columns independently for each quantity.
-Each **Scale ×** multiplier adjusts only that row's arrows. The numerical
-values use the deck's units and global BASIC X, Y, Z axes.
+Use **Line** and **Value** independently for each quantity. Each line starts
+at its application point and extends along the signed vector. **Scale ×**
+changes only its displayed length. The numbers use the deck's units and
+global BASIC X, Y, Z axes.
 
-| Quantity | Viewport |
+| Quantity | Default display |
 | --- | --- |
-| Pressure | Gold arrows show the signed mean of the corner pressures in the prescribed direction. The separate pressure contour shows individual corner values and preserves jumps at face boundaries. |
-| Applied force | Cyan arrows show applied forces and the net pressure force per element. Expand **Pressure forces by element** to filter by ID and see components and magnitudes. |
-| Applied moment | Orange double arrows show point couples, including equivalent couples for distributed line loads and offset masses. |
-| Total force | The green arrow shows the sum of all selected forces at the reference point. |
-| Total moment | The violet double arrow shows the right-hand moment axis about the reference point. Moment units are force times length. |
+| Pressure | Gold lines show signed face means. The independent contour shows corner values and preserves jumps between faces. |
+| Applied force | Cyan lines show individual forces and net pressure force per element. **Pressure forces by element** lists components and magnitudes by ID. |
+| Applied moment | Orange lines show point couples, including equivalent couples for distributed line loads and offset masses. |
+| Total force | The green line shows the sum of all selected forces at the moment reference. |
+| Total moment | The violet line shows the right-hand moment vector about the reference in force times length units. |
+
+**Color lines by value** uses the palette selected on any Global Loads
+legend. Pressure lines share the signed pressure scale with the surface and
+section plots. Force and moment magnitudes have independent limits. Select
+**Component values** to read the signs of individual components.
+
+Enter a constant in **Subtract pressure** to inspect **p − p₀**. The default
+is zero. Coincident parallel pressures are combined before subtracting the
+constant once per field. The adjustment updates the lines, contour, sections,
+element forces, moments, equivalent point and integration diagrams. The
+breakdown lists the adjustment separately from authored contributions.
+Other load families, the input deck and the FE analysis stay unchanged.
 
 Under **Global vector components**, select **Off**, **Force**, **Moment** or
-**Both** independently for X (red), Y (green) and Z (blue). For example,
-choose **Force** on X and **Moment** on Z to see Fx and Mz. The single and
-double arrows start at the moment reference by default and follow the signed BASIC
-components. Each uses the scale of its corresponding total, so hiding one
-axis leaves the others unchanged. The two total arrows can be toggled
-separately. **Component values** adds signed labels to the component arrows.
+**Both** independently for X (red), Y (green) and Z (blue). Each component
+uses the scale of its corresponding total and starts at the moment reference.
 
-Enter **Moment reference** coordinates in model length units. The default is
-the FE origin (0, 0, 0). **Reset to origin** restores it. Changing the point
-from O to R gives **M(R) = M(O) − (R − O) × F**. A zero vector has no arrow,
-but its value remains available. The totals table stays visible in the panel
-even when the reference lies outside the viewport.
+Enter **Moment reference** coordinates in model length units. The XYZ triad
+moves to this point. **Reset to origin** restores (0, 0, 0). Changing the
+reference from O to R gives **M(R) = M(O) − (R − O) × F**. A zero vector
+retains its numeric value.
 
-Select **Use equivalent application point** to see a yellow cross at **P**,
-the point on the resultant's central axis closest to the selected reference
-**R**. The panel reports its BASIC coordinates and the free moment at **P**.
-The force and moment totals and their component arrows move to **P**.
-The original totals table continues to report moments about **R**.
-
-For a nonzero resultant **F**, Boxer uses
-**P = R + (F × M(R)) / |F|²** and **M(P) = M(R) − (P − R) × F**.
-Any remaining moment is parallel to **F** and must be retained to reproduce
-the original loading. When the net force is zero, a pure couple has the same
-moment everywhere and balanced loads have no unique application point.
-In both cases Boxer omits the cross. The selected case, load families and
-reference determine the calculation. The section diagrams keep their own axis.
+The yellow cross marks the fixed point **P** on the central axis closest to
+the global origin. **Show equivalent point** controls its visibility. For
+a nonzero force, **P = (F × M(0)) / |F|²**. When the total moment vanishes
+at P, it vanishes everywhere on the line through P parallel to F. If a
+parallel free moment remains, Boxer reports it and marks the minimum-moment
+point. With zero resultant force there is no unique point and the cross is hidden.
 
 Integration uses the undeformed surface, local oriented area vectors and
 interpolated corner pressures. Positive shell and GRID polygon pressures
@@ -3165,13 +3175,20 @@ direction is transformed into BASIC coordinates. The integration retains the
 moment of varying pressure even when the net force is zero. GRID polygons
 without a unique owning element appear under their grid IDs and contribute
 once to the total. Display deformation moves the face and element anchors.
-Hiding elements, filtering the table, and scaling arrows leave totals unchanged.
+Hiding elements, filtering the table and scaling lines leave totals unchanged.
 
 Expand **Force, shear, bending and torsion diagrams**. The axis has its own origin
 **O** (default 0, 0, 0) and direction (default 0, 1, 0). **Use moment
 reference** copies the current reference into O. Enter any nonzero direction
 to define the positive unit vector **n**. Turn on **Show axis** to check
 the direction and station zero in the viewport.
+
+Alternatively select **Two points · A to B**. A is station zero and B sets the
+positive direction. Enter XYZ coordinates or drag the A and B handles in the
+viewport. A drag keeps the selected point at its current depth. Rotate the
+view to change depth, release to update the diagrams or press Escape to cancel.
+**Place both points in view** brings off-screen handles into the current view.
+The two points must be distinct.
 
 At station **s**, the cut passes through **P = O + s n**. The curves sum
 external loads on the positive side of that cut. For each force **Fᵢ**
@@ -3195,7 +3212,7 @@ station values, components and the axis definition in deck units.
 **Export SVG** saves all three plots together. Use **SVG** on a single plot
 to save it separately. The files retain the displayed components, selected
 colors, case or load set, load type, axis and origin. Saved Studies restore
-the plot selections, light mode and component arrows.
+the plot selections, light mode, component lines, pressure offset and axis definition.
 
 **Pressure sections** in **Utils / Global Loads** draws the pressure distribution
 along parallel cuts through the loaded surfaces. Turn on **Show pressure
@@ -3964,6 +3981,30 @@ field blank, preserving BASIC-frame bar offsets. SOL105 explicitly applies
 the selected SPC set to both
 the static preload and its buckling subcase. Exact Float64 free-field output
 used for native sensitivities remains separate from this portable format.
+
+## Analysis output formats
+
+In **Analysis → FE Analysis → Output formats**, choose **On** or **Off** for
+each file type. A run can write several formats together. The same choices
+apply to generated models and imported decks. Boxer always writes the results
+JSON it needs for the Results view. Changing these settings affects the next
+run and leaves the current mesh and results intact.
+
+| Optional file | Default | Contents |
+| --- | --- | --- |
+| HDF5 (`.h5`) | Off | Results for post-processing |
+| VTK (`.vtu`) | Off | Mesh and result fields for visualization |
+| JFEM binary (`.jfem`) | On | Native viewer file |
+| Markdown report (`.REPORT.md`) | On | Human-readable analysis report |
+| Model JSON | Off | Parsed model, saved as the input filename plus `.json` |
+| Card inventory (`.CARDS.JSON`) | Off | Input card counts and processing details |
+
+Each run has its own output folder. Compact SOL 105 skips HDF5, VTK and
+JFEM binary because it omits the full fields. Disabling compact output
+restores those selections. Studies and generated-model TOML files keep the
+existing `jfem.output_formats` setting. The default `jrs` enables the binary,
+report and results JSON. The other flags are `h` for HDF5, `v` for VTK,
+`m` for model JSON and `c` for card inventory.
 
 ## Analysis timings and buckling preload results
 

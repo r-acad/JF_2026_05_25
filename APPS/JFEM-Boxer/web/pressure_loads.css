@@ -41,12 +41,13 @@
 #panel-ploads :is(td,th):first-child { text-align:left; color:#abc3d8; }
 #pload-summary tbody tr:last-child { background:#1f3345; font-weight:600; }
 #panel-ploads #pload-totals .pick-note { margin:8px 0 0; }
-#pload-totals .global-point-toggle {
+#panel-ploads .global-offset { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:7px; margin-top:9px; }
+#panel-ploads .global-point-toggle {
   display:flex; align-items:center; gap:7px; cursor:pointer; padding-top:9px; margin:9px 0 0;
   border-top:1px solid #344955;
 }
 #global-application { overflow-x:auto; }
-#global-application .global-point { color:#ffda79; }
+#panel-ploads .global-point { color:#ffda79; }
 #global-application-table { margin-top:6px; font-variant-numeric:tabular-nums; }
 #panel-ploads summary { padding:0; cursor:pointer; }
 #panel-ploads .global-couple { color:#ffaa73; }
@@ -88,3 +89,22 @@
 .pload-scroll { overflow:auto; max-height:290px; }
 #pload-elements th { position:sticky; top:0; background:#172330; }
 #pload-elements tbody tr:hover { background:#253f55; }
+/* Keep the reference triad and drag handles clear when several load
+   quantities have their own editable scale. */
+#viewport-legends:has([data-scale^="pload-"]) { gap:5px; }
+#viewport-legends:has([data-scale^="pload-"]) .viewport-scale[data-scale^="pload"]:not(.is-collapsed) {
+  padding:7px 10px 5px;
+}
+#viewport-legends:has([data-scale^="pload-"]) [data-scale^="pload"] .viewport-scale-case { margin:1px 0 4px; }
+#viewport-legends:has([data-scale^="pload-"]) [data-scale^="pload"] .viewport-scale-ramp { height:9px; }
+#viewport .global-axis-handle {
+  position:absolute; z-index:6; transform:translate(-50%,-50%); touch-action:none;
+  width:24px; height:24px; padding:0; border-radius:50%; cursor:grab; user-select:none;
+  color:#112131; background:#ffb976; border:2px solid #fff; box-shadow:0 1px 5px #000b;
+  font:700 12px/1 system-ui;
+}
+#viewport #global-axis-handle-b { background:#7ce6ff; }
+#viewport .global-axis-handle:is(:hover,:focus-visible) { outline:2px solid #6fcaff; outline-offset:2px; }
+#viewport .global-axis-handle:active { cursor:grabbing; }
+#app.sidebar-collapsed .global-axis-handle, #app:has(#panel-ploads[hidden]) .global-axis-handle { display:none; }
+#global-axis-panel.axis-dragging #global-force-plots { opacity:.5; pointer-events:none; }

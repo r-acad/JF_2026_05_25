@@ -174,29 +174,39 @@
           <fieldset>
             <legend>Viewport overlays</legend>
             <div class="pload-grid">
-              <span>Quantity</span><span>Arrow</span><span>Value</span><span>Scale ×</span>
+              <span>Quantity</span><span>Line</span><span>Value</span><span>Scale ×</span>
               <label class="pload-pressure" for="show-pload-vectors">Pressure</label>
               <input id="show-pload-vectors" type="checkbox" aria-label="Pressure vectors">
               <input id="show-pload-values" type="checkbox" aria-label="Pressure values">
-              <input id="pload-vector-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Pressure arrow scale">
+              <input id="pload-vector-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Pressure line scale">
               <label class="pload-force" for="show-pload-forces">Applied force</label>
               <input id="show-pload-forces" type="checkbox" aria-label="Applied force vectors">
               <input id="show-pload-force-values" type="checkbox" aria-label="Applied force values">
-              <input id="pload-force-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Applied force arrow scale">
+              <input id="pload-force-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Applied force line scale">
               <label class="global-couple" for="show-pload-couples">Applied moment</label>
               <input id="show-pload-couples" type="checkbox" aria-label="Applied moment vectors">
               <input id="show-pload-couple-values" type="checkbox" aria-label="Applied moment values">
-              <input id="pload-couple-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Applied moment arrow scale">
+              <input id="pload-couple-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Applied moment line scale">
               <label class="pload-resultant" for="show-pload-resultant">Total force</label>
               <input id="show-pload-resultant" type="checkbox" aria-label="Resultant force vector">
               <input id="show-pload-resultant-values" type="checkbox" aria-label="Resultant force values">
-              <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global force arrow scale">
+              <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global force line scale">
               <label class="pload-moment" id="global-moment-caption" for="show-pload-moment">Total moment</label>
               <input id="show-pload-moment" type="checkbox" aria-label="Resultant moment vector">
               <input id="show-pload-moment-values" type="checkbox" aria-label="Resultant moment values">
-              <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global moment arrow scale">
+              <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global moment line scale">
             </div>
-            <label class="layer pload-contour"><input id="show-pload-contour" type="checkbox"><span>Pressure color contour</span></label>
+            <label class="layer pload-contour"><input id="show-global-line-colors" type="checkbox"><span>Color lines by value</span></label>
+            <p class="pick-note" id="global-color-note" hidden>Choose a palette on any load legend. Pressure uses signed values. Forces and moments use magnitude.</p>
+            <div id="global-pressure-options">
+              <label class="layer pload-contour"><input id="show-pload-contour" type="checkbox"><span>Pressure color contour</span></label>
+              <div class="global-offset">
+                <label for="pload-offset">Subtract pressure</label>
+                <input type="number" step="any" id="pload-offset" value="0" required aria-describedby="pload-offset-note">
+                <button type="button" class="mini" id="pload-offset-reset">Reset</button>
+              </div>
+              <p id="pload-offset-note" class="pick-note">In deck units. Adjusts the field, sections, totals and diagrams here only. The FE model stays unchanged.</p>
+            </div>
           </fieldset>
           <fieldset id="global-components">
             <legend>Global vector components</legend>
@@ -205,7 +215,7 @@
             <input id="global-vector-z" type="text" readonly hidden value="off">
             <div id="global-vector-choices"></div>
             <label class="global-component-values"><input id="show-global-component-values" type="checkbox"> Component values</label>
-            <p class="pick-note">Single arrows show force, double arrows show moment. Use the total force and moment scales above.</p>
+            <p class="pick-note">Lines start at the moment reference and extend in the signed direction. Use the total force and moment scales above.</p>
           </fieldset>
           <details id="pload-cuts">
             <summary>Pressure sections</summary>
@@ -237,6 +247,7 @@
               <label>Z<input type="number" step="any" id="pload-ref-z" value="0" required></label>
             </div>
             <div class="pload-reset"><span>Deck length units</span><button type="button" class="mini" id="pload-reset-reference">Reset to origin</button></div>
+            <label class="global-point-toggle"><input id="show-global-reference-axes" type="checkbox" checked> Show XYZ axes at the reference</label>
           </fieldset>
           <fieldset id="pload-totals">
             <legend>Resultant at the reference · global axes</legend>
@@ -245,7 +256,7 @@
               <tbody></tbody>
             </table>
             <p class="pick-note">Force and force × length in deck units. Includes the selected loads on hidden and visible elements of the undeformed model.</p>
-            <label class="global-point-toggle"><input id="show-global-application-point" type="checkbox"> Use equivalent application point</label>
+            <label class="global-point-toggle"><input id="show-global-application-point" type="checkbox" checked> Show equivalent point <span class="global-point">✛</span></label>
             <div id="global-application" hidden>
               <p class="pick-note" id="global-application-status" role="status"></p>
               <table id="global-application-table" aria-label="Equivalent point coordinates and residual moment in global axes">
@@ -257,13 +268,26 @@
           <details id="global-axis-panel">
             <summary>Force, shear, bending and torsion diagrams</summary>
             <p class="pick-note">Each cut includes loads farther along the positive axis. Moments are taken about the point where the axis crosses the cut.</p>
+            <label class="display-control">Define axis
+              <select id="global-axis-mode">
+                <option value="vector">Origin and direction</option>
+                <option value="points">Two points · A to B</option>
+              </select>
+            </label>
             <div class="pload-coordinates">
-              <label>Origin X<input id="global-origin-x" type="number" step="any" value="0" required></label>
-              <label>Origin Y<input id="global-origin-y" type="number" step="any" value="0" required></label>
-              <label>Origin Z<input id="global-origin-z" type="number" step="any" value="0" required></label>
+              <label><span>Origin X</span><input id="global-origin-x" type="number" step="any" value="0" required></label>
+              <label><span>Origin Y</span><input id="global-origin-y" type="number" step="any" value="0" required></label>
+              <label><span>Origin Z</span><input id="global-origin-z" type="number" step="any" value="0" required></label>
               <label>Axis X<input id="global-axis-x" type="number" step="any" value="0" required></label>
               <label>Axis Y<input id="global-axis-y" type="number" step="any" value="1" required></label>
               <label>Axis Z<input id="global-axis-z" type="number" step="any" value="0" required></label>
+              <label hidden>Point B X<input id="global-end-x" type="number" step="any" value="0" required></label>
+              <label hidden>Point B Y<input id="global-end-y" type="number" step="any" value="1" required></label>
+              <label hidden>Point B Z<input id="global-end-z" type="number" step="any" value="0" required></label>
+            </div>
+            <div id="global-axis-edit" hidden>
+              <p class="pick-note">Station zero is A. Drag A or B in the current view, then release to update the plots. Rotate the model to change depth. Coordinates use global XYZ in deck units.</p>
+              <button type="button" class="mini" id="global-axis-place" title="Place A and B across the centre of the current view">Place both points in view</button>
             </div>
             <div class="pload-reset">
               <button type="button" class="mini" id="global-origin-copy">Use moment reference</button>
@@ -278,7 +302,7 @@
           </details>
           <details id="global-breakdown" hidden>
             <summary>Resultants by load type</summary>
-            <p class="pick-note">All types in this case or set, about the current moment reference.</p>
+            <p class="pick-note">All types in this case or set about the current reference. Any pressure adjustment is shown separately for the combined field.</p>
             <div class="pload-scroll">
               <table id="global-by-type" aria-label="Force and moment by load type">
                 <thead><tr><th>Type</th><th>Fx</th><th>Fy</th><th>Fz</th><th>Mx</th><th>My</th><th>Mz</th></tr></thead><tbody></tbody>
@@ -980,6 +1004,7 @@
 <script src="global_force_axis.js" defer></script>
 <script src="global_force_plots.js" defer></script>
 <script src="global_forces.js" defer></script>
+<script src="pressure_offset.js" defer></script>
 <script src="pressure_loads.js" defer></script>
 <script src="vlm_deformation.js" defer></script>
 <script src="scene_lighting.js" defer></script>

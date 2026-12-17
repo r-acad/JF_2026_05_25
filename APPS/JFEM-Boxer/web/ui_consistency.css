@@ -87,6 +87,17 @@ dialog :where(button,input,select,textarea,summary):focus-visible {
 #workspace-content .ui-empty-group { display: none; }
 #workspace-content .ui-section-container { padding: 0; border: 0; }
 #workspace-content .ui-form-section .row { padding: 5px 0; }
+#workspace-content .analysis-output-formats [role="radiogroup"] {
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 48px);
+  align-items: center; gap: 5px; font-size: 12px; min-height: 27px;
+}
+#workspace-content .analysis-output-formats small { color: var(--ui-form-muted); font-size: 11px; }
+#workspace-content .analysis-output-formats label {
+  display: flex; align-items: center; gap: 5px; cursor: pointer; min-height: 26px; margin: 0;
+}
+#workspace-content .analysis-output-formats input { margin: 0; }
+#workspace-content .analysis-output-formats .pick-note { margin: 6px 0 0; }
+#workspace-content #analysis-compact-formats { color: #efc281; }
 #workspace-content #analysis-deck-fields .row { display: grid; grid-template-columns: minmax(0,1fr) 120px; gap: 8px; padding: 5px 0; }
 #workspace-content #analysis-deck-fields .row:has(input[type=text]) { grid-template-columns: minmax(0,1fr); }
 #workspace-content #analysis-deck-fields input[type=text] { width: 100%; }

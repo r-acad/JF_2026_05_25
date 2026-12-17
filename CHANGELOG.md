@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Boxer analysis output formats
+
+- Choose HDF5, VTK, JFEM binary, Markdown report, model JSON and card inventory independently in Analysis for generated models and imported decks. Results JSON stays enabled for the viewer. Existing Studies and TOML settings retain their format choices.
+- Compact SOL 105 shows which files it skips and preserves the full-output selections for later runs.
+
+### Global Loads inspection
+
+- Select an active load case, one source SID or all source sets in Boxer. Subtract a constant from surface pressures to update the displayed field, forces, moments and diagrams without altering the solver input.
+- Load vectors now use straight lines with optional palette colors. XYZ axes track the moment reference while the yellow cross marks a fixed point on the resultant’s central axis. Any remaining free moment is reported.
+- Define the integration axis by origin and direction or by two draggable points. Studies retain the new controls.
+
 ### Standalone Nastran Bulk Data imports
 
 - JFEM and Boxer now read Bulk Data files that start directly with cards, including large-field GRID and FORCE records without a case-control header.

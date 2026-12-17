@@ -325,7 +325,7 @@ function run_persistent_solver_job!(job;worker_factory=create_solver_worker,comm
                     sensitivity_json_write(joinpath(job.outdir,"runtime.json"),worker.runtime)
                 end
                 request=Dict("command"=>command,"id"=>job.outdir,"bdf"=>job.bdf,"outdir"=>job.outdir,
-                    "formats"=>String(job.model.params["jfem.output_formats"]),
+                    "formats"=>solver_output_formats(job.model.params),
                     "environment"=>Dict(k=>v for (k,v) in ENV if startswith(k,"JFEM_")))
                 log=joinpath(job.outdir,"solver_stdout.log")
                 optimizing=command=="sensitivity"&&job.cmdline=="Optimization"
@@ -432,7 +432,8 @@ function launch_jfem_process!(job::JfemJob;worker_factory=create_solver_worker,c
     analysis=command=="run" ? "SOL"*String(job.model.params["output.solution"]) : command
     solver_notice!(job,"Queued $analysis job $(job.id). Timeout $timeout. Analyses run one at a time.\n"*
         "[Run] Model with $(length(job.model.node_ids)) nodes. Input $(job.bdf)\n"*
-        "[Run] Output $(job.outdir) (formats $(job.model.params["jfem.output_formats"]))")
+        "[Run] Output folder $(job.outdir)" *
+        (command=="run" ? "\n[Run] Requested files include $(solver_output_summary(job.model.params))." : ""))
     Threads.@spawn run_persistent_solver_job!(job;worker_factory,command,completion)
     Threads.@spawn begin
         while job.state===:running

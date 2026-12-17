@@ -18,6 +18,9 @@ function extract(name){const start=app.indexOf('function '+name+'('),end=app.ind
 const context={WingImportedAnalysis:A,readRunTimeout:()=>0,readMaterialAllowables:()=>({}),assessmentPolicyParameters:()=>({}),state:{importedDeck:deck,data:{imported_deck:{}}}};vm.createContext(context);
 vm.runInContext(extract('assertReserveFactorDraftFinished')+'\n'+extract('collectParams'),context);
 context.state.importedDeck.token='opaque-token';const params=context.collectParams();assert.equal(params.model_kind,'reference');assert.equal(params.imported_deck.signature,'source-hash');assert.equal(params.imported_deck.analysis.solution,'103');
+assert.equal(params['jfem.output_formats'],'jrs');
+context.state.values={'jfem.output_formats':'svh'};
+assert.equal(context.collectParams()['jfem.output_formats'],'svh');
 context.state.rfPropertyDrafts={};assert.throws(()=>context.collectParams(),/Apply or cancel the reserve-factor property edit/);delete context.state.rfPropertyDrafts;
 context.state.importedDeck=null;assert.throws(()=>context.collectParams(),/identity is unavailable/);
 (async()=>{

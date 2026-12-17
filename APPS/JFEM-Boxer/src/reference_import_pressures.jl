@@ -86,6 +86,17 @@ const PRESSURE_GAUSS8=Tuple(((1+sign*r)/2,w/2) for (r,w) in (
     (p...,u*b,v*r,u*s,v*a),(dr...,du*b,v,du*s,-v),(ds...,-u,dv*r,u,dv*a)
 end
 
+# Suppress cancellation noise before normalizing force vectors. Each
+# component has its own integration scale, independent of the model units.
+@inline function pressure_center_result(force,moment,absforce,absmoment,center)
+    resultant=ntuple(i->abs(force[i])<=32eps()*absforce[i] ? 0. : force[i],3)
+    local_moment=map(moment,cross3(center,resultant),absmoment) do mi,oi,scale
+        m=mi-oi
+        abs(m)<=32eps()*(scale+abs(oi)) ? 0. : m
+    end
+    resultant,local_moment
+end
+
 """Integrate BASIC traction and moment about the origin on the undeformed face.
 
 Use the actual oriented area vector at each quadrature point for normal loads.
@@ -104,6 +115,11 @@ function pressure_integral(::Val{N},X,indices,pressures,fixed,planar) where N
     end
     area=0.
     force=moment=firstmoment=absforce=absmoment=(0.,0.,0.)
+    # For a warped or higher-order face, unit normal pressure need not
+    # act through its area centroid. Accumulate its exact correction in
+    # the same integration pass so the viewer can subtract a datum locally.
+    local_normal=!planar && fixed===nothing
+    unitforce=unitmoment=absunitforce=absunitmoment=(0.,0.,0.)
     rule=planar && N<=4 ? PRESSURE_GAUSS2 : PRESSURE_GAUSS8
     for (r,wr) in rule, (v,wv) in rule
         # Duffy map from the square to the reference triangle.
@@ -127,24 +143,24 @@ function pressure_integral(::Val{N},X,indices,pressures,fixed,planar) where N
         moment=moment .+ dm
         absforce=absforce .+ abs.(df)
         absmoment=absmoment .+ abs.(dm)
+        if local_normal
+            du=w .* normal
+            mu=cross3(x,du)
+            unitforce=unitforce .+ du
+            unitmoment=unitmoment .+ mu
+            absunitforce=absunitforce .+ abs.(du)
+            absunitmoment=absunitmoment .+ abs.(mu)
+        end
     end
     area>0 && isfinite(area) || throw(ArgumentError("invalid pressure face area"))
     center=firstmoment ./ area
-    # Suppress cancellation noise before the viewer normalizes an arrow by
-    # the peak force or moment. The tolerance follows each component's own
-    # integration scale, so small physical loads survive any choice of units.
-    raw_force=force
-    force=ntuple(i->abs(raw_force[i])<=32eps()*absforce[i] ? 0. : raw_force[i],3)
-    offset=cross3(center,force)
-    moment_center=map(moment,offset,absmoment) do mi,oi,scale
-        m=mi-oi
-        abs(m)<=32eps()*(scale+abs(oi)) ? 0. : m
-    end
+    force,moment_center=pressure_center_result(force,moment,absforce,absmoment,center)
+    unit=local_normal ? pressure_center_result(unitforce,unitmoment,absunitforce,absunitmoment,center) : nothing
     moment=moment .+ cross3(origin,force)
     all(isfinite,force) && all(isfinite,moment) && all(isfinite,center) ||
         throw(ArgumentError("nonfinite pressure resultant"))
     (;area,center=collect(origin .+ center),force=collect(force),
-      moment=collect(moment),moment_center=collect(moment_center))
+      moment=collect(moment),moment_center=collect(moment_center),unit)
 end
 
 function imported_pressure_face(native,model,index,X,card,factor,owners)
@@ -211,6 +227,10 @@ function imported_pressure_face(native,model,index,X,card,factor,owners)
                      "area"=>result.area,"center"=>result.center,"force"=>result.force,
                      "moment"=>result.moment,"moment_center"=>result.moment_center,
                      "local_normal"=>!planar && !prescribed)
+    if result.unit!==nothing
+        face["unit_force"]=collect(result.unit[1])
+        face["unit_moment_center"]=collect(result.unit[2])
+    end
     n>4 && (face["shape_nodes"]=indices.-1)
     face
 end

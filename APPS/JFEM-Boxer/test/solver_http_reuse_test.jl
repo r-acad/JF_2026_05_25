@@ -91,6 +91,19 @@ suite=@testset "Generated FE HTTP repeats, cases, provenance and errors" begin
             @test result["out_dir"]!=first_result["out_dir"]
             @test sha256(read(first_path))==first_hash
         end
+        # File choices can change between requests on the same worker.
+        for (name,formats) in (("all_files","jrsvhmc"),("viewer_only","s"))
+            status,result,log,_=run_case(name,merge(PARAMETERS,Dict("jfem.output_formats"=>formats)))
+            @test status["progress"]["worker_pid"]==pid
+            @test result["static"]["disp"]==first_result["static"]["disp"]
+            @test isfile(result["results_json"])
+            @test occursin("results JSON",log)
+            files=readdir(result["out_dir"])
+            for (flag,suffix) in (('h',".h5"),('v',".vtu"),('j',".jfem"),
+                                  ('r',".REPORT.md"),('m',".bdf.json"),('c',".CARDS.JSON"))
+                @test any(endswith(suffix),files)==(flag in formats)
+            end
+        end
         cases=[Dict("id"=>2,"label"=>"Double lift","lift_total"=>20.)]
         multiple=merge(PARAMETERS,Dict("loads.cases"=>cases))
         status,result,_,_=run_case("multicase",multiple)

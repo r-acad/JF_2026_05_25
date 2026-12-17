@@ -10,8 +10,33 @@ const MODEL=W.imported_model(OpenJFEM.bdf_to_model(DECK),SOURCE,W.default_params
 with_timeout(minutes)=W.Model((field===:params ? merge(MODEL.params,Dict("jfem.timeout_minutes"=>minutes,"jfem.output_dir"=>OUTPUT)) :
     getfield(MODEL,field) for field in fieldnames(W.Model))...)
 
+@testset "Analysis output options" begin
+    @test W.default_params()["jfem.output_formats"]=="jrs"
+    token="output-regression"
+    lock(W.IMPORTED_MODELS_LOCK) do;W.IMPORTED_MODELS[token]=MODEL;end
+    try
+        handle=Dict("token"=>token,"signature"=>SOURCE["signature"])
+        for fmt in ("s","jrsvhmc","-svh","sr","smmc")
+            raw=Dict("jfem.output_formats"=>fmt)
+            generated,_=W.normalize_params(raw)
+            path=joinpath(OUTPUT,"formats.toml")
+            write(path,W.params_to_toml(generated))
+            @test W.read_input(path)["jfem.output_formats"]==fmt
+            applied=W.request_imported_model(Dict("imported_deck"=>handle,"jfem.output_formats"=>fmt))
+            @test W.solver_output_formats(applied.params)==W.solver_output_formats(generated)==strip(fmt,['-'])
+            @test applied.node_ids===MODEL.node_ids
+            @test MODEL.params["jfem.output_formats"]=="jrs"
+        end
+        for invalid in ("","jrh","shx","s -v")
+            @test_throws ArgumentError W.normalize_params(Dict("jfem.output_formats"=>invalid))
+            @test_throws ArgumentError W.request_imported_model(Dict("imported_deck"=>handle,"jfem.output_formats"=>invalid))
+        end
+    finally
+        lock(W.IMPORTED_MODELS_LOCK) do;delete!(W.IMPORTED_MODELS,token);end
+    end
+end
+
 @testset "Optional FE and sensitivity timeouts" begin
-    @test W.default_params()["jfem.timeout_minutes"]==0
     @test W.default_params()["jfem.timeout_minutes"]==0
     for minutes in (0,30,240)
         params,_=W.normalize_params(Dict("jfem.timeout_minutes"=>minutes))

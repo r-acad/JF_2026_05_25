@@ -563,7 +563,65 @@ function readParameterInput(input,key) {
 }
 
 const JSON_TABLE_KINDS = new Set(["stringerangles","planformpoints","masterribs","riborientations","airfoilstations","loftstations","movablesurfaces","movablestructure","movableattachments","engines","enginethrust","supportsets","ribproperties","sparproperties","panelproperties","componentproperties","materials","shellmaterials","barmaterials","materialallowables"]);
+// One saved launcher string supports any combination of the optional files.
+// The results reader always needs s, including when all six switches are off.
+function outputFormatControls(spec, values) {
+  const panel = document.createElement("fieldset");
+  panel.id = "row-" + spec.key;
+  panel.className = "analysis-output-formats";
+  const legend = document.createElement("legend");
+  legend.textContent = spec.label;
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.id = "p-" + spec.key;
+  input.value = values[spec.key] || spec.default || "jrs";
+  panel.append(legend, input);
+  const formats = [
+    ["h", "HDF5", ".h5"], ["v", "VTK", ".vtu"],
+    ["j", "JFEM binary", ".jfem"], ["r", "Markdown report", ".md"],
+    ["m", "Model JSON", ".json"], ["c", "Card inventory", ".json"]
+  ];
+  for (const [flag, name, suffix] of formats) {
+    const row = document.createElement("div");
+    row.setAttribute("role", "radiogroup");
+    row.setAttribute("aria-label", name);
+    row.dataset.format = flag;
+    const title = document.createElement("span"), extension = document.createElement("small");
+    extension.textContent = suffix;
+    title.append(name, " ", extension);
+    row.append(title);
+    for (const choice of ["On", "Off"]) {
+      const label = document.createElement("label"), radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "analysis-format-" + flag;
+      radio.value = choice.toLowerCase();
+      radio.checked = input.value.includes(flag) === (choice === "On");
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        const selected = new Set(input.value);
+        if (choice === "On") selected.add(flag); else selected.delete(flag);
+        input.value = [..."jrsvhmc"].filter(code => code === "s" || selected.has(code)).join("");
+        // A loaded Study can share this object with the last solved model.
+        state.values = {...state.values, [spec.key]: input.value};
+        markStudyModified();
+      });
+      label.append(radio, choice);
+      row.append(label);
+    }
+    panel.append(row);
+  }
+  const note = document.createElement("p"), compact = document.createElement("p");
+  note.className = compact.className = "pick-note";
+  note.textContent = "Boxer always writes results JSON for the viewer.";
+  compact.id = "analysis-compact-formats";
+  compact.textContent = "Compact SOL 105 skips HDF5, VTK and JFEM binary. Turn off compact output to restore your selections.";
+  compact.hidden = true;
+  panel.append(note, compact);
+  return panel;
+}
+
 function parameterRow(spec, values) {
+  if (spec.key === "jfem.output_formats") return outputFormatControls(spec, values);
   const unitText = typeof WingParameterUnits!=='undefined'?WingParameterUnits.displayUnit(spec.key,spec.unit):spec.key === "material.E" ? "GPa" : spec.unit;
   const rawHelp = spec.help || (spec.key === "material.E" ? "Elastic tensile/compressive stiffness, entered in GPa: 71 GPa = 71000000000 Pa. Calculations and saved inputs use Pa." : "");
   const helpText = typeof WingParameterUnits!=='undefined'?WingParameterUnits.displayHelp(spec.key,rawHelp):rawHelp;
@@ -720,6 +778,7 @@ function activateWorkspaceTab(id, options = {}) {
   if (workspaceUI.activeTab !== id) workspaceUI.previousTab = workspaceUI.activeTab;
   if(id!=='feedit')cancelFEEditPicking();
   workspaceUI.activeTab = id;
+  state.pressureDisplay?.setPanelActive(id==="ploads");
   const parent = parentTab(id);
   if (parent) WORKSPACE_MENUS[parent].current = id;
   for (const panel of document.querySelectorAll("[data-workspace-panel]")) panel.hidden = panel.dataset.workspacePanel !== id || panel.hasAttribute("data-imported-only") && !state.importedDeck;
@@ -975,7 +1034,9 @@ function buildForm(schema, values) {
     for (const spec of specs) {
       if (spec.kind === "loadcases") { const editor = document.createElement("div"); editor.id = "load-cases-editor"; det.appendChild(editor); }
       else {const row=parameterRow(spec, values);if(spec.key==="fuel.fill_fraction")row.hidden=true;
-        if(spec.key==="jfem.timeout_minutes"&&runtimeOptions)runtimeOptions.appendChild(row);else det.appendChild(row);}
+        if (runtimeOptions && ["jfem.timeout_minutes","jfem.output_formats"].includes(spec.key)) runtimeOptions.appendChild(row);
+        else det.appendChild(row);
+      }
     }
     if (name === "Analysis") {
       const note = document.createElement("div"); note.id = "analysis-eigrl-note"; note.className = "group-note"; note.hidden = true; det.appendChild(note);
@@ -3046,7 +3107,16 @@ function collectParams({includeView = false, allowReserveFactorDraft = false} = 
   if(!allowReserveFactorDraft)assertReserveFactorDraftFinished();
   readMaterialAllowables();
   state.allowablesEditor?.assertValid();
-  if(state.importedDeck)return {model_kind:'reference',...assessmentPolicyParameters(),"materials.allowables":readMaterialAllowables(),"jfem.timeout_minutes":readRunTimeout(),imported_deck:{token:state.importedDeck.token,signature:state.importedDeck.signature,analysis:WingImportedAnalysis.options(state.importedDeck.source?.analysis)}};
+  if (state.importedDeck) return {
+    model_kind: "reference", ...assessmentPolicyParameters(),
+    "materials.allowables": readMaterialAllowables(),
+    "jfem.timeout_minutes": readRunTimeout(),
+    "jfem.output_formats": state.values?.["jfem.output_formats"] || "jrs",
+    imported_deck: {
+      token: state.importedDeck.token, signature: state.importedDeck.signature,
+      analysis: WingImportedAnalysis.options(state.importedDeck.source?.analysis)
+    }
+  };
   if(state.data?.imported_deck)throw Error('Imported deck identity is unavailable. Read the deck or reopen its Study; a generated lifting surface will not be substituted.');
   state.panelTables?.assertValidDraft?.();
   state.parameterLocks?.enforce();
@@ -4934,6 +5004,11 @@ function syncImportedModelMode(disabled=false) {
     log('Imported analysis changed to SOL'+WingImportedAnalysis.solution(state.importedDeck)+'. Run JFEM explicitly to calculate new results.');
   }});
   state.importedAnalysis.refresh(disabled||!!state.diskResults);
+  const formats = document.getElementById("row-jfem.output_formats");
+  if (formats) {
+    formats.hidden = !!state.diskResults;
+    formats.disabled = disabled || !!state.diskResults;
+  }
   if(["material","computerfs"].includes(workspaceUI.activeTab))refreshMaterialAllowableEditor();
   document.getElementById('imported-analysis').hidden=!!state.diskResults||!WingImportedAnalysis.isExternalDeck(state.importedDeck);
   document.getElementById("auto-mesh").disabled=!!imported||disabled;
@@ -7588,8 +7663,7 @@ function updateViewportLegends() {
     gradient:contourGradient(c.min,c.max,contourPaletteKey(c)),note:[c.kind?.startsWith("sensitivity")?"Undeformed model · full element values":c.location==="node"?"Element mean displacement · no cross-element averaging":
       beamContourApplies(c)?"Full elements · gray = unavailable":"Full elements · gray = unavailable; beams keep group colors",
       typeof c.note==="string"?c.note:"",aeroSurfaceStyle()==="wireframe"&&aeroContourProtection()&&state.layers.get("AERO_SURFACE")?.visible?"Aero loft uses wireframe to reveal shell contours":""].filter(Boolean).join(" · ")});
-  const pressureLegend = state.pressureDisplay?.legend();
-  if (pressureLegend) entries.push(pressureLegend);
+  if (state.pressureDisplay) entries.push(...state.pressureDisplay.legends());
   const field=document.getElementById("vlm-field")?.value,values=state.vlm?.[field];
   if (state.layers.get("VLM_PRESSURE")?.visible && values) {
     const {min,max,limitKey}=vlmColorRange(field,values);

@@ -542,7 +542,7 @@ function prepare_jfem_job(model::Model, params::AbstractDict, root::AbstractStri
     snapshot = joinpath(outdir,basename(bdf))
     abspath(snapshot) == abspath(bdf) || cp(bdf,snapshot;force=false)
 
-    formats = "-" * strip(String(params["jfem.output_formats"]), ['-', ' '])
+    formats = "-" * solver_output_formats(params)
     argv = Sys.iswindows() ?
            ["cmd", "/c", launcher, formats, abspath(snapshot), outdir] :
            [launcher, formats, abspath(snapshot), outdir]

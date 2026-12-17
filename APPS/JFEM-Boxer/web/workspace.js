@@ -21,6 +21,7 @@
     "pload-force-scale","pload-resultant-scale","pload-moment-scale","pload-ref-x","pload-ref-y","pload-ref-z",
     "show-pload-values","show-pload-force-values","show-pload-resultant-values","show-pload-moment-values",
     "global-load-type","show-pload-couple-values","pload-couple-scale","global-origin-x","global-origin-y","global-origin-z",
+    "global-axis-mode","global-end-x","global-end-y","global-end-z","pload-offset","show-global-line-colors","show-global-reference-axes",
     "global-axis-x","global-axis-y","global-axis-z","global-stations","show-global-axis","global-force-component","global-bending-component",
     "global-vector-x","global-vector-y","global-vector-z","show-global-component-values","global-plots-light","show-global-application-point",
     "show-pload-cuts","show-pload-cut-diagram","show-pload-cut-planes","pload-cut-nx","pload-cut-ny","pload-cut-nz",
@@ -31,6 +32,7 @@
   const LEGACY_LABEL_IDS = new Set(["mesh-labels-none","mesh-labels-both"]);
   const SELECTS = {"movable-preview-style":["translucent","solid","wireframe","metallic"],"surface-mode":["solid","translucent"],"shell-geometry":["midsurface","thickness"],"beam-style":["lines","sections"],"aero-deformed-style":["auto","wireframe","solid","steel","metallic","translucent"],
     "inspect-entity":["all","nodes","solid","shells","quad","tria","bar","stringer","cap","rbe3","connection","spring","conm2","coordinate"],"vlm-field":["none","pressure","cp"],
+    "global-axis-mode":["vector","points"],
     "result-basis":["limit","ultimate"],
     "result-palette":["spectrum","viridis","inferno","coolwarm","grayscale","signed"]};
   const object = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -122,10 +124,11 @@
         throw new Error("Invalid display number: "+id);
       if (id === "aero-wake-length" && (value.trim()==="" || !Number.isFinite(Number(value)) || Number(value)<.1)) throw new Error("Wake display length must be finite and at least 0.1 spans.");
       if (id === "vlm-force-scale" && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("VLM force scale must be between 0.01 and 100.");
-      if (/^pload-(vector|force|couple|resultant|moment)-scale$/.test(id) && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Load arrow scale must be between 0.01 and 100.");
+      if (/^pload-(vector|force|couple|resultant|moment)-scale$/.test(id) && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Load line scale must be between 0.01 and 100.");
       if (/^pload-ref-[xyz]$/.test(id) && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Invalid moment reference coordinate.");
       if (id==="global-load-type" && !/^[A-Z][A-Z0-9 ]{0,31}$/.test(value)) throw new Error("Invalid global load family.");
-      if (/^global-(origin|axis)-[xyz]$/.test(id) && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Invalid global integration axis coordinate.");
+      if (id==="pload-offset" && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Enter a finite pressure offset.");
+      if (/^global-(origin|axis|end)-[xyz]$/.test(id) && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error("Invalid global integration axis coordinate.");
       if (id==="global-stations" && (!Number.isInteger(Number(value)) || Number(value)<2 || Number(value)>2001)) throw new Error("Use 2 to 2001 axis stations.");
       if (/^global-vector-[xyz]$/.test(id) && !["off","force","moment","both"].includes(value)) throw new Error("Invalid global vector selection.");
       if (["global-force-component","global-bending-component"].includes(id) &&
@@ -137,13 +140,18 @@
         if (id === "pload-cut-step" && n === 0) throw new Error("Pressure section step must be nonzero.");
         if (id === "pload-cut-scale" && (n < 0.01 || n > 100)) throw new Error("Pressure section offset scale must be between 0.01 and 100.");
       }
-      if (id === "pload-set-select" && value !== "" && !/^\d+$/.test(value)) throw new Error("Invalid load set ID.");
+      if (id === "pload-set-select" && !["","all","case"].includes(value) && !/^\d+$/.test(value)) throw new Error("Invalid load set ID.");
       if (["fuel-inertia-scale","structural-inertia-scale"].includes(id) && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Mass inertia scale must be between 0.01 and 100.");
       if (id === "support-force-scale" && (!Number.isFinite(Number(value)) || Number(value)<0.01 || Number(value)>100)) throw new Error("Constraint-force scale must be between 0.01 and 100.");
       if (id === "support-force-diameter" && (value.trim()==="" || !Number.isFinite(Number(value)) || Number(value)<0)) throw new Error("Constraint-force stem diameter must be finite and non-negative; use 0 for automatic size.");
       if(id==="surface-translucency"&&(value.trim()===""||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>100))throw new Error("Surface translucency must be between 0 and 100 percent.");
     }
-    const axisLength = Math.hypot(...["x","y","z"].map(letter=>Number(view.controls["global-axis-"+letter] ?? (letter==="y" ? 1 : 0))));
+    const axisLength = Math.hypot(...["x","y","z"].map(letter=>{
+      const fallback=letter==="y" ? 1 : 0;
+      return view.controls["global-axis-mode"]==="points"
+        ? Number(view.controls["global-end-"+letter] ?? fallback)-Number(view.controls["global-origin-"+letter] ?? 0)
+        : Number(view.controls["global-axis-"+letter] ?? fallback);
+    }));
     if (!axisLength || !Number.isFinite(axisLength)) throw new Error("Global integration axis must be finite and nonzero.");
     const normal = ["x","y","z"].map(axis => Number(view.controls["pload-cut-n" + axis] ?? (axis === "y" ? 1 : 0)));
     if (normal.every(n => n === 0)) throw new Error("Pressure section normal must be nonzero.");

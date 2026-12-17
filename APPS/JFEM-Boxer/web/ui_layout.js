@@ -46,7 +46,7 @@
   const deckFields=group(doc,source,'analysis-deck-fields','Deck export settings',['output.title','output.reference_file','output.include_aero_shells','output.t_aero_shell'].map(row),{details:true});
   if(deckFields)deckFields.dataset.generatedOnly='';
   const solver=host('group-jfem-solver');
-  group(doc,solver,'analysis-files-fields','Results files',[row('jfem.output_dir'),row('jfem.output_formats'),row('jfem.repo')],{details:true});
+  group(doc,solver,'analysis-files-fields','Results files',[row('jfem.output_dir'),row('jfem.repo')],{details:true});
   // Integrated JFEM always uses its enclosing repository. This legacy input
   // remains readable/serializable, but is not a second solver-location choice.
   if(row('jfem.repo'))row('jfem.repo').hidden=!doc.getElementById('p-jfem.repo')?.value.trim();
@@ -70,6 +70,21 @@
   for(const key of ['output.n_modes','output.buckling_max_factor','output.buckling_deformation_energy','output.buckling_energy_density','output.buckling_compact']){
    const row=doc.getElementById('row-'+key);if(!row)continue;
    row.hidden=key==='output.n_modes'?!['103','105'].includes(solution):key==='output.buckling_energy_density'||solution!=='105';
+  }
+  const compactNotice=doc.getElementById('analysis-compact-formats');
+  if(compactNotice){
+   const compact=solution==='105' && (imported&&!imported.hidden ? imported.dataset.compactOutput==='true' :
+    doc.getElementById('p-output.buckling_compact')?.checked===true);
+   compactNotice.hidden=!compact;
+   const formats=doc.getElementById('p-jfem.output_formats').value;
+   for(const group of compactNotice.parentElement.querySelectorAll('[data-format]')){
+    const flag=group.dataset.format;
+    if(!'jvh'.includes(flag))continue;
+    for(const radio of group.querySelectorAll('input')){
+     radio.disabled=compact;
+     radio.checked=(!compact && formats.includes(flag))===(radio.value==='on');
+    }
+   }
   }
   const countLabel=doc.getElementById('row-output.n_modes')?.querySelector('.field-label label');
   if(countLabel)countLabel.textContent=solution==='105'?'Requested buckling roots':'Requested modes';
