@@ -61,6 +61,8 @@ function export_case(text,name)
     data["model_source"] = source
     write(joinpath(out,name*".msgpack"),W.MsgPack.pack(data))
 end
+export_case(join(("GRID,"*string(i)*",,"*string(i)*".,0.,0." for i in 1:4100),"\n")*
+            "\nFORCE,30,1,0,9.,0.,1.,0.\n","grid_loads")
 export_case(deck,"cases")
 export_case(replace(deck,"PLOAD4,110,51,1.,2.,-4.,-7."=>"PLOAD2,110,7.,51\nPLOAD2,110,-7.,51"),"balanced")
 export_case(replace(deck,"1.,2.,-4.,-7."=>"-1.,1.,1.,-1."),"couple")
@@ -813,6 +815,18 @@ async function checkSections(page){
     assert.equal(balanced.arrows.length+balanced.drawn.length,0);
     assert.equal(balanced.corners.length,4);
     assert(balanced.corners.every(c=>c.p===0 && c.color.every(Number.isFinite)));
+    await load('grid_loads');
+    assert.deepEqual(await page.evaluate(()=>{
+      const layer=state.layers.get('NODES'),mesh=layer.meshes[0];
+      state.scene.render();
+      const points=[layer.visible,layer.meshes.length,mesh.getTotalVertices(),visibleNodeIndices().size];
+      setLayerVisible('NODES',false);
+      points.push(mesh.isEnabled(),visibleNodeIndices().size);
+      setLayerVisible('NODES',true);
+      points.push(mesh.isEnabled(),layer.meshes.length);
+      return points;
+    }),[true,1,4100,4100,false,0,true,1]);
+    closeVector((await capture()).force,[0,9,0]);
     await load('unloaded');
     assert(await sets.isHidden());
     const reset=await capture();

@@ -83,27 +83,31 @@ function rf_http_model(st,params;progress=_ -> nothing)
     build_model(params;progress)
 end
 
-function handle_rf_catalog(st,req)
+function handle_rf_catalog(st,req;optimization=false)
     try
         params,raw=rf_http_request(req);m=rf_http_model(st,params;progress=request_progress(st,req))
-        return json_response(Dict("ok"=>true,"catalog"=>rf_json_safe(rf_assessment_catalog(m,raw))))
+        catalog=optimization ? optimization_catalog(m) : rf_assessment_catalog(m,raw)
+        return json_response(Dict("ok"=>true,"catalog"=>rf_json_safe(catalog)))
     catch failure
         failure isa PanelOverrideConflict&&return panel_override_error_response(failure)
         failure isa MeshQualityError&&return mesh_quality_error_response(failure)
-        return error_response("RF response catalog: "*describe_error(failure))
+        return error_response((optimization ? "Optimization properties: " : "RF response catalog: ")*describe_error(failure))
     end
 end
 
-function start_rf_sensitivity_job(model,request,root,id;worker_factory=create_solver_worker)
-    config=rf_request(model,request);config["rf_analysis"]=true
+function start_rf_sensitivity_job(model,request,root,id;worker_factory=create_solver_worker,optimization=false)
+    config=optimization ? optimization_request(model,request) : rf_request(model,request)
+    config["rf_analysis"]=true
+    config["optimization_job"]=optimization
     repo,_=find_jfem(root;hint=String(model.params["jfem.repo"]))
     repo===nothing&&throw(ArgumentError("JFEM solver repository was not found"))
     base=model.params["jfem.output_dir"];base=isabspath(base) ? base : abspath(joinpath(root,base));mkpath(base)
-    dir=mktempdir(base;prefix="rf_sensitivity_"*Dates.format(Dates.now(),"yyyymmdd_HHMMSS_"),cleanup=false)
+    prefix=optimization ? "optimization_" : "rf_sensitivity_"
+    dir=mktempdir(base;prefix=prefix*Dates.format(Dates.now(),"yyyymmdd_HHMMSS_"),cleanup=false)
     Serialization.serialize(joinpath(dir,"model.jls"),model)
     sensitivity_json_write(joinpath(dir,"request.json"),config)
     job=SensitivityJob(String(id),dir,nothing,time(),nothing,:running,"Waiting for the shared Julia solver",model,config,ReentrantLock())
-    proxy=JfemJob(String(id),"RF derivatives",joinpath(dir,"baseline.bdf"),dir,joinpath(dir,"sensitivity.log"),
+    proxy=JfemJob(String(id),optimization ? "Optimization" : "RF derivatives",joinpath(dir,"baseline.bdf"),dir,joinpath(dir,"sensitivity.log"),
         repo,model,nothing,String[],ReentrantLock(),job.started,nothing,:queued,0,"")
     job.worker_job=proxy
     completion=(proxy,code;failure_reason="")->finish_sensitivity_worker_request!(job,proxy,code;failure_reason)
@@ -111,20 +115,22 @@ function start_rf_sensitivity_job(model,request,root,id;worker_factory=create_so
     job
 end
 
-function handle_rf_start(st,req;start_job=start_rf_sensitivity_job)
+function handle_rf_start(st,req;start_job=start_rf_sensitivity_job,optimization=false)
+    label=optimization ? "Optimization" : "RF derivatives"
     lock(st.job_lock)
     try
-        any(j.state===:running for j in values(st.jobs))&&throw(ArgumentError("Wait for the current FE analysis before starting RF derivatives"))
-        any(j.state===:running for j in values(st.sensitivity_jobs))&&throw(ArgumentError("A derivative job is already running"))
+        any(j.state===:running for j in values(st.jobs))&&throw(ArgumentError("Wait for the current FE analysis to finish."))
+        any(j.state===:running for j in values(st.sensitivity_jobs))&&throw(ArgumentError("A sensitivity or optimization run is already in progress."))
         params,raw=rf_http_request(req);m=rf_http_model(st,params;progress=request_progress(st,req))
-        all_checks_pass(m)||throw(ArgumentError("Correct the FEM connectivity checks before RF differentiation"))
-        st.job_counter+=1;id="rf"*string(st.job_counter)
-        job=start_job(m,raw,st.root,id);st.sensitivity_jobs[id]=job
+        all_checks_pass(m)||throw(ArgumentError("Correct the FEM connectivity checks before starting this analysis."))
+        st.job_counter+=1;id=(optimization ? "opt" : "rf")*string(st.job_counter)
+        job=optimization ? start_job(m,raw,st.root,id;optimization=true) : start_job(m,raw,st.root,id)
+        st.sensitivity_jobs[id]=job
         json_response(Dict("ok"=>true,"id"=>id,"job"=>id,"state"=>"running","outdir"=>job.outdir))
     catch failure
         failure isa PanelOverrideConflict&&return panel_override_error_response(failure)
         failure isa MeshQualityError&&return mesh_quality_error_response(failure)
-        error_response("RF derivatives: "*describe_error(failure))
+        error_response(label*": "*describe_error(failure))
     finally
         unlock(st.job_lock)
     end
@@ -159,7 +165,7 @@ function handle_rf_cancel(st,req)
     try
         job=rf_http_job(st,req;post=true)
         write(joinpath(job.outdir,"cancel.requested"),"cancel")
-        cancel_sensitivity_job!(job;message="RF analysis cancelled")
+        cancel_sensitivity_job!(job;message=get(job.request,"optimization_job",false) ? "Optimization cancelled" : "RF analysis cancelled")
         json_response(Dict("ok"=>true,"id"=>job.id,"state"=>String(job.state)))
     catch failure
         error_response("Cancel RF analysis: "*describe_error(failure))
@@ -169,7 +175,7 @@ end
 function handle_rf_result(st,req)
     try
         job=rf_http_job(st,req);job.state===:running&&throw(ArgumentError("RF analysis is still running"))
-        path=joinpath(job.outdir,"result.json")
+        path=sensitivity_result_path(job)
         if !isfile(path)
             ep=joinpath(job.outdir,"error.json")
             detail=isfile(ep) ? get(JSON.parsefile(ep),"message",job.message) : job.message

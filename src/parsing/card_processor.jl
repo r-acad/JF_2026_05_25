@@ -140,16 +140,30 @@ end
 function read_bulk_and_case(lines::Vector{String})
     case_control = Dict{String, Any}("SUBCASES" => Dict{Int, Dict{String, Any}}())
     bulk_lines = String[]
-    in_bulk = false
     past_cend = false
     global_load, global_spc, global_mpc = nothing, nothing, nothing
     current_sub = 0
     pending_set = nothing
 
-    # Check if BEGIN BULK exists anywhere in the file (case-insensitive
-    # regex avoids allocating an uppercased copy of every line — measured
-    # 42 ms + 53 MB per pass on a CRM-class deck)
-    has_begin_bulk = any(occursin(r"^\s*BEGIN\s+BULK\s*$"i, _reference_without_comment(l)) for l in lines)
+    # A standalone punch file or INCLUDE fragment can start directly with
+    # Bulk Data. Prefer an explicit boundary, even when it follows case
+    # control. Do not mistake a comment mentioning a boundary for one.
+    has_begin_bulk = false
+    has_cend = false
+    first_record = nothing
+    for line in lines
+        record = strip(_reference_without_comment(line))
+        isempty(record) && continue
+        first_record === nothing && (first_record = record)
+        if occursin(r"^BEGIN\s+BULK$"i, record)
+            has_begin_bulk = true
+            break
+        end
+        has_cend |= occursin(r"^CEND$"i, record)
+    end
+    # Keep control-only input (such as LOAD = 42) distinct from a LOAD card.
+    in_bulk = !has_begin_bulk && !has_cend && first_record !== nothing &&
+        !occursin(r"^(?:(?:SOL|SUBCASE|NASTRAN)\s+|(?:[A-Z][A-Z0-9_]*(?:\s*\([^)]*\))?|SET\s+\d+)\s*=)"i, first_record)
 
     # Default SOL type
     case_control["SOL"] = 101

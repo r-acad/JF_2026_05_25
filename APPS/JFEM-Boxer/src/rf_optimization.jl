@@ -2,6 +2,11 @@
 # derivatives; the fixed-force manual sizing preview is never used here.
 using LinearAlgebra
 
+# Aim just inside the feasible region so the search has a direction even
+# at exact equality. Acceptance always compares the physical RF itself.
+const RF_SIZING_INTERIOR=sqrt(eps(Float64))
+rf_above_margin(u,required)=iszero(u)||inv(u)>required
+
 """Stable conservative KS upper bound and derivative weights.
 
 The sum is deliberately not divided by the constraint count.
@@ -34,6 +39,32 @@ end
 
 rf_sizing_vjp(result,w)=haskey(result,"vjp") ? result["vjp"](w) : transpose(result["jacobian"])*w
 
+function rf_sizing_controls(minimum_rf,active_percentile)
+    number(v)=v isa Real&&!(v isa Bool)&&isfinite(Float64(v))
+    number(minimum_rf)&&minimum_rf>0||throw(ArgumentError("Minimum RF must be finite and positive"))
+    number(active_percentile)&&0<active_percentile<=100||throw(ArgumentError("Worst RF percentage must be greater than zero and at most 100"))
+    (;required_rf=Float64(minimum_rf),active_percentile=Float64(active_percentile))
+end
+
+# U = 1/RF remains the reported physical utilization. Only the inequality
+# and its adjoint seed are scaled. A constant offset leaves dg/dU unchanged.
+function rf_sizing_residual(result)
+    limit=get(result,"all_rf_constraints",false) ? 1-RF_SIZING_INTERIOR : 1.
+    get(result,"required_rf",1.) .* Float64.(result["utilizations"]) .- limit
+end
+
+"""Screen derivative work only. Keep cutoff ties, every binding/violated row,
+and any remaining multiplier contribution even if its RF has improved."""
+function rf_sizing_active_indices(u,required_rf,percentile,weights=nothing)
+    isempty(u)&&return Int[]
+    weights===nothing||length(weights)==length(u)||throw(DimensionMismatch("Sizing adjoint weights do not match RF membership"))
+    count=clamp(ceil(Int,length(u)*percentile/100),1,length(u))
+    cutoff=partialsort!(copy(u),count;rev=true)
+    findall(eachindex(u)) do i
+        (u[i]>0&&(u[i]>=cutoff||required_rf*u[i]>=1))||(weights!==nothing&&!iszero(weights[i]))
+    end
+end
+
 function rf_sizing_constraint_policy(result)
     revision=get(result,"constraint_revision",0)
     revision isa Integer&&revision>=0||throw(ArgumentError("Sizing constraint revision must be a nonnegative integer"))
@@ -58,6 +89,13 @@ function rf_sizing_policy_changed(previous,current)
     true
 end
 
+function rf_scope_label(row,id)
+    scope=string(get(row,"label",get(row,"scope",get(row,"physical_criterion_id",id))))
+    # Keep the exact identifier in response_id for exports and diagnostics.
+    readable=replace(scope,"skinstrip"=>"skin strip","_"=>" ",":"=>", ")
+    replace(readable,r"(bay|strip|segment|stringer|rib)(\d+)"=>s"\1 \2")
+end
+
 """Describe the governing physical constraint across every selected case."""
 function rf_sizing_constraint_summary(result)
     utilization=Float64.(result["utilizations"])
@@ -66,42 +104,67 @@ function rf_sizing_constraint_summary(result)
     ids=get(result,"response_ids",string.(eachindex(utilization)))
     rows=get(result,"response_details",get(result,"_rows",Any[]))
     row=length(rows)>=index ? rows[index] : Dict{String,Any}()
+    required=get(result,"required_rf",1.)
+    percentile=get(result,"active_percentile",10.)
+    active=get(result,"active_constraint_count",nothing)
+    active===nothing&&(active=length(rf_sizing_active_indices(utilization,required,percentile)))
+    critical=map(partialsortperm(utilization,1:min(5,length(utilization));rev=true)) do i
+        r=length(rows)>=i ? rows[i] : Dict{String,Any}()
+        Dict{String,Any}("response_id"=>string(ids[i]),"case_id"=>get(r,"case_id",nothing),
+            "case_label"=>get(r,"case_label",""),"failure_mode"=>get(r,"failure_mode",""),
+            "scope"=>rf_scope_label(r,ids[i]),
+            "property_ids"=>get(r,"membership_pids",Int[]),"utilization"=>utilization[i],
+            "rf"=>utilization[i]>0 ? inv(utilization[i]) : nothing,
+            "certified_bound"=>get(r,"certified_bound",false))
+    end
     Dict{String,Any}(
+        "required_rf"=>required,"active_percentile"=>percentile,
+        "constraint_count"=>length(utilization),"active_constraint_count"=>active,
+        "violated_constraint_count"=>get(result,"all_rf_constraints",false) ?
+            count(u->!rf_above_margin(u,required),utilization) : count(u->required*u>1+8eps(Float64),utilization),
+        "critical_constraints"=>critical,
         "maximum_utilization"=>maximum_utilization,
         "minimum_rf"=>maximum_utilization>0 ? inv(maximum_utilization) : nothing,
         "critical_response_id"=>string(ids[index]),
         "critical_case_id"=>get(row,"case_id",nothing),
         "critical_case_label"=>get(row,"case_label",""),
         "critical_failure_mode"=>get(row,"failure_mode",""),
-        "critical_scope"=>get(row,"label",get(row,"scope",get(row,"physical_criterion_id",string(ids[index])))),
+        "critical_scope"=>rf_scope_label(row,ids[index]),
         "critical_property_ids"=>get(row,"membership_pids",Int[]))
 end
 
 rf_sizing_number(value)=value===nothing ? "no demand" : string(round(value;sigdigits=6))
 
 function rf_sizing_constraint_message(summary)
-    description="minimum sizing RF $(rf_sizing_number(summary["minimum_rf"])), maximum utilization $(rf_sizing_number(summary["maximum_utilization"]))"
+    rf=summary["minimum_rf"];required=summary["required_rf"]
+    # Keep a close pass distinguishable from equality after formatting.
+    shown=rf!==nothing&&rf_sizing_number(rf)==rf_sizing_number(required) ? string(rf) : rf_sizing_number(rf)
+    description="minimum sizing RF is $shown against a target of $required"
     case_label=summary["critical_case_label"]
     case_id=summary["critical_case_id"]
     if !isempty(string(case_label))
-        description*="; governing case $case_label"
+        description*=" in $case_label"
     elseif case_id!==nothing
-        description*="; governing load case $case_id"
+        description*=" in load case $case_id"
     end
     mode=summary["critical_failure_mode"]
-    isempty(string(mode))||(description*="; "*replace(string(mode),'_'=>' '))
+    mode=replace(string(mode),'_'=>' ')
     properties=summary["critical_property_ids"]
-    isempty(properties)||(description*="; properties "*join(("P$pid" for pid in properties),", "))
+    scope=summary["critical_scope"]
+    description*=". The critical constraint is $scope"
+    isempty(mode)||occursin(mode,scope)||(description*=" ($mode)")
+    isempty(properties)||(description*=" on "*join(("P$pid" for pid in properties),", "))
+    description*=". $(summary["violated_constraint_count"]) of $(summary["constraint_count"]) checks fail the margin policy"
     description
 end
 
 function rf_sizing_merit(result,mass_scale,multipliers,penalty)
-    g=Float64.(result["utilizations"]).-1.;shift=max.(0.,multipliers.+penalty.*g)
+    g=rf_sizing_residual(result);shift=max.(0.,multipliers.+penalty.*g)
     result["mass"]/mass_scale+(sum(abs2,shift)-sum(abs2,multipliers))/(2penalty)
 end
 
 function rf_sizing_gradient(result,mass_scale,multipliers,penalty,scales)
-    g=Float64.(result["utilizations"]).-1.;weights=max.(0.,multipliers.+penalty.*g)
+    g=rf_sizing_residual(result);weights=get(result,"required_rf",1.) .* max.(0.,multipliers.+penalty.*g)
     scales.*(result["mass_gradient"]./mass_scale.+rf_sizing_vjp(result,weights))
 end
 
@@ -144,6 +207,7 @@ Lagrangian stationarity, relative to the initial scaled mass-gradient norm.
 """
 function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         scales=max.(abs.(Float64.(x0)),1e-6),max_iterations::Int=60,
+        minimum_rf=1.,active_percentile=10.,all_rf_constraints::Bool=false,
         inner_iterations::Int=10,move_limit::Real=.2,
         feasibility_tolerance::Real=1e-4,optimality_tolerance::Real=1e-4,
         initial_penalty::Real=1.,max_penalty::Real=1e9,
@@ -155,10 +219,20 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
     all(scales.>0)&&all(lower.<=upper)||throw(ArgumentError("Sizing scales must be positive and bounds ordered"))
     max_iterations>0&&inner_iterations>0&&memory>0||throw(ArgumentError("Sizing iteration counts and memory must be positive"))
     0<move_limit<=1&&feasibility_tolerance>0&&optimality_tolerance>0&&0<initial_penalty<=max_penalty||throw(ArgumentError("Invalid sizing convergence or move controls"))
+    controls=rf_sizing_controls(minimum_rf,active_percentile)
+    required=controls.required_rf
+    all_rf_constraints&&(feasibility_tolerance=RF_SIZING_INTERIOR)
+    function assess(design;need_gradient=true)
+        result=rf_sizing_evaluation(evaluate,design;need_gradient)
+        result["required_rf"]=required
+        result["all_rf_constraints"]=all_rf_constraints
+        result["active_percentile"]=controls.active_percentile
+        result
+    end
     lo=Float64.(lower)./scales;hi=Float64.(upper)./scales
     x=clamp.(Float64.(x0),lower,upper);z=x./scales;initial_projected=x!=Float64.(x0)
     cancelled()&&throw(InterruptException())
-    current=rf_sizing_evaluation(evaluate,x);evaluations=1
+    current=assess(x);evaluations=1
     ids=String.(get(current,"response_ids",string.(eachindex(current["utilizations"]))))
     mass_scale=Float64(current["mass"]);multipliers=zeros(length(ids));penalty=Float64(initial_penalty)
     history=Any[];lbfgs=Tuple{Vector{Float64},Vector{Float64},Float64}[]
@@ -167,6 +241,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
     policy_history=restart===nothing ? Any[] : deepcopy(get(restart,"constraint_policy_history",Any[]))
     restart_policy_changed=false
     if restart!==nothing
+        get(restart,"required_rf",1.)==required||throw(ArgumentError("Resume sizing with the saved minimum RF or start a new optimization"))
         get(restart,"response_ids",nothing)==ids||throw(ArgumentError("Sizing restart response membership changed"))
         previous=Float64.(restart["design"])
         previous==x||throw(ArgumentError("Restore the saved sizing design before resuming multipliers"))
@@ -187,6 +262,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         Float64(get(restart,"kkt_scale",max(norm(scales.*current["mass_gradient"]./mass_scale),eps())))
     isfinite(kkt_scale)&&kkt_scale>0||throw(ArgumentError("Invalid saved KKT scaling"))
     save_checkpoint!()=checkpoint(Dict("design"=>copy(x),"multipliers"=>copy(multipliers),"penalty"=>penalty,
+        "required_rf"=>required,"active_percentile"=>controls.active_percentile,
         "mass_scale"=>mass_scale,"kkt_scale"=>kkt_scale,"response_ids"=>ids,"history"=>history,
         "constraint_revision"=>policy.revision,"certified_bound_response_ids"=>sort!(collect(policy.ids)),
         "constraint_policy_history"=>deepcopy(policy_history)))
@@ -203,7 +279,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
             "new_certified_bound_response_ids"=>sort!(collect(setdiff(policy.ids,previous.ids))),
             "certified_bound_response_ids"=>sort!(collect(policy.ids)),"accepted_design"=>copy(x),
             "mass"=>Float64(current["mass"]),"evaluations"=>evaluations,
-            "constraint_violation"=>max(0.,maximum(current["utilizations"])-1.)),summary)
+            "constraint_violation"=>max(0.,maximum(rf_sizing_residual(current)))),summary)
         push!(policy_history,entry)
         added=length(entry["new_certified_bound_response_ids"])
         message="Added $added certified conservative plate sizing check(s), advancing constraint policy from revision $(previous.revision) to $(policy.revision); independently reassessed the accepted design and reset constraint multipliers, penalty and L-BFGS history before continuing. "*rf_sizing_constraint_message(summary)
@@ -230,7 +306,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
     gradient=zeros(n)
     for iteration in 1:max_iterations
         cancelled()&&throw(InterruptException())
-        utilization=Float64.(current["utilizations"]);g=utilization.-1.
+        utilization=Float64.(current["utilizations"]);g=rf_sizing_residual(current)
         violation=max(0.,maximum(g));gradient=rf_sizing_gradient(current,mass_scale,multipliers,penalty,scales)
         # This shifted multiplier is the dual candidate for the original
         # inequality-constrained problem. The augmented gradient equals the
@@ -244,7 +320,8 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         augmented_pg=norm(z.-clamp.(z.-gradient,lo,hi))
         pg=norm(z.-clamp.(z.-gradient./kkt_scale,lo,hi))
         complementarity=norm(dual.*g,Inf)/kkt_scale
-        if violation<=feasibility_tolerance&&(best_feasible===nothing||current["mass"]<best_feasible["mass"])
+        feasible_now=all_rf_constraints ? rf_above_margin(maximum(utilization),required) : violation<=feasibility_tolerance
+        if feasible_now&&(best_feasible===nothing||current["mass"]<best_feasible["mass"])
             best_feasible=Dict("design"=>copy(x),"mass"=>Float64(current["mass"]),"utilizations"=>copy(utilization))
         end
         record=Dict{String,Any}("iteration"=>iteration,"mass"=>Float64(current["mass"]),
@@ -257,10 +334,12 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
             "mass_change_kg"=>Float64(current["mass"])-mass_scale,
             "mass_change_percent"=>100*(Float64(current["mass"])/mass_scale-1))
         merge!(record,rf_sizing_constraint_summary(current))
-        detail="Sizing iteration $iteration, mass $(rf_sizing_number(current["mass"])) kg, change $(rf_sizing_number(record["mass_change_kg"])) kg; "*rf_sizing_constraint_message(record)
+        record["status"]=feasible_now ? "feasible" : "infeasible"
+        record["weight_n"]=Float64(current["mass"])*9.80665 # standard gravity, independent of case load factor
+        detail="Sizing iteration $iteration. Structural mass $(rf_sizing_number(current["mass"])) kg, weight $(rf_sizing_number(record["weight_n"])) N at 1 g. Mass change $(rf_sizing_number(record["mass_change_kg"])) kg. The "*rf_sizing_constraint_message(record)*". Selected $(record["active_constraint_count"]) of $(length(ids)) checks for sensitivity calculations."
         push!(history,record)
         progress(merge(Dict("phase"=>"optimization","event"=>"iteration","detail"=>detail,"log_message"=>detail),record))
-        converged=violation<=feasibility_tolerance&&pg<=optimality_tolerance&&complementarity<=optimality_tolerance
+        converged=feasible_now&&pg<=optimality_tolerance&&complementarity<=optimality_tolerance
         converged&&(multipliers=dual)
         save_checkpoint!()
         if converged
@@ -293,7 +372,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
             trial_z=clamp.(z.+step.*delta,lo,hi)
             norm(trial_z-z,Inf)<=1e-13&&break
             candidate=try
-                evaluations+=1;rf_sizing_evaluation(evaluate,trial_z.*scales;need_gradient=false)
+                evaluations+=1;assess(trial_z.*scales;need_gradient=false)
             catch error
                 error isa InterruptException&&rethrow()
                 assessment_failures+=1;record["last_rejected_trial"]=sprint(showerror,error);nothing
@@ -305,7 +384,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
                     # The candidate changed the mathematical constraint. Do not
                     # compare its merit against an accepted state using the old
                     # criterion or keep curvature/dual history from that policy.
-                    reassessed=rf_sizing_evaluation(evaluate,x);evaluations+=1
+                    reassessed=assess(x);evaluations+=1
                     String.(get(reassessed,"response_ids",ids))==ids||throw(ArgumentError("RF membership changed during policy reassessment"))
                     rf_sizing_policy_changed(candidate_policy,rf_sizing_constraint_policy(reassessed))
                     restart_constraint_policy!(reassessed,iteration,"line_search_candidate")
@@ -324,7 +403,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         policy_restarted&&continue
         if accepted
             old_z=copy(z);old_gradient=gradient
-            z=trial_z;x=z.*scales;current=rf_sizing_evaluation(evaluate,x);evaluations+=1
+            z=trial_z;x=z.*scales;current=assess(x);evaluations+=1
             String.(get(current,"response_ids",ids))==ids||throw(ArgumentError("RF response ordering changed during sizing"))
             if rf_sizing_policy_changed(policy,rf_sizing_constraint_policy(current))
                 restart_constraint_policy!(current,iteration,"accepted_design_derivatives")
@@ -343,7 +422,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
                 "step"=>step,"rejected_trials"=>rejected_trials,"mass"=>Float64(current["mass"]),
                 "evaluations"=>evaluations,"detail"=>message,"log_message"=>message),summary))
         else
-            if violation<=feasibility_tolerance&&valid_trials==0&&assessment_failures>0
+            if feasible_now&&valid_trials==0&&assessment_failures>0
                 reason="assessment_limited_line_search"
                 message="Sizing stopped at the last assessed feasible design: all $assessment_failures trial assessments failed. "*get(record,"last_rejected_trial","Review the trial assessment before continuing")
                 progress(Dict("phase"=>"optimization","event"=>"assessment_limited",
@@ -357,7 +436,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
                 "rejected_trials"=>rejected_trials,"detail"=>message,"log_message"=>message))
         end
         if iteration%inner_iterations==0||!accepted
-            g=Float64.(current["utilizations"]).-1.;v=max(0.,maximum(g))
+            g=rf_sizing_residual(current);v=max(0.,maximum(g))
             multipliers=max.(0.,multipliers.+penalty.*g)
             v>feasibility_tolerance&&v>.5previous_violation&&(penalty=min(max_penalty,10penalty))
             previous_violation=v;empty!(lbfgs)
@@ -367,17 +446,24 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         end
     end
     final_u=Float64.(current["utilizations"])
-    final_dual=converged ? copy(multipliers) : max.(0.,multipliers.+penalty.*(final_u.-1.))
-    final_gradient=converged ? gradient : scales.*(current["mass_gradient"]./mass_scale.+rf_sizing_vjp(current,final_dual))
+    final_g=rf_sizing_residual(current)
+    final_dual=converged ? copy(multipliers) : max.(0.,multipliers.+penalty.*final_g)
+    final_gradient=converged ? gradient : scales.*(current["mass_gradient"]./mass_scale.+rf_sizing_vjp(current,required.*final_dual))
     final_pg=norm(z.-clamp.(z.-final_gradient./kkt_scale,lo,hi))
-    final_complementarity=norm(final_dual.*(final_u.-1.),Inf)/kkt_scale
+    final_complementarity=norm(final_dual.*final_g,Inf)/kkt_scale
     summary=rf_sizing_constraint_summary(current)
-    message="Sizing search finished after $(length(history)) iteration(s) and $evaluations evaluation(s), termination $reason; mass $(rf_sizing_number(current["mass"])) kg; "*rf_sizing_constraint_message(summary)*". Independent final FE verification follows"
+    stop_reason=get(Dict("feasible_stationary_point"=>"the design met the convergence criteria",
+        "iteration_limit"=>"the iteration limit was reached",
+        "line_search_failed"=>"no further step improved the design",
+        "assessment_limited_line_search"=>"the trial designs could not be assessed"),reason,replace(reason,'_'=>' '))
+    message="Sizing stopped after $(length(history)) iterations and $evaluations evaluations because $stop_reason. Structural mass is $(rf_sizing_number(current["mass"])) kg. The "*rf_sizing_constraint_message(summary)*". A fresh FE solve will verify the design."
     progress(merge(Dict("phase"=>"optimization","event"=>"search_finished","detail"=>message,"log_message"=>message),summary))
     result=Dict{String,Any}("status"=>converged ? "converged" : "not_converged","converged"=>converged,
+        "all_rf_constraints"=>all_rf_constraints,
         "termination_reason"=>reason,"design"=>copy(x),"mass"=>Float64(current["mass"]),
         "initial_mass"=>mass_scale,"utilizations"=>final_u,"response_ids"=>ids,
-        "maximum_utilization"=>maximum(final_u),"feasible"=>maximum(final_u)<=1+feasibility_tolerance,
+        "maximum_utilization"=>maximum(final_u),"feasible"=>(all_rf_constraints ?
+            rf_above_margin(maximum(final_u),required) : maximum(final_g)<=feasibility_tolerance),
         "history"=>history,"evaluations"=>evaluations,"best_feasible"=>best_feasible,
         "constraint_revision"=>policy.revision,"certified_bound_response_ids"=>sort!(collect(policy.ids)),
         "constraint_policy_history"=>policy_history,"constraint_policy_restarts"=>length(policy_history),
@@ -386,7 +472,7 @@ function rf_optimize(evaluate,x0::AbstractVector;lower,upper,
         "projected_gradient_norm"=>final_pg,"complementarity_norm"=>final_complementarity,
         "augmented_projected_gradient_norm"=>norm(z.-clamp.(z.-final_gradient,lo,hi)),
         "complementarity_residual_norm"=>final_complementarity*kkt_scale,
-        "constraint_violation"=>max(0.,maximum(final_u)-1.),
+        "constraint_violation"=>max(0.,maximum(final_g)),
         "verification"=>"Full-equilibrium assessments; independent final replay required",
         "mass_change_kg"=>Float64(current["mass"])-mass_scale,
         "mass_change_percent"=>100*(Float64(current["mass"])/mass_scale-1))

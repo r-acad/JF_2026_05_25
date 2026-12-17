@@ -3770,11 +3770,61 @@ disabled, and keeps CBAR-only systems linear even when it is enabled.
 Boxer explicitly enables LGDISP in generated nonlinear models. Converting an
 imported model to SOL106 also enables it when absent; an explicit imported
 LGDISP setting is preserved for both FE analysis and sensitivity.
-**Analysis / FE Analysis** contains the solver form; **Analysis / Sensitivity**
-contains sensitivity setup. The **Results** menu separately presents FE results
-and completed sensitivity results.
+**Analysis / FE Analysis** contains the solver form. **Analysis / Sensitivity**
+sets up derivatives. **Analysis / Optimization** changes selected structural
+dimensions in trial models. The **Results** menu presents FE results and
+completed sensitivity results.
 
-For sizing, open **Results / Stress Report / RF sensitivities and structural
+#### Whole-model optimization
+
+1. Open a generated wing Study and choose **Analysis / Optimization**. Use
+   **Create FEM** if needed. Boxer reads the dimensions and their minimum
+   gauges from the current FEM. Imported decks and stored results lack the
+   editable physical dimension mapping required by this workflow.
+2. Choose the objective and check the load cases that must share one design.
+   The solution selected here leaves the ordinary FE Analysis setup unchanged.
+3. Filter by part, dimension name or property ID. Select individual dimensions
+   or **Select matches** across all pages. Edit their bounds in millimetres.
+   Use **Selected only** to review them. A minimum gauge can prevent further
+   thinning. Unselected dimensions, node positions and connectivity stay fixed.
+4. Choose **Run optimization**. **Open log** shows which case is being solved,
+   the iteration, structural mass, weight at 1 g and governing checks or bounds.
+   The search defaults to 60 iterations and a 15% move limit. **Stop** cancels
+   the job and leaves the original Study unchanged.
+5. Review the independently checked design, the reason the search ended and
+   the dimension changes. A verified candidate at the iteration limit can
+   still be short of an optimum. **Apply optimized properties** regenerates the
+   model. Run FE Analysis to inspect the new fields and save the Study to keep
+   the changes. A Study saves the setup separately from calculated results.
+
+| Objective | What the optimizer compares across the selected cases |
+| --- | --- |
+| Minimum structural mass | One mass for the whole structure, including fixed nonstructural mass. Every physical RF must exceed the margin policy. |
+| Natural frequency | Maximize the lowest frequency in Hz for the chosen mode number under SOL103. Case fuel and other masses matter. |
+| Buckling eigenvalue | Maximize the lowest load multiplier for the chosen SOL105 mode under the selected preloads. |
+| Tip or node displacement | Minimize the largest translation magnitude or absolute X, Y or Z component with SOL101 or supported full-load SOL106. The tip is the upper front-spar cap on the last structural rib. Enter a GRID or use the inspected node for another location. |
+| Shell or bar stress | Minimize the worst SOL101 shell von Mises stress at Z1 or Z2, or the largest absolute axial bar stress, at the selected element. |
+
+Modes are selected by their current rank. A different mode shape can take
+that rank during a design change. Response objectives use the dimension
+bounds and have no automatic RF requirement. Check the RFs after sizing.
+
+For mass sizing, **Margin policy** is the required minimum RF, default **1.0**.
+For example, 1.15 requires an RF strictly above 1.15 in every selected case.
+This setting is independent of the strength and buckling factors under
+**Compute RFs**. Use SOL101 or an eligible full-load SOL106 case with
+fixed-direction loads. Each trial solves the structural model again. The
+aerodynamic loading stays fixed for each case during property sizing.
+
+**Worst RFs for adjoints (%)** defaults to **10**. Boxer ranks physical checks
+across the selected cases from lowest RF up and rounds the requested count up.
+It also keeps cutoff ties, binding and violated constraints, and checks with
+nonzero optimization weights. Setting 100 includes every demanded check.
+Every trial and the independent final FE solve still check all RFs. Missing
+coverage or an RF at or below the policy prevents applying the candidate. The
+convergence tolerance cannot relax that policy.
+
+For individual RF sensitivities and sizing, open **Results / Stress Report / RF sensitivities and structural
 sizing**. Select physical failure checks and continuous dimensions to compute
 the RF/utilization Jacobian, a Jacobian-vector product, a mode-cluster-aware
 directional derivative or a weighted adjoint gradient. The same section offers

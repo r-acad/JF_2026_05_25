@@ -9,6 +9,24 @@ end
 
 fixed(fields)=join(rpad(string(f),8) for f in fields)
 
+@testset "Standalone Bulk Data and explicit control sections" begin
+    grid="GRID,42,,1.,2.,3."
+    for start in (grid, fixed(("GRID",42,"","1.","2.","3.")), "LOAD,10,1.,1.,2")
+        cc,bulk=Parser.read_bulk_and_case(["", "\$ CEND", "\$ BEGIN BULK", start, "enddata", "GRID,99"])
+        @test bulk==[rstrip(start)]
+        @test isempty(cc["SUBCASES"])
+    end
+    @test last(Parser.read_bulk_and_case([grid]))==[grid]
+    @test last(Parser.read_bulk_and_case(["SOL 101","cend \$ bulk follows",grid]))==[grid]
+    cc,bulk=Parser.read_bulk_and_case(["LOAD = 42","DISP(PRINT,PLOT) = ALL"])
+    @test isempty(bulk)
+    @test cc["LOAD"]==42
+    cc,bulk=Parser.read_bulk_and_case(["SOL 103","CEND","SUBCASE 2","METHOD = 4","begin bulk",grid])
+    @test cc["SOL"]==103
+    @test cc["SUBCASES"][2]["METHOD"]==4
+    @test bulk==[grid]
+end
+
 @testset "One-value fixed continuations retain their physical field slots" begin
     for maxbis in (0,1,8,9)
         lines=["SOL 106","CEND","NLPARM = 1","SUBCASE 1","SPC = 1","LOAD = 1","BEGIN BULK",

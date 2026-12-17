@@ -6,6 +6,7 @@
   <title>JFEM-Boxer - torsion box FE generator</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="rf_sensitivity.css">
+  <link rel="stylesheet" href="optimization.css">
   <link rel="stylesheet" href="activity.css">
   <link rel="stylesheet" href="reference.css">
   <link rel="stylesheet" href="section_editor.css">
@@ -407,6 +408,81 @@
       <section id="panel-vlm-mesh" class="workspace-panel" data-workspace-panel="vlmmesh" role="tabpanel" aria-labelledby="tab-vlmmesh" hidden>
         <p class="pick-note">This lattice controls the aerodynamic solution, independently of the structural shell subdivisions. Air speed, incidence and density belong to each load case.</p>
         <div class="hud-row"><button class="mini" data-workspace-target="vlm">View VLM mesh and aerodynamic results</button><button class="mini" data-workspace-target="cases">Flight conditions</button></div>
+      </section>
+      <section id="panel-optimization" class="workspace-panel" data-workspace-panel="optimization" role="tabpanel" aria-labelledby="tab-optimization" hidden>
+        <div class="parameter-heading"><h2>Optimization</h2><button id="btn-max-optimization" class="mini">Maximize</button></div>
+        <div id="opt-editor">
+          <div class="opt-actions">
+            <button type="button" class="primary" id="opt-run" disabled>Run optimization</button>
+            <button type="button" id="opt-stop" hidden>Stop</button>
+            <button type="button" id="opt-log">Open log</button>
+          </div>
+          <div id="opt-status" role="status"></div>
+          <div id="opt-error" role="alert" hidden></div>
+          <div id="opt-result" hidden>
+            <strong id="opt-verdict"></strong>
+            <div id="opt-summary"></div>
+            <button type="button" id="opt-apply">Apply optimized properties</button>
+            <details><summary>Dimension changes</summary><div id="opt-diff"></div></details>
+          </div>
+          <fieldset id="opt-settings">
+            <div class="opt-goal">
+              <label>Objective
+                <select id="opt-objective">
+                  <option value="mass">Minimize structural mass</option>
+                  <option value="frequency">Maximize natural frequency</option>
+                  <option value="buckling">Maximize buckling eigenvalue</option>
+                  <option value="tip">Minimize tip displacement</option>
+                  <option value="node">Minimize displacement at a node</option>
+                  <option value="shell">Minimize shell stress</option>
+                  <option value="bar">Minimize bar stress</option>
+                </select>
+              </label>
+              <p class="pick-note" id="opt-explanation"></p>
+              <div class="opt-grid">
+                <label data-goals="mass">Margin policy
+                  <input id="opt-margin" type="number" step="any" min="0" value="1.0" title="Minimum required reserve factor for every physical check in every selected case">
+                </label>
+                <label data-goals="mass">Worst RFs for adjoints (%)
+                  <input id="opt-percent" type="number" step="any" min="0" max="100" value="10">
+                </label>
+                <label data-goals="frequency buckling" hidden>Mode number
+                  <input id="opt-mode" type="number" step="1" min="1" max="20" value="1">
+                </label>
+                <label data-goals="mass tip node">Static solution
+                  <select id="opt-static"><option value="101">SOL101 · Linear</option><option value="106">SOL106 · Nonlinear</option></select>
+                </label>
+                <label data-goals="tip node" hidden>Translation
+                  <select id="opt-direction"><option value="magnitude">Magnitude</option><option value="x">Absolute X</option><option value="y">Absolute Y</option><option value="z">Absolute Z</option></select>
+                </label>
+                <label data-goals="node" hidden>GRID ID<input id="opt-grid" type="number" min="1" step="1"></label>
+                <label data-goals="shell bar" hidden>Element ID<input id="opt-element" type="number" min="1" step="1"></label>
+                <label data-goals="shell" hidden>Shell surface<select id="opt-surface"><option value="z1">Z1</option><option value="z2">Z2</option></select></label>
+                <button type="button" data-goals="node shell bar" id="opt-picked" hidden>Use inspected ID</button>
+              </div>
+              <p class="pick-note" data-goals="mass">Every RF must exceed the margin policy. The percentage limits gradient work. Tied, binding and violated checks stay in the calculation.</p>
+              <details><summary>Search settings</summary><div class="opt-grid">
+                <label>Iteration limit<input id="opt-iterations" type="number" step="1" min="1" max="1000" value="60"></label>
+                <label>Move per step (%)<input id="opt-move" type="number" step="any" min="0" max="100" value="15"></label>
+                <label>Tolerance<input id="opt-tolerance" type="number" step="any" min="0" max="0.1" value="0.0001"></label>
+              </div></details>
+            </div>
+            <div class="opt-inputs">
+              <div class="opt-row"><h3>Load cases</h3><button type="button" id="opt-read">Read properties</button></div>
+              <div id="opt-cases"></div>
+              <div class="opt-row"><h3>Editable dimensions</h3><strong id="opt-count">0 selected</strong></div>
+              <input type="search" id="opt-filter" aria-label="Filter by dimension, component or property ID" placeholder="Search by dimension, part or PID">
+              <div class="opt-row">
+                <button type="button" id="opt-all">Select matches</button>
+                <button type="button" id="opt-none">Clear matches</button>
+                <label class="opt-check"><input type="checkbox" id="opt-selected">Selected only</label>
+              </div>
+              <p class="pick-note">Current size and bounds in mm. Minimum gauges apply. Unselected dimensions stay fixed.</p>
+              <div id="opt-dimensions"></div>
+              <div class="opt-row" id="opt-pages"><button type="button" id="opt-prev">Previous</button><span id="opt-page"></span><button type="button" id="opt-next">Next</button></div>
+            </div>
+          </fieldset>
+        </div>
       </section>
       <section id="panel-sensitivity" class="workspace-panel" data-workspace-panel="sensitivity" role="tabpanel" aria-labelledby="tab-sensitivity" hidden>
         <div class="parameter-heading"><h2>Sensitivity analysis</h2><button id="btn-help-sensitivity" class="help-button" title="Choose one response, a solution/load case and design variables. Derivatives describe how that response changes when each selected property changes; open for supported objectives and interpretation." aria-label="Help: sensitivity analysis">?</button><button id="btn-max-sensitivity" class="mini">Maximize</button></div>
@@ -1007,6 +1083,7 @@
 <script src="rf_compute_client.js" defer></script>
 <script src="stress_report.js" defer></script>
 <script src="rf_sensitivity.js" defer></script>
+<script src="optimization.js" defer></script>
 <script src="panel_override_review.js" defer></script>
 <script src="mesh_quality_review.js" defer></script>
 <script src="form_help.js" defer></script>

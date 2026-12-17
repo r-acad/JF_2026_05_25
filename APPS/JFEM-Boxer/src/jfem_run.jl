@@ -335,8 +335,17 @@ function update_job_stage!(job::JfemJob,line::AbstractString)
             elapsed=elapsed isa Real && isfinite(elapsed) && elapsed>=0 ? Float64(elapsed) : 0.
             p["stage_started"]=time()-elapsed;p["stage_completed_seconds"]=elapsed
             message=String(data["label"])
+            # Older workers send only a label. Never carry the previous
+            # explanation across an unknown or legacy stage.
+            for key in ("description","next_step")
+                value=get(data,key,nothing)
+                value isa AbstractString && !isempty(value) ? (p[key]=String(value)) : delete!(p,key)
+            end
             # Nested phases unwind from the failing operation to the top level.
-            state=="failed" && get!(p,"failed_stage",message)
+            if state=="failed"
+                get!(p,"failed_stage",message)
+                get!(p,"failed_phase",p["stage"])
+            end
             state=="started" && (message*="; Julia compilation may occur (separated after completion)")
             p["stage_message"]=message
             get(p,"phase","") in ("iterating","cutback") || (p["message"]=message)
@@ -433,19 +442,29 @@ function update_job_progress!(job::JfemJob,line::AbstractString)
         p["cutbacks"]=get(p,"cutbacks",0)+1
         p["phase"]="cutback";p["iteration"]=0
     else
+        step=tryparse(Int,iteration.captures[2])
+        step===nothing&&return nothing
         if previous===nothing || target>previous+1e-8
             previous===nothing || (p["accepted_percent"]=previous)
             p["attempt"]=1
         end
-        p["phase"]="iterating";p["iteration"]=parse(Int,iteration.captures[2])
+        p["phase"]="iterating";p["iteration"]=step
         residual=match(r"rel_res_after=([+\-0-9.eE]+)",line)
-        residual===nothing || (p["relative_residual"]=tryparse(Float64,residual.captures[1]))
+        value=residual===nothing ? nothing : tryparse(Float64,residual.captures[1])
+        value isa Real&&isfinite(value) ? (p["relative_residual"]=value) : delete!(p,"relative_residual")
     end
     p["target_percent"]=target
     get!(p,"accepted_percent",0.0);get!(p,"cutbacks",0)
     accepted=round(p["accepted_percent"];digits=4)
-    detail=cutback===nothing ? "iteration $(p["iteration"]), attempt $(p["attempt"])" : "cutback retry $(p["attempt"])"
-    p["message"]="Applied-load target $(round(target;digits=4))% ($detail); last accepted $(accepted)%."
+    detail=if cutback===nothing
+        residual=get(p,"relative_residual",nothing)
+        balance=residual isa Real&&isfinite(residual) ? " Relative force imbalance $(round(residual;sigdigits=3))." : ""
+        "Checking equilibrium at iteration $(p["iteration"]) of attempt $(p["attempt"])."*balance
+    else
+        delete!(p,"relative_residual")
+        "The previous increment was too large. Retrying with a smaller load step (attempt $(p["attempt"]))."
+    end
+    p["message"]="Applied-load target $(round(target;digits=4))%. Last accepted load $(accepted)%. $detail"
     return "[Progress] "*p["message"]
 end
 
@@ -537,12 +556,43 @@ end
 
 include("solver_worker_client.jl")
 
+"""Suggest checks based on observed diagnostics. Never infer a unique cause."""
+function solver_check_hint(message,phase="")
+    text=lowercase(message)
+    if occursin(r"outofmemory|out of memory|bad_alloc|cannot allocate memory|failed to allocate",text)
+        return "Check available memory and the size of the model. Close other large jobs before retrying."
+    elseif occursin(r"no space left|disk full|permission denied|access is denied|read-only file system",text)
+        return "Check free disk space and write access to the output folder. Close any application holding a results file open."
+    elseif occursin(r"timeout|timed out",text)
+        return "The time limit includes queueing and first-use compilation. Check the last phase and elapsed time before increasing the run timeout."
+    elseif occursin(r"singular|zeropivot|zero pivot|posdefexception|not positive definite|non-positive pivot|rank deficient",text)
+        return "Check for unsupported motion, disconnected parts and conflicting constraints. Inspect the reported nodes and degrees of freedom first."
+    elseif occursin(r"no solver results|results could not be verified|missing .*result|result.*missing",text)
+        return "Open the run folder and check that the requested results files are present and readable. Review export warnings before relying on any results."
+    elseif occursin("did not converge at the full requested load",text)||phase=="nonlinear_solve"
+        return "Check the last accepted load and the force imbalance. Review supports, load direction and step size before retrying. A partial solution describes only its reported load."
+    elseif phase in ("parse","build_model")||occursin(r"include file|deck not found",text)
+        return "Check the named input file and any INCLUDE paths. Start at the reported card or line and check the referenced node, property and material IDs."
+    elseif phase in ("export","report","model_export","card_inventory","adjoint_export")
+        return "Check the output folder and requested file formats. Successful numerical work alone does not confirm that usable results were written."
+    elseif phase=="eigensolve"||occursin("eigenvalue",text)
+        return "Check the requested mode count and search range. Review the support conditions and the mass or preload used by this case."
+    elseif phase in ("constraints","constraints_linear_solve","factorization")
+        return "Check the supported directions and connections, especially near any node or degree of freedom named in the error."
+    elseif phase=="loads"
+        return "Check this case's load set, scale factors and references to nodes or elements."
+    elseif phase in ("startup","dispatch","queue")
+        return "Check the worker messages for Julia startup or package errors. Confirm that the solver project and input file are accessible."
+    end
+    "Review the first error in the full log for this case. It usually identifies the operation that stopped and any affected entities."
+end
+
 function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::AbstractString="")
     message=exitcode==0 ? "" : isempty(strip(failure_reason)) ?
         "the solver exited with code $exitcode" : String(failure_reason)
     if exitcode==0 && !job.cancel_requested
         solution=String(job.model.params["output.solution"])
-        solver_notice!(job,"[Results] Worker returned code 0. Checking SOL$solution output in $(job.outdir).")
+        solver_notice!(job,"[Results] The solver finished. Checking the SOL$solution output before loading it in Boxer. Return code 0. Folder $(job.outdir).")
         try
             diagnostics=String[]
             path,data=find_results_json(job.outdir;diagnostics)
@@ -592,6 +642,7 @@ function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::Abs
             if job.state===:failed
                 job.progress["phase"]=get(job.progress,"results_available",false)===true ? "incomplete" : "failed"
                 job.progress["message"]=message
+                job.progress["check_hint"]=solver_check_hint(message,get(job.progress,"failed_phase",get(job.progress,"stage","")))
             elseif get(job.progress,"phase","")!="completed"
                 job.progress["phase"]="completed"
                 job.progress["message"]="Solver completed"
@@ -604,7 +655,7 @@ function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::Abs
             solver_notice!(job,"[Completed] $analysis results verified.")
         else
             status=exitcode==0 ? "result checks failed after the solver returned successfully" : "failed (return code $exitcode)"
-            solver_notice!(job,"[Failure] $analysis $status. $message\n[Run] Last solver stage: $(solver_last_stage(job)). Output $(job.outdir)")
+            solver_notice!(job,"[Failure] $analysis $status. $message\n[Run] Last solver stage: $(solver_last_stage(job)). Output $(job.outdir)\n[Check] $(job.progress["check_hint"])")
         end
     end
     return job
@@ -643,11 +694,13 @@ function kill_job!(j::JfemJob; message="the run was stopped", state=:cancelled)
         j.state in (:queued,:running) || return false
         j.cancel_requested=true; j.state=state; j.message=message
         j.progress["phase"]=String(state);j.progress["message"]=message
+        state===:failed&&(j.progress["check_hint"]=solver_check_hint(message))
         j.finished === nothing && (j.finished=time())
         true
     end
     changed || return nothing
     solver_notice!(j,"$(state===:cancelled ? "[Cancelled]" : "[Failure]") $message. Last stage: $(solver_last_stage(j)).")
+    state===:failed&&solver_notice!(j,"[Check] "*j.progress["check_hint"])
     for child in j.runs
         kill_job!(child;message,state)
     end
@@ -837,10 +890,14 @@ end
 """Sequential isolated runs; an individual failure never discards other cases."""
 function run_jfem_comparison!(parent::JfemJob; runner=launch_jfem_process!)
     try
-        for child in parent.runs
+        for (index,child) in enumerate(parent.runs)
             parent.cancel_requested && break
             prefix="[Case $(child.case_id), SOL$(child.model.params["output.solution"])] "
-            append_job_lines!(parent,[prefix*"Starting $(child.case_label); output $(child.outdir)"])
+            role=get(child.progress,"comparison_role","")=="accepted_load_linear_baseline" ? "Linear comparison at the accepted load." :
+                parent.model.params["output.solution"]=="106" ? (child.model.params["output.solution"]=="101" ?
+                    "Finding the linear baseline for comparison." : "Following the nonlinear response for the same case.") :
+                "Using this case's own fuel mass."
+            append_job_lines!(parent,[prefix*"Starting $(child.case_label), run $index of $(length(parent.runs)). $role Output $(child.outdir)"])
             try
                 runner(child)
             catch e

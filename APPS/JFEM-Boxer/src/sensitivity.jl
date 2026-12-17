@@ -284,17 +284,38 @@ function sensitivity_json_write(path,data)
     SensitivityFileIO.write_text(path,JSON.json(data))
 end
 
+function sensitivity_result_path(job)
+    review=joinpath(job.outdir,"optimization_review.json")
+    get(job.request,"optimization_job",false)&&isfile(review) ? review : joinpath(job.outdir,"result.json")
+end
+
 function finish_sensitivity_job!(job;monitor_error=nothing,exitcode=nothing,failure_reason="")
     lock(job.lk) do
         try
             if job.state===:running
                 monitor_error===nothing||throw(monitor_error)
-                path=joinpath(job.outdir,"result.json")
+                path=sensitivity_result_path(job)
                 code=exitcode===nothing ? job.proc.exitcode : exitcode
-                job.state=code==0&&isfile(path) ?
-                    (get(JSON.parse(SensitivityFileIO.read_text(path)),"status","")=="partial" ? :partial : :done) : :failed
-                job.message=job.state===:done ? "Sensitivity study completed" : job.state===:partial ?
-                    "Sensitivity study completed with unavailable derivatives; inspect the affected rows" : "Sensitivity worker failed; inspect its log"
+                result=code==0&&isfile(path) ? JSON.parse(SensitivityFileIO.read_text(path)) : nothing
+                sizing=get(job.request,"operation","")=="optimize"
+                if result===nothing
+                    job.state=:failed
+                    job.message=sizing ? "Optimization stopped before verification. Check the solver log for the last completed phase." :
+                        "Sensitivity worker failed. Inspect its log."
+                elseif sizing
+                    verified=get(result,"final_verification",Dict())
+                    complete=get(verified,"complete",false)&&get(verified,"independent_forward_solve",false)
+                    meets_policy=get(verified,"feasible",true)&&get(verified,"violated_constraint_count",0)==0
+                    job.state=!complete ? :failed : get(result,"converged",false)&&meets_policy ? :done : :partial
+                    job.message=!complete ? "The final FE verification did not finish. The design has not been applied." :
+                        !meets_policy ? "The final FE check found RFs at or below the margin policy. Review the governing constraints and dimension bounds." :
+                        job.state===:done ? "Optimization converged and the final FE check passed." :
+                        "The final design was checked, but the search stopped before convergence. Review the stopping reason and dimensions."
+                else
+                    job.state=get(result,"status","")=="partial" ? :partial : :done
+                    job.message=job.state===:done ? "Sensitivity study completed" :
+                        "Sensitivity study completed with unavailable derivatives. Inspect the affected rows."
+                end
                 if job.state===:failed&&isfile(joinpath(job.outdir,"error.json"))
                     job.message=String(JSON.parse(SensitivityFileIO.read_text(joinpath(job.outdir,"error.json")))["message"])
                 elseif job.state===:failed&&!isempty(failure_reason)
@@ -314,7 +335,8 @@ end
 function enforce_sensitivity_timeout!(job;now=time())
     limit=solver_timeout_seconds(job.model.params)
     if limit>0 && job.state===:running && now-job.started>limit
-        cancel_sensitivity_job!(job;message="Sensitivity study exceeded its $(limit/60)-minute timeout",state=:failed)
+        name=get(job.request,"operation","")=="optimize" ? "Optimization" : "Sensitivity study"
+        cancel_sensitivity_job!(job;message="$name exceeded its $(limit/60)-minute timeout. Review the last completed phase or increase the solver time limit.",state=:failed)
     end
     return job
 end

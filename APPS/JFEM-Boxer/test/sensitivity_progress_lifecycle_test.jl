@@ -9,9 +9,10 @@ mutable struct JobFixture
     message::String
     finished::Union{Nothing,Float64}
     lk::ReentrantLock
+    request::Dict{String,Any}
 end
 source=read(joinpath(@__DIR__,"..","src","sensitivity.jl"),String)
-start=first(findfirst("function finish_sensitivity_job!",source))
+start=first(findfirst("function sensitivity_result_path",source))
 stop=first(findfirst("function start_sensitivity_job",source))-1
 include_string(@__MODULE__,source[start:stop])
 @testset "Sensitivity worker progress and terminal lifecycle" begin
@@ -33,14 +34,30 @@ include_string(@__MODULE__,source[start:stop])
         failed=JSON.parsefile(joinpath(dir,"progress.json"))
         @test failed["completed"]==3
         @test failed["stage_state"]=="failed"
-        job(code=0;state=:running)=JobFixture(dir,(exitcode=code,),state,"",nothing,ReentrantLock())
+        job(code=0;state=:running,operation="jacobian")=JobFixture(dir,(exitcode=code,),state,"",nothing,ReentrantLock(),Dict("operation"=>operation))
         write(joinpath(dir,"result.json"),"{\"status\":\"ok\"}")
         completed=finish_sensitivity_job!(job())
         @test completed.state===:done
         @test completed.finished!==nothing
         write(joinpath(dir,"result.json"),"{\"status\":\"partial\"}")
         @test finish_sensitivity_job!(job()).state===:partial
+        @test finish_sensitivity_job!(job(operation="optimize")).state===:failed
+        for (feasible,converged,expected,text) in ((false,false,:partial,"margin policy"),
+                (true,false,:partial,"before convergence"),(true,true,:done,"converged"))
+            write(joinpath(dir,"result.json"),JSON.json(Dict("converged"=>converged,
+                "final_verification"=>Dict("complete"=>true,"independent_forward_solve"=>true,"feasible"=>feasible))))
+            sizing=finish_sensitivity_job!(job(operation="optimize"))
+            @test sizing.state===expected
+            @test occursin(text,sizing.message)
+        end
         write(joinpath(dir,"result.json"),"{broken")
+        # A whole-model job has a separate, compact UI result. Legacy jobs
+        # continue to read the complete result in the same folder.
+        review_job=job(operation="optimize")
+        review_job.request["optimization_job"]=true
+        write(joinpath(dir,"optimization_review.json"),JSON.json(Dict("converged"=>true,
+            "final_verification"=>Dict("complete"=>true,"independent_forward_solve"=>true,"feasible"=>true))))
+        @test finish_sensitivity_job!(review_job).state===:done
         malformed=finish_sensitivity_job!(job())
         @test malformed.state===:failed
         @test malformed.finished!==nothing

@@ -240,13 +240,27 @@ function solver_job_heartbeat!(job::JfemJob;now=time(),interval=15.)
         last_heartbeat=get(job.progress,"_heartbeat_at",job.started)
         now-max(last_output,last_heartbeat)>=interval || return nothing
         job.progress["_heartbeat_at"]=now
+        p=job.progress
         stage=String(solver_last_stage(job))
-        get(job.progress,"stage_state","")=="completed" && (stage="Awaiting the next solver phase after: "*stage)
+        detail=if get(p,"stage_state","")=="completed"
+            "Finished $stage. Waiting for the next solver update."
+        elseif haskey(p,"modal")
+            modal=p["modal"]
+            work=get(modal,"operator_applications",nothing)
+            work===nothing ? "The solver is working on $stage." :
+                "The mode search last reported $work matrix operations. The number of accepted modes is checked separately."
+        elseif get(p,"stage","")=="queue"
+            "The job is still in the queue. The solver handles one analysis at a time."
+        elseif haskey(p,"description")
+            p["description"]
+        else
+            "The current step is $(rstrip(stage,'.'))."
+        end
         stage_start=get(job.progress,"stage_started",job.started)
         stage_seconds=max(0,round(Int,now-stage_start))
         run_seconds=max(0,round(Int,now-job.started))
         silence=max(0,round(Int,now-last_output))
-        "[Progress] Still working: $stage. Stage elapsed $(stage_seconds) s; run elapsed $(run_seconds) s; "*
+        "[Progress] $detail Stage elapsed $(stage_seconds) s; run elapsed $(run_seconds) s; "*
             "no new solver output for $(silence) s. Numerical progress and remaining time are not available during this step."
     end
     message===nothing || solver_notice!(job,message)
@@ -314,7 +328,10 @@ function run_persistent_solver_job!(job;worker_factory=create_solver_worker,comm
                     "formats"=>String(job.model.params["jfem.output_formats"]),
                     "environment"=>Dict(k=>v for (k,v) in ENV if startswith(k,"JFEM_")))
                 log=joinpath(job.outdir,"solver_stdout.log")
-                solver_preparation!(job,"dispatch","Sending $command request to Julia. First use of a solution may compile code before numerical work begins.")
+                optimizing=command=="sensitivity"&&job.cmdline=="Optimization"
+                optimizing&&(request["optimization"]=true)
+                task=command=="run" ? "the input deck" : optimizing ? "the optimization study" : "the sensitivity study"
+                solver_preparation!(job,"dispatch","Sending $task to Julia. The first run may pause while Julia compiles the necessary routines.")
                 println(worker.input,JSON.json(request));flush(worker.input)
                 reply=solver_worker_reply!(job,worker,log,cursor;stderr_cursor)
                 reply===nothing && return

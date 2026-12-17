@@ -25,7 +25,7 @@ uses a rigorous lower bound on capacity; it can be conservative in mass.
 At repeated extrema, the matrix gradient is a declared Clarke selection and
 the directional hook evaluates the projected extreme-eigenspace derivative.
 """
-function rf_conservative_plate_response(row)
+function rf_conservative_plate_response(row;derivatives=true)
     haskey(row,"_plate_matrices")||throw(ArgumentError("A conservative plate bound needs its actual membrane and bending primitives"))
     unpack=row["_plate_matrices"];x=vcat(row["feature_values"],row["capacity_values"])
     baseline=unpack(x);Dscale=maximum(abs,rf_flat(baseline.D))
@@ -48,10 +48,8 @@ function rf_conservative_plate_response(row)
     # The primal certificate uses the actual extrema, never near-tie projector
     # averages (which could raise D_min or lower N_max).
     value=factor*(Nscale/Dscale)*max(0.,peak)/(Dspace.value*pi^2*(1/baseline.L^2+1/baseline.W^2))
-    gradient=ForwardDiff.gradient(kernel,x);nf=length(row["feature_values"])
     bound=copy(row)
     bound["utilization"]=value;bound["raw_RF"]=value>0 ? 1/value : nothing;bound["no_demand"]=iszero(value)
-    bound["feature_gradient"]=gradient[1:nf];bound["capacity_gradient"]=gradient[nf+1:end]
     bound["reported_raw_RF"]=row["raw_RF"];bound["reported_utilization"]=row["utilization"]
     bound["reported_basis_id"]=get(row,"basis_id",nothing)
     bound["constraint_value_origin"]="certified_all_mode_plate_bound"
@@ -62,6 +60,15 @@ function rf_conservative_plate_response(row)
     bound["derivative_status"]=nonsmooth ? "piecewise_smooth" : "analytic_local"
     bound["gradient_class"]=nonsmooth ? "selected_Clarke_subgradient_of_certified_bound" : "classical_derivative_of_certified_bound"
     bound["status"]="ok";bound["reason"]="Optimization uses a certified upper utilization bound; the displayed finite-basis RF is preserved separately"
+    if !derivatives
+        bound["derivative_status"]="not_requested"
+        for key in ("feature_gradient","capacity_gradient","_directional","_evaluate")
+            pop!(bound,key,nothing)
+        end
+        return bound
+    end
+    gradient=ForwardDiff.gradient(kernel,x);nf=length(row["feature_values"])
+    bound["feature_gradient"]=gradient[1:nf];bound["capacity_gradient"]=gradient[nf+1:end]
     bound["_evaluate"]=function(values)
         a=unpack(values);dminimum=minimum(eigvals(Symmetric(Matrix(rf_matrix(a.D)./Dscale))))
         dminimum>0||throw(ArgumentError("Plate certificate requires positive bending stiffness"))
@@ -92,13 +99,13 @@ function rf_conservative_plate_response(row)
     bound
 end
 
-function rf_optimization_responses(rows,bound_ids::Set{String};discover=true)
+function rf_optimization_responses(rows,bound_ids::Set{String};discover=true,derivatives=true)
     if discover
         for row in rows
             (get(row,"approximation",false)||get(row,"converged",true)===false)&&push!(bound_ids,row["response_id"])
         end
     end
-    [row["response_id"] in bound_ids ? rf_conservative_plate_response(row) : row for row in rows]
+    [row["response_id"] in bound_ids ? rf_conservative_plate_response(row;derivatives) : row for row in rows]
 end
 
 """Monotonic mathematical constraint policy for one sizing run or checkpoint."""
@@ -120,13 +127,13 @@ function RFOptimizationConstraintPolicy(restart=nothing)
     RFOptimizationConstraintPolicy(Int(revision),Set(ids))
 end
 
-function rf_optimization_policy_responses!(policy::RFOptimizationConstraintPolicy,rows)
+function rf_optimization_policy_responses!(policy::RFOptimizationConstraintPolicy,rows;derivatives=true)
     membership=Set(String(row["response_id"]) for row in rows)
     issubset(policy.bound_ids,membership)||throw(ArgumentError("Saved certified plate membership is absent from the current sizing responses"))
     # Discover transactionally: failed conversion must not install a certificate
     # or advance the revision before its physical primitives are validated.
     proposal=copy(policy.bound_ids)
-    result=rf_optimization_responses(rows,proposal;discover=true)
+    result=rf_optimization_responses(rows,proposal;discover=true,derivatives)
     if proposal!=policy.bound_ids
         policy.bound_ids=proposal;policy.revision+=1
     end

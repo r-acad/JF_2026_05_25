@@ -82,6 +82,38 @@ isempty(ARGS) || length(ARGS)==2 || error("Usage: job_pipeline_progress_test.jl 
         @test W.solver_last_stage(job)=="Factor shifted matrix"
         delete!(job.progress,"failed_stage")
 
+        # A separate failing job keeps the original diagnostic and adds an
+        # actionable check to both the bounded live tail and the disk log.
+        failed=W.JfemJob("failure","test",job.bdf,dir,joinpath(dir,"failed.log"),
+            dir,model,nothing,String[],ReentrantLock(),time(),nothing,:running,0,"")
+        detailed=merge(event,Dict("state"=>"started","phase"=>"factorization",
+            "description"=>"Preparing the matrix.","next_step"=>"Find the buckling factors."))
+        send(data)=W.append_job_lines!(failed,["[JFEM_PROGRESS] "*W.JSON.json(data)])
+        send(detailed)
+        @test W.job_progress(failed)["next_step"]=="Find the buckling factors."
+        send(merge(detailed,Dict("state"=>"failed")))
+        send(merge(event,Dict("state"=>"failed","phase"=>"solve")))
+        @test !haskey(W.job_progress(failed),"next_step")
+        W.finish_jfem_process!(failed,1;failure_reason="SingularException at GRID 42")
+        @test W.job_progress(failed)["failed_phase"]=="factorization"
+        @test occursin("disconnected",W.job_progress(failed)["check_hint"])
+        @test occursin("SingularException at GRID 42",read(failed.logpath,String))
+        @test any(line->occursin("[Check]",line),failed.lines)
+        @test occursin("memory",W.solver_check_hint("OutOfMemoryError()"))
+        @test occursin("accepted load",W.solver_check_hint("did not converge at the full requested load"))
+        @test occursin("INCLUDE",W.solver_check_hint("unknown card","parse"))
+        @test occursin("write access",W.solver_check_hint("Permission denied"))
+        nonlinear=deepcopy(model);nonlinear.params["output.solution"]="106"
+        nonlinear_job=W.JfemJob("nonlinear","test",job.bdf,dir,joinpath(dir,"nonlinear.log"),
+            dir,nonlinear,nothing,String[],ReentrantLock(),time(),nothing,:running,0,"")
+        W.append_job_lines!(nonlinear_job,["[SOLVER] NL target=0.25 iter 1: rel_res_after=0.0001",
+            "[SOLVER] NL target=0.5 iter 1: rel_res_after=0.2"])
+        @test occursin("Relative force imbalance 0.2",W.job_progress(nonlinear_job)["message"])
+        W.append_job_lines!(nonlinear_job,["[SOLVER] NL cutback: retrying with reduced load increment 0.125 (target scale 0.375)"])
+        retry=W.job_progress(nonlinear_job)
+        @test retry["target_percent"]==37.5&&retry["accepted_percent"]==25
+        @test occursin("smaller load step",retry["message"])&&!haskey(retry,"relative_residual")
+
         if length(ARGS)==2
             events=Any[];payload=nothing
             bytes=read(ARGS[1])

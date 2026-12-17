@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Standalone Nastran Bulk Data imports
+
+- JFEM and Boxer now read Bulk Data files that start directly with cards, including large-field GRID and FORCE records without a case-control header.
+- Boxer shows nodes by default for point-only imports, batches large node and RBE3 marker sets, and reports missing GRID references when a load file depends on a separate structural deck.
+
+### JFEM-Boxer whole-model optimization and solver logs
+
+- **Analysis / Optimization** lets a generated Study optimize structural mass, modal frequency, buckling factor, tip or GRID displacement, or shell or bar stress. Select the load cases and bounded dimensions, review the verified proposal and apply the changes explicitly.
+- Mass optimization checks every physical RF against **Margin policy** (default 1.0). The default 10% screen limits derivative work while retaining ties, binding and violated checks and nonzero multiplier contributions. Trials and final verification cover the full selected case set.
+- The log explains solver phases, progress, case results and failure recovery while retaining detailed diagnostics. Optimization entries include iteration, mass, weight at 1 g, governing case and critical constraints or bounds.
+
 ### JFEM-Boxer engine preview and reserve factors
 
 - Engine edits immediately redraw the beam, CG, mounts and optional aerodynamic tube on the generated wing, including with Live mesh enabled. Creating the FEM, writing the reference deck and starting an analysis reuse the wing grid for engine-only changes.

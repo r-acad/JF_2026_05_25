@@ -16,6 +16,10 @@ end
     E=70e9;nu=.3;t=.0015;d=E*t^3/(12*(1-nu^2));D=d*[1. nu 0.;nu 1. 0.;0. 0. (1-nu)/2]
     for N in ([1e4,0.,0.],[0.,1e4,0.],[1e4,-2e4,2e3],[0.,0.,1e4],[-1e4,-2e4,2e3])
         row=bound_row(N,D);bound=rf_conservative_plate_response(row)
+        primal=rf_conservative_plate_response(row;derivatives=false)
+        @test primal["utilization"]==bound["utilization"]
+        @test primal["derivative_status"]=="not_requested"
+        @test !haskey(primal,"capacity_gradient")
         pair=rf_solve_plate(1.,.25,D,N)
         @test bound["utilization"]+1e-12>=pair.mu
         @test bound["certified_bound"]

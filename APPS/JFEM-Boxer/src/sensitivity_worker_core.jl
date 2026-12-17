@@ -72,7 +72,8 @@ function record_worker_log_event!(state,phase,message)
     for key in ("event","iteration","evaluation","case_id","case_label","case_ids","mass","minimum_rf",
                 "maximum_utilization","critical_case_id","critical_case_label","critical_failure_mode",
                 "critical_property_ids","step","rejected_trials","evaluations","design_variable_count",
-                "physical_dimension_count","constraint_count","case_count","active_constraint_count","adjoint_rhs")
+                "physical_dimension_count","constraint_count","case_count","active_constraint_count","adjoint_rhs",
+                "violated_constraint_count","required_rf","objective_value","objective_unit","active_bound_count","weight_n")
         haskey(state,key)&&(event[key]=state[key])
     end
     push!(WORKER_LOG_EVENTS,event)
@@ -86,7 +87,7 @@ function progress(data)
     message=pop!(state,"log_message",nothing)
     if message!==nothing
         record_worker_log_event!(state,phase,message)
-        println("[RF] ",message);flush(stdout)
+        println("[",replace(phase,'_'=>' '),"] ",message);flush(stdout)
     end
     isempty(WORKER_LOG_EVENTS)||(state["log_events"]=copy(WORKER_LOG_EVENTS))
     state["stage_category"]=worker_stage_category(phase)
@@ -153,6 +154,7 @@ end
 """Execute one isolated sensitivity request; callers serialize access to this worker."""
 function run_sensitivity_worker(directory,repository;runtime=Dict{String,Any}())
 reset_worker!(directory,repository)
+optimization=false
 try
     mkpath(DIRECTORY[])
     bootstrap_write("worker_runtime.json",Dict("julia_version"=>string(VERSION),"executable_directory"=>Sys.BINDIR,
@@ -194,22 +196,30 @@ try
         throw(ArgumentError("The saved sensitivity mesh cannot be read by Julia $VERSION. Recreate the FEM and start the study again. Details: "*sprint(showerror,failure)))
     end
     request=Base.invokelatest(W.JSON.parsefile,joinpath(DIRECTORY[],"request.json"))
+    optimization=get(request,"optimization_job",false)===true
     WORKER_STAGE[]="adjoint analysis"
-    if get(request,"rf_analysis",false)===true
+    if optimization
+        progress(Dict("phase"=>"optimization","detail"=>"Preparing the complete model and checking the selected dimensions and load cases."))
+    elseif get(request,"rf_analysis",false)===true
         progress(Dict("completed"=>0,"total"=>0,"phase"=>"rf_preparation",
             "detail"=>"Preparing native RF and derivative kernels; first-use Julia compilation may take time"))
     end
     result=measured_worker_stage("sensitivity_compute") do
         rf=get(request,"rf_analysis",false)===true
-        compute=rf ? W.compute_rf_sensitivity : W.compute_sensitivity
+        compute=optimization ? W.compute_optimization : rf ? W.compute_rf_sensitivity : W.compute_sensitivity
         Base.invokelatest(compute,model,request,DIRECTORY[];native,solve=solve_baseline,progress,
             cancelled=()->isfile(joinpath(DIRECTORY[],"cancel.requested")))
     end
     result["worker_runtime"]=active_runtime
     result["worker_timings"]=copy(WORKER_TIMINGS)
     result["worker_seconds"]=time()-WORKER_STARTED[]
+    WORKER_STAGE[]="result export"
     measured_worker_stage("result_export") do
         Base.invokelatest(W.sensitivity_json_write,joinpath(DIRECTORY[],"result.json"),result)
+        if optimization
+            review=Base.invokelatest(W.optimization_review,result)
+            Base.invokelatest(W.sensitivity_json_write,joinpath(DIRECTORY[],"optimization_review.json"),review)
+        end
     end
     # Publish the final aggregate timing in progress as well as the result.
     progress(merge(LAST_PROGRESS[],Dict("phase"=>"complete")))
@@ -217,8 +227,11 @@ try
 catch failure
     detail=sprint(showerror,failure,catch_backtrace())
     stage=WORKER_STAGE[]
-    message="Sensitivity worker failed while loading $stage (Julia $VERSION): "*sprint(showerror,failure)
-    stage=="adjoint analysis"&&(message=sprint(showerror,failure))
+    message="The solver stopped during $stage (Julia $VERSION). "*sprint(showerror,failure)
+    if stage=="adjoint analysis"
+        detail_phase=replace(string(get(LAST_PROGRESS[],"phase","analysis")),'_'=>' ')
+        message=(optimization ? "Optimization" : "Sensitivity analysis")*" stopped during "*detail_phase*". "*sprint(showerror,failure)
+    end
     try
         bootstrap_write("error.json",Dict("message"=>message,"detail"=>detail,"stage"=>stage,"julia_version"=>string(VERSION)))
     catch reporting_failure

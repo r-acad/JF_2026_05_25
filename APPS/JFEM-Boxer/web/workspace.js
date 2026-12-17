@@ -330,6 +330,7 @@
       loadLayers:Object.fromEntries(state.loadLayerVisibility || []),layerGroups:Object.fromEntries(state.layerGroupCollapsed||[]),camera,
       activeCase:Number(state.activeCase)||1,editingCase:Number(state.editingCase)||1,
       resultVariant:state.resultVariantPreference || state.results?.variantId || "",
+      ...(state.optimization ? {optimization:state.optimization.capture()} : {}),
       contourPreference:state.contourPreference ? {kind:state.contourPreference.kind,name:state.contourPreference.name} : null,
       realScale:state.realScale === true,
       ribBayFilter:state.ribBayFilter?.capture()||{enabled:false,rib:1},

@@ -1,5 +1,6 @@
 # Timing is wall time, not CPU time. Julia compilation includes recompilation.
 # Only completed measurements separate JIT from execution; no live warm guess.
+include("solver_log_messages.jl")
 const _PIPELINE_CONTEXT_KEY = :jfem_pipeline_timing_context
 const _PIPELINE_METRICS = ("wall_seconds","compilation_seconds","recompilation_seconds","execution_seconds","gc_seconds")
 const _PIPELINE_LABELS = Dict(
@@ -23,6 +24,14 @@ function _pipeline_emit(record,state;timing=nothing,resumed=false)
         "elapsed_seconds"=>max(0.,(time_ns()-record["started_ns"])*1e-9),
         "compilation_live"=>state=="started" ? "not_separable" : "measured_retrospectively")
     timing===nothing || (event["timing"]=timing)
+    description,next_step=record["guide"]
+    if !isempty(description)
+        event["description"]=description
+        event["next_step"]=next_step
+        if state=="started" && !resumed && record["explain"]
+            println("[Phase] ",description,isempty(next_step) ? "" : " "*next_step)
+        end
+    end
     println("[JFEM_PROGRESS] "*JSON.json(event));flush(stdout)
     return nothing
 end
@@ -32,11 +41,15 @@ function _pipeline_enter!(context,name,category,label)
     stack=context["stack"]
     parent=isempty(stack) ? nothing : last(stack)["path"]
     path=parent===nothing ? name : parent*"/"*name
+    # Repeated factorizations and load increments keep sending structured
+    # updates. Explain each operation once per analysis, not once per iteration.
+    explained=context["explained"]
     record=Dict{String,Any}("id"=>context["root"]*":"*string(context["sequence"]),
         "phase"=>name,"label"=>label,"category"=>category,"parent"=>parent,"path"=>path,
+        "guide"=>_solver_phase_guide(name,context["solution"],label),"explain"=>!(name in explained),
         "depth"=>length(stack),"started_ns"=>time_ns(),
         "children"=>Dict(key=>0. for key in _PIPELINE_METRICS if key!="execution_seconds"))
-    push!(stack,record);_pipeline_emit(record,"started")
+    push!(explained,name);push!(stack,record);_pipeline_emit(record,"started")
     return record
 end
 
@@ -92,8 +105,9 @@ function _pipeline_detail_measure!(f,name::String,label::String;category="numeri
     return value
 end
 
-function _pipeline_measure!(f,phases::AbstractDict,name::String)
-    context=Dict{String,Any}("root"=>name,"sequence"=>0,"stack"=>Any[],"rows"=>Dict{String,Any}())
+function _pipeline_measure!(f,phases::AbstractDict,name::String;solution="")
+    context=Dict{String,Any}("root"=>name,"sequence"=>0,"stack"=>Any[],"rows"=>Dict{String,Any}(),
+        "solution"=>string(solution),"explained"=>Set{String}())
     record=_pipeline_enter!(context,name,_pipeline_category(name),get(_PIPELINE_LABELS,name,name))
     stats=try
         task_local_storage(_PIPELINE_CONTEXT_KEY,context) do

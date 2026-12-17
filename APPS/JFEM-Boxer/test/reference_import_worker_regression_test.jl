@@ -22,6 +22,17 @@ ENDDATA
 const COMPOSITE_IMPORT=replace(ISOTROPIC_IMPORT,
     "MAT1,1,7.0E10,,0.3,2700.\nPSHELL,1,1,0.01"=>
     "MAT8,1,135000000000,10000000000,0.3,5000000000,5000000000,5000000000,1600.\nPCOMP,1,-0.001,0.,,,,,\n+,1,0.001,0.,YES,1,0.001,90.,YES")
+# Standalone Bulk Data, labelled large-field halves, a bare continuation,
+# and an RBE3 whose independent nodes belong to the parent structure.
+const FRAGMENT_IMPORT=let
+    large(name,fields,tail="")=rpad(name,8)*join(lpad(string(x),16) for x in fields)*tail
+    join(["\$ BEGIN BULK inside a comment",large("GRID*",(90000001,"","1.","2."),"*G1"),
+          large("*G1",("3.",)),large("FORCE*",(100,90000001,0,"5.")),
+          large("*",("0.","0.","-1.")),
+          join(rpad(string(x),8) for x in ("RBE3",11,"",90000001,123,"1.0",123,21,"+R1")),
+          join(rpad(string(x),8) for x in ("+R1",22,23,24))],"\n")
+end
+
 const ABAQUS_IMPORT="""
 *NODE
 11,0,0,0
@@ -96,7 +107,8 @@ end
         try
             importer_regression_wait(joinpath(queue,"ready.txt"),process,log)
             pid=getpid(process)
-            for (name,text,format) in (("composite",COMPOSITE_IMPORT,"reference"),("tetrahedron",ABAQUS_IMPORT,"abaqus"))
+            for (name,text,format) in (("composite",COMPOSITE_IMPORT,"reference"),("tetrahedron",ABAQUS_IMPORT,"abaqus"),
+                                       ("fragment",FRAGMENT_IMPORT,"reference"))
                 directory,source=capture(name,text;format)
                 write(joinpath(queue,"request.tmp"),directory)
                 mv(joinpath(queue,"request.tmp"),joinpath(queue,"request.txt");force=true)
@@ -104,6 +116,19 @@ end
                 @test process_running(process)
                 @test getpid(process)==pid
                 data=payload(directory,source)
+                if name=="fragment"
+                    @test data["nodes"]["count"]==1
+                    @test isempty(data["groups"])
+                    force=only(data["loads"]["external_loads"])
+                    @test (force["gid"],force["sid"])==(90000001,100)
+                    @test force["position"]==[1.,2.,3.]
+                    @test force["force"]==[0.,0.,-5.]
+                    spider=only(data["rbe3"]["elements"])
+                    @test isempty(spider["connected_grids"])
+                    @test only(spider["weight_groups"])["grids"]==[21,22,23,24]
+                    @test any(occursin("4 missing GRID IDs",w) for w in data["imported_deck"]["warnings"])
+                    continue
+                end
                 @test data["nodes"]["count"]==4
                 if format=="reference"
                     native=IR.Serialization.deserialize(joinpath(directory,"native.jls"))

@@ -115,7 +115,8 @@ function main(filename::String;
     # With binary plus JSON, metadata references the already stored vectors.
     # Direct solve_model callers retain the historical public-list default.
     model["_sol103_store_public_mode_shapes"] = export_json && !export_jfem_binary
-    results = _pipeline_measure!(phases, "solve") do
+    solution=get(model,"SOL",get(get(model,"CASE_CONTROL",Dict()),"SOL",101))
+    results = _pipeline_measure!(phases, "solve";solution) do
         solve_model(model)
     end
     t_solve = phases["solve"]["wall_seconds"]

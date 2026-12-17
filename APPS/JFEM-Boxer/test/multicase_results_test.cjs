@@ -29,6 +29,10 @@ context.fetch=async()=>response();
   // mesh. Repeating identical cases must preserve both result records.
   for(let run=0;run<2;run++){
     assert.equal(await context.loadJfemResults(),true);assert.equal(state.resultCases.size,2);
+  assert(logs.some(entry=>/Case 1.*Maximum nodal displacement is 1/.test(entry.text)));
+  assert.match(context.solverResultSummary(3,{modeKind:'frequency',modes:[{mode:2,freq:7.25}]}),/Mode 2.*7.25 Hz/);
+  assert.match(context.solverResultSummary(4,{modeKind:'buckling',modes:[],bucklingRoots:[{load_factor:1.75}],compactBuckling:true}),/1.75 times.*without mode shapes/);
+  assert.match(context.solverResultSummary(5,{convergence:{partial:true,exported_load_scale:.4}}),/Partial solution at 40%/);
     for(const id of [1,2])assert(state.resultCases.get(id).matches);
     assert.deepEqual(Array.from(state.resultCases.get(2).static.disp),[0,0,2]);checks++;
   }
@@ -60,6 +64,8 @@ context.fetch=async()=>response();
   context.fetch=async url=>String(url).includes('jfem_status')?{ok:true,json:async()=>status}:response();
   state.polling=true;await context.pollJfem();assert(state.polling);assert.equal(timers.length,1);checks++;
   status={...status,lines:[
+    '[Phase] Finding the natural frequencies.',
+    '[JFEM_PROGRESS] '+JSON.stringify({label:'Modal eigenvalue solution',state:'started',description:'Finding the natural frequencies.'}),
     '[JFEM_PROGRESS] '+JSON.stringify({label:'Factor modal matrix',state:'completed',elapsed_seconds:11.7,timing:{compilation_seconds:1.2}}),
     '[JFEM_PROGRESS] '+JSON.stringify({label:'Numerical solver',state:'started',resumed:true}),
     '[JFEM_MODAL_PROGRESS] '+JSON.stringify({label:'Extract modes',state:'running',operator_applications:128}),
@@ -73,6 +79,8 @@ context.fetch=async()=>response();
   const readable=logs.slice(readableStart).map(entry=>entry.text).join('\n');
   assert.match(readable,/Factor modal matrix · completed · 12 s \(Julia compilation 1 s\)/);
   assert.match(readable,/128 operator applications/);assert(!readable.includes('JFEM_PROGRESS'));
+  assert.equal(readable.split('Finding the natural frequencies.').length,2);
+  assert(!readable.includes('Modal eigenvalue solution'));
   assert.match(readable,/Extract modes .*5 requested .*4 converged .*9 iterations .*transformed residual 2\.000e-6/);
   assert(logs.slice(readableStart).some(e=>e.kind==='err'&&/Solver process stopped/.test(e.text)));
   assert(logs.slice(readableStart).some(e=>e.kind==='err'&&e.text.includes('[Case 2, SOL106] [Stage] Load step · failed')));

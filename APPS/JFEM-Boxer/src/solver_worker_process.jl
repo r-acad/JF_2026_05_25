@@ -87,9 +87,13 @@ function worker_run(request,index)
             redirect_stdout(log) do
                 redirect_stderr(log) do
                     try
-                        println("[Worker] Session $WORKER_SESSION, request $index; independent deck and output directory")
+                        println("[Worker] Session $WORKER_SESSION, request $index. This run uses its own input and output folder.")
                         flush(stdout)
                         if sensitivity
+                            println(get(request,"optimization",false)===true ?
+                                "[Phase] Loading the optimization study. Julia will solve the selected cases for each trial design." :
+                                "[Phase] Loading the sensitivity study to evaluate how design changes affect the selected responses.")
+                            flush(stdout)
                             isdefined(@__MODULE__,:WingFEGen)||(@eval using WingFEGen)
                             generator=Base.invokelatest(getfield,@__MODULE__,:WingFEGen)
                             handler=Base.invokelatest(getfield,generator,:JFEMSensitivityWorker)
@@ -107,7 +111,7 @@ function worker_run(request,index)
                                 extra=Dict{String,Any}("persistent_worker"=>true,"worker_pid"=>getpid(),
                                     "worker_session_id"=>WORKER_SESSION,"worker_request_index"=>index,
                                     "output_formats"=>request["formats"]))
-                            println("[Worker] Run manifest written. Entering OpenJFEM.main. Julia may compile the requested solution before the first numerical step.")
+                            println("[Worker] Saved the run settings. JFEM will now read ",basename(bdf)," and build the analysis model.")
                             flush(stdout)
                             OpenJFEM.main(bdf;output_dir=outdir,formats...)
                         end

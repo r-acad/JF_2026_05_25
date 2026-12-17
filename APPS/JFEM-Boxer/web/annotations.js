@@ -49,13 +49,14 @@
     }
     if (showNodes) {
       for (const marker of state.markers) {
-        if(state.rfVisibleElementIds&&!visibleNodes.has(marker.node)&&!bayNodes?.has(marker.node))continue;
         const layer = state.layers.get(marker.kind);
-        if (layer && layer.visible) {
-          visibleNodes.add(marker.node);
-          if (marker.kind === "SPC") nodeStyles.set(marker.node, COLORS.support);
-          else if (marker.kind === "RBE3_NODES") nodeStyles.set(marker.node, layer.color || (state.data?.imported_deck ? COLORS.rbe3 : COLORS.aeroReference));
-          else if (marker.kind === "FUEL_RBE3_NODES") nodeStyles.set(marker.node, layer.color || COLORS.fuel);
+        if (!layer?.visible || marker.kind === "NODES") continue; // Structural nodes are handled below.
+        for (const node of marker.nodes || [marker.node]) {
+          if (state.rfVisibleElementIds && !visibleNodes.has(node) && !bayNodes?.has(node)) continue;
+          visibleNodes.add(node);
+          if (marker.kind === "SPC") nodeStyles.set(node, COLORS.support);
+          else if (marker.kind === "RBE3_NODES") nodeStyles.set(node, layer.color || (state.data?.imported_deck ? COLORS.rbe3 : COLORS.aeroReference));
+          else if (marker.kind === "FUEL_RBE3_NODES") nodeStyles.set(node, layer.color || COLORS.fuel);
         }
       }
       if(state.layers.get("SPC")?.visible)for(const node of state.supportGlyphs?.nodes || [])if(!state.rfVisibleElementIds||visibleNodes.has(node)||bayNodes?.has(node)){visibleNodes.add(node);nodeStyles.set(node,COLORS.support);}

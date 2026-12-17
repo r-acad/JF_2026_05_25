@@ -1,5 +1,14 @@
 'use strict';
 const assert=require('node:assert/strict'),T=require('../web/jfem_timing.js');
+const p={solution:'106',case_label:'Gust',case_id:7,run_index:2,run_count:3,stage_state:'started',
+ stage_category:'numerical',description:'Solving for displacements.',next_step:'Recover element forces.'};
+assert.match(T.progressText(p),/Run 2 of 3.*Case 7.*Gust.*SOL106.*Solving for displacements.*Recover element forces/);
+assert.match(T.progressText({...p,phase:'cutback',target_percent:20,accepted_percent:15}),/smaller step at 20.00%.*accepted load 15.00%/);
+assert.match(T.progressText({...p,solution:'103',modal:{phase:'extraction',operator_applications:48}}),/48 matrix operations.*checked separately/);
+assert.match(T.progressText({...p,solution:'103',modal:{phase:'extraction',requested:8,converged:3}}),/3 candidates converged of 8/);
+assert.match(T.progressText({...p,failed_stage:'Factorization',check_hint:'Check disconnected parts.'},'failed'),/Factorization.*disconnected/);
+assert.doesNotMatch(T.progressText(p,'cancelled'),/Solving for displacements/);
+assert.match(T.progressText(p,'partial'),/Some analyses finished/);
 const timing={available:true,solution_seconds:12.1,compilation_seconds:300,preparation_seconds:4,export_seconds:8,startup_overhead_seconds:36,total_seconds:360.1};
 const messages=T.completion({seconds:360.1,timings:timing});
 assert.match(messages[0],/12\.1 s \(compilation excluded\)/);

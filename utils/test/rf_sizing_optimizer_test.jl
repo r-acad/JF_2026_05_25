@@ -1,6 +1,10 @@
 module RFSizingOptimizerTests
 using Test, LinearAlgebra, SparseArrays
 const REPO=normpath(joinpath(@__DIR__,"..",".."))
+include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_kernels.jl"))
+include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_native_assessment.jl"))
+include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_recovery.jl"))
+include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_adjoint.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_conservative_buckling.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_optimization.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_sensitivity.jl"))
@@ -24,6 +28,106 @@ function two_sections(x;need_gradient=true)
     end
     result
 end
+
+@testset "Sizing RF target, adjoint screening and full verification" begin
+    settings=rf_optimization_options(Dict(),String[])
+    @test settings==Dict("minimum_rf"=>1.,"active_percentile"=>10.,"all_rf_constraints"=>true)
+    @test !rf_optimization_options(Dict(),["plate"])["all_rf_constraints"]
+    @test_throws ArgumentError rf_optimization_options(Dict("all_rf_constraints"=>false),String[])
+    for bad in (0,-1,true,"10",Inf,NaN,nothing)
+        @test_throws ArgumentError rf_sizing_controls(bad,10.)
+        @test_throws ArgumentError rf_sizing_controls(1.,bad)
+    end
+    @test_throws ArgumentError rf_sizing_controls(1.,101.)
+    # Two equal worst rows, a binding row, and a slack row with a residual
+    # multiplier must survive even when the nominal percentage selects one.
+    u=[.9,.8,.9,.4,.3,.2,.1,.05,.01,0.]
+    @test rf_sizing_active_indices(u,1.,10.)==[1,3]
+    @test rf_sizing_active_indices(u,1.25,10.)==[1,2,3]
+    @test rf_sizing_active_indices(u,1.25,10.,[zeros(8);.1;0.])==[1,2,3,9]
+    @test rf_sizing_active_indices(u,1.,100.)==collect(1:9)
+    @test isempty(rf_sizing_active_indices(zeros(3),1.,10.))
+    @test_throws ArgumentError rf_sizing_check_cases([Dict("case_id"=>1)],[1,2])
+    target=1.25
+    x=[1.11,2.1];penalty=3.;duals=[.3,1.];direction=[.4,-.7]
+    assessment(y)=merge(two_sections(y),Dict("required_rf"=>target))
+    merit(y)=rf_sizing_merit(assessment(y),5.,duals,penalty)
+    gradient=rf_sizing_gradient(assessment(x),5.,duals,penalty,ones(2))
+    h=1e-6
+    @test dot(gradient,direction)≈(merit(x+h*direction)-merit(x-h*direction))/(2h) rtol=2e-8
+    events=Any[];checkpoint=Ref{Any}(nothing)
+    sized=rf_optimize(two_sections,[2.,3.];lower=[.5,.5],upper=[5.,5.],minimum_rf=target,
+        max_iterations=180,inner_iterations=5,feasibility_tolerance=1e-5,optimality_tolerance=1e-5,
+        progress=event->push!(events,event),checkpoint=data->checkpoint[]=data)
+    @test sized["converged"]&&sized["feasible"]
+    @test sized["design"]≈[target,2sqrt(target)] rtol=3e-4
+    @test sized["minimum_rf"]≈target rtol=3e-4
+    @test sized["maximum_utilization"]≈1/target rtol=3e-4
+    @test checkpoint[]["required_rf"]==target
+    @test_throws ArgumentError rf_optimize(two_sections,sized["design"];lower=[.5,.5],upper=[5.,5.],restart=checkpoint[])
+    @test all(r->length(r["critical_constraints"])==2&&r["constraint_count"]==2&&
+        r["critical_response_id"]==first(r["critical_constraints"])["response_id"],sized["history"])
+    @test any(event->event["event"]=="iteration"&&occursin("critical constraint",event["log_message"]),events)
+    @test all(r->r["weight_n"]≈9.80665*r["mass"],sized["history"])
+    failed=[Dict("response_id"=>"axial_strength","utilization"=>.3),
+            Dict("response_id"=>"plate_buckling","utilization"=>.9)]
+    rf_finalize_optimization_constraints!(sized,RFOptimizationConstraintPolicy(),failed)
+    @test !sized["converged"]&&!sized["feasible"]
+    @test sized["final_verification"]["violated_constraint_count"]==1
+    @test sized["constraint_violation"]≈.125
+end
+
+@testset "Only the worst physical RFs need local partials" begin
+    property=Dict("type"=>"PSHELL","thickness_m"=>.002,"material_id"=>1,
+        "material"=>Dict("id"=>1,"type"=>"MAT1","E_Pa"=>70e9,"nu"=>.3))
+    elements=Dict(string(i)=>Dict("group"=>Dict("kind"=>"quad","name"=>"skin",
+        "pid"=>i,"properties"=>property)) for i in 1:10)
+    face(v)=Dict("von_mises"=>v,"normal_x"=>v,"normal_y"=>0.,"shear_xy"=>0.)
+    cases=Dict(string(c)=>Dict("analysis"=>"SOL101","static"=>true,"matches"=>true,"available"=>true,
+        "elementResults"=>Dict(string(i)=>Dict("stress"=>Dict("z1"=>face(i*1e7/c),
+            "z2"=>face(i*1e7/c))) for i in 1:10)) for c in 1:2)
+    input=Dict{String,Any}("elements"=>elements,"cases"=>cases,
+        "allowables"=>[Dict("material_id"=>1,"mode"=>"stress","stress"=>150e6)])
+    rows=rf_assessment_values(input;derivatives=false)["responses"]
+    @test length(rows)==20
+    @test all(r->r["derivative_status"]=="not_requested",rows)
+    rf_sizing_check_cases(rows,[1,2])
+    @test_throws ArgumentError rf_sizing_check_cases(rows[2:end],[1,2])
+    @test_throws ArgumentError rf_sizing_check_cases(rows,[1,2],[Dict("case_id"=>2,"reason"=>"partial")])
+    selected=rf_sizing_active_indices([r["utilization"] for r in rows],1.,10.)
+    @test length(selected)==2
+    state=(;input,rows);cache=Dict{Int,Any}()
+    active=rf_sizing_derivative_rows!(cache,state,rows,selected)
+    @test length(cache)==2
+    @test all(r->r["case_id"]=="1"&&any(!iszero,r["feature_gradient"]),active)
+    @test sort([r["utilization"] for r in active])≈[.9,1.]
+    @test rf_sizing_derivative_rows!(cache,state,rows,reverse(selected))==reverse(active)
+    @test !haskey(input,"response_ids")
+    @test all(r->r["derivative_status"]=="not_requested",rows)
+end
+
+@testset "All-RF sizing cannot trade safety margin against gradient tolerance" begin
+    target=1.25
+    for (delta,feasible) in ((1e-8,false),(eps(),false),(0.,false),(-eps(),true),(-1e-8,true))
+        value=(1+delta)/target
+        evaluate=(x;need_gradient=true)->Dict{String,Any}("mass"=>x[1],"utilizations"=>[value],
+            "response_ids"=>["skin"],"complete"=>true,"mass_gradient"=>[1.],"jacobian"=>zeros(1,1))
+        result=rf_optimize(evaluate,[1.];lower=[1.],upper=[2.],minimum_rf=target,
+            all_rf_constraints=true,max_iterations=1,feasibility_tolerance=.01,optimality_tolerance=.01)
+        @test result["feasible"]==feasible
+        @test result["converged"]==feasible
+        verified=[Dict("response_id"=>"skin","utilization"=>value,"status"=>"ok")]
+        rf_finalize_optimization_constraints!(result,RFOptimizationConstraintPolicy(),verified;tolerance=.01)
+        @test result["final_verification"]["feasible"]==feasible
+        @test result["violated_constraint_count"]==Int(!feasible)
+        @test result["status"]==(feasible ? "complete" : "partial")
+        for key in ("status"=>"unavailable","complete"=>false,"utilization"=>nothing,"approximation"=>true)
+            bad=[merge(only(verified),Dict(key))]
+            @test_throws ArgumentError rf_finalize_optimization_constraints!(result,RFOptimizationConstraintPolicy(),bad)
+        end
+    end
+end
+
 @testset "RF sizing constrained analytical optimum" begin
     result=rf_optimize(two_sections,[2.,3.];lower=[.5,.5],upper=[5.,5.],
         max_iterations=180,inner_iterations=5,feasibility_tolerance=1e-5,optimality_tolerance=1e-5)

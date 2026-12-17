@@ -18,6 +18,10 @@ function rf_signatures(m,request=Dict())
         "fixities"=>Dict(k=>v for (k,v) in m.params if occursin("fixity",k)),
         "method"=>get(request,"method","maximum"),"percentile"=>get(request,"percentile",95),
         "cases"=>get(request,"case_ids",Any[]),"version"=>RF_DERIVATIVE_VERSION)
+    if get(request,"operation","")=="optimize"
+        assessment["required_rf"]=get(get(request,"options",Dict()),"minimum_rf",1.)
+        assessment["response_ids"]=get(request,"response_ids",String[])
+    end
     hashvalue(x)=bytes2hex(SHA.sha256(JSON.json(sensitivity_canonical(x))))
     Dict("equilibrium"=>sensitivity_model_signature(m),
         "assessment"=>hashvalue(assessment),"design"=>hashvalue(Dict("variables"=>get(request,"variables",Any[]),
@@ -81,6 +85,18 @@ function rf_design_catalog(m;materialize=true)
         "note"=>"True equilibrium sensitivities of physical RF criteria. No fixed-force preview or finite-difference fallback. Unsupported states remain explicitly unassessed."))
 end
 
+function rf_optimization_options(options,response_ids)
+    settings=Dict{String,Any}(string(k)=>v for (k,v) in options)
+    controls=rf_sizing_controls(get(settings,"minimum_rf",1.),get(settings,"active_percentile",10.))
+    all_rf=get(settings,"all_rf_constraints",isempty(response_ids))
+    all_rf isa Bool||throw(ArgumentError("All RF constraints must be true or false"))
+    all_rf||!isempty(response_ids)||throw(ArgumentError("Choose all RF checks or select specific physical constraints"))
+    settings["all_rf_constraints"]=all_rf
+    settings["minimum_rf"]=controls.required_rf
+    settings["active_percentile"]=controls.active_percentile
+    settings
+end
+
 function rf_request(m,raw)
     raw isa AbstractDict||throw(ArgumentError("RF derivative request must be an object"))
     request=Dict{String,Any}(string(k)=>v for (k,v) in raw if k!="parameters"&&k!="params")
@@ -101,6 +117,11 @@ function rf_request(m,raw)
     length(unique(ids))==length(ids)&&all(id->haskey(lookup,id),ids)||throw(ArgumentError("Selected RF variables are duplicated or no longer control this model"))
     request["variables"]=ids
     response_ids=String.(get(request,"response_ids",String[]))
+    if operation=="optimize"
+        options=rf_optimization_options(options,response_ids)
+        request["options"]=options
+        options["all_rf_constraints"]&&(response_ids=String[])
+    end
     length(unique(response_ids))==length(response_ids)||throw(ArgumentError("Select distinct physical RF responses"))
     request["response_ids"]=response_ids
     for field in ("direction","weights")
@@ -129,7 +150,7 @@ function rf_optimization_dimension_updates(design,final_values)
     updates=Dict{String,Any}[]
     for (index,variable) in enumerate(design.physical)
         update=Dict{String,Any}()
-        for key in ("id","label","unit","path","pids","component_key","panel_key","field_key","scale")
+        for key in ("id","label","unit","path","pids","component_key","panel_key","field_key","scale","layout_token")
             haskey(variable,key)&&(update[key]=variable[key])
         end
         initial=Float64(variable["value"])
@@ -146,6 +167,9 @@ end
 """Install independently verified constraints without reusing stale KKT claims."""
 function rf_finalize_optimization_constraints!(result,constraint_policy,verified_constraints;
         tolerance=1e-4,checkpoint=_ -> nothing,progress=_ -> nothing)
+    all_rf=get(result,"all_rf_constraints",false)
+    all_rf&&(tolerance=0.)
+    rf_sizing_check_rows(verified_constraints;require_status=all_rf)
     ids=String[row["response_id"] for row in verified_constraints]
     ids==String.(result["response_ids"])||throw(ArgumentError("Final independent RF response membership changed"))
     prior_policy=rf_sizing_constraint_policy(result)
@@ -153,13 +177,20 @@ function rf_finalize_optimization_constraints!(result,constraint_policy,verified
     replacement=rf_sizing_constraint_policy(merge(result,metadata))
     changed=rf_sizing_policy_changed(prior_policy,replacement)
     utilization=Float64[row["utilization"] for row in verified_constraints]
+    all(v->isfinite(v)&&v>=0,utilization)||throw(ArgumentError("Invalid utilization in final RF verification"))
+    required=get(result,"required_rf",1.)
     result["response_ids"]=ids;result["utilizations"]=utilization
-    result["feasible"]=maximum(utilization)<=1+tolerance
-    result["final_verification"]=Dict("complete"=>true,"maximum_utilization"=>maximum(utilization),
+    summary=rf_sizing_constraint_summary(Dict("utilizations"=>utilization,"response_ids"=>ids,
+        "all_rf_constraints"=>all_rf,
+        "required_rf"=>required,"active_percentile"=>get(result,"active_percentile",10.),"_rows"=>verified_constraints))
+    merge!(result,summary)
+    result["feasible"]=all_rf ? summary["violated_constraint_count"]==0 : required*maximum(utilization)<=1+tolerance
+    result["final_verification"]=merge(summary,Dict("complete"=>true,"feasibility_tolerance"=>tolerance,
         "feasible"=>result["feasible"],"independent_forward_solve"=>true,
         "certified_bound_response_ids"=>metadata["certified_bound_response_ids"],
         "constraint_revision"=>constraint_policy.revision,"constraint_policy_changed"=>changed,
-        "scope"=>"Selected physical criteria and load cases")
+        "scope"=>all_rf ? "All physical RF criteria in every selected load case" : "Selected physical criteria and load cases"))
+    result["converged"]&&!result["feasible"]&&(result["termination_reason"]="final_verification_below_target")
     result["converged"]=result["converged"]&&result["feasible"]&&!changed
     result["stationarity_constraint_revision"]=prior_policy.revision
     result["kkt_valid_for_final_constraint_policy"]=!changed
@@ -178,6 +209,7 @@ function rf_finalize_optimization_constraints!(result,constraint_policy,verified
         progress(merge(Dict("phase"=>"final_verification","event"=>"constraint_policy_changed",
             "detail"=>message,"log_message"=>message),entry))
         checkpoint(Dict("design"=>copy(result["design"]),"multipliers"=>copy(result["multipliers"]),
+            "required_rf"=>required,"active_percentile"=>get(result,"active_percentile",10.),
             "penalty"=>result["penalty"],"mass_scale"=>result["mass_scale"],"kkt_scale"=>result["kkt_scale"],
             "response_ids"=>ids,"history"=>result["history"],
             "constraint_revision"=>constraint_policy.revision,
@@ -186,7 +218,7 @@ function rf_finalize_optimization_constraints!(result,constraint_policy,verified
     end
     result["status"]=result["converged"] ? "complete" : "partial"
     result["maximum_utilization"]=maximum(utilization)
-    result["constraint_violation"]=max(0.,maximum(utilization)-1.)
+    result["constraint_violation"]=max(0.,required*maximum(utilization)-1.)
     utilization
 end
 
@@ -218,17 +250,82 @@ function rf_optimization_gradient_progress(progress,event;case_count,design_vari
     progress(data)
 end
 
+"""Differentiate selected rows of one accepted equilibrium, preserving its plate
+bases and the exact physical ordering of the primal constraints."""
+function rf_sizing_derivative_rows!(cache,state,rows,indices;progress=_ -> nothing,cancelled=()->false)
+    needed=filter(i->!haskey(cache,i),indices)
+    ids=String[];bases=Dict{String,Any}()
+    for i in needed
+        cancelled()&&throw(InterruptException())
+        row=rows[i];id=row["response_id"]
+        if get(row,"certified_bound",false)
+            cache[i]=rf_conservative_plate_response(state.rows[i])
+        else
+            push!(ids,id)
+            modes=get(row,"selected_modes",nothing)
+            modes===nothing||isempty(modes)||(bases[id]=[Tuple(Int.(mode)) for mode in modes])
+        end
+    end
+    if !isempty(ids)
+        input=merge(state.input,Dict("response_ids"=>ids,"restrict_responses"=>true))
+        assessment=rf_assessment_values(input;derivatives=true,frozen_bases=bases,progress,cancelled)
+        lookup=Dict(r["response_id"]=>r for r in assessment["responses"])
+        for i in needed
+            haskey(cache,i)||(cache[i]=lookup[rows[i]["response_id"]])
+        end
+    end
+    for i in needed
+        row=cache[i]
+        row["status"]=="ok"&&rf_derivative_row_status(row)!="unavailable"||
+            throw(ArgumentError("No supported derivative for active constraint $(row["response_id"]): $(get(row,"reason","inspect branch or basis status"))"))
+        isapprox(row["utilization"],rows[i]["utilization"];rtol=1e-8,atol=1e-12)||
+            throw(ArgumentError("Active RF derivative does not reproduce the assessed constraint $(row["response_id"])"))
+    end
+    [cache[i] for i in indices]
+end
+
+function rf_sizing_check_cases(rows,case_ids,excluded=Any[])
+    isempty(excluded)||throw(ArgumentError("All-RF sizing cannot exclude requested cases: "*
+        join([string(get(c,"case_id","?")," ",get(c,"reason","unavailable")) for c in excluded],", ")))
+    scopes=Dict(string(id)=>Set{String}() for id in case_ids)
+    for row in rows
+        id=string(row["case_id"]);scope=get(row,"physical_criterion_id",nothing)
+        haskey(scopes,id)&&scope isa AbstractString&&!isempty(scope)||
+            throw(ArgumentError("Every sizing RF must identify its physical criterion and selected load case"))
+        push!(scopes[id],scope)
+    end
+    !isempty(scopes)&&!isempty(first(values(scopes)))&&allequal(values(scopes))||
+        throw(ArgumentError("All-RF sizing needs every physical RF criterion in every selected load case"))
+end
+
+function rf_sizing_check_rows(rows;require_status=true)
+    isempty(rows)&&throw(ArgumentError("Sizing requires at least one RF constraint"))
+    for row in rows
+        value=get(row,"utilization",nothing)
+        if get(row,"status",require_status ? nothing : "ok")!="ok"||get(row,"complete",true)!==true||
+                get(row,"approximation",false)===true||get(row,"converged",true)===false||
+                !(value isa Real&&!(value isa Bool)&&isfinite(value)&&value>=0)
+            throw(ArgumentError("Sizing requires complete RF coverage for $(get(row,"response_id","unknown constraint")): "*
+                string(get(row,"reason","invalid or incomplete assessment"))))
+        end
+    end
+end
+
 function compute_rf_optimization(m,request,directory,design;native,solve,progress=_ -> nothing,cancelled=()->false)
-    options=get(request,"options",Dict());frozen_loads=Dict{String,Any}()
+    options=rf_optimization_options(get(request,"options",Dict()),get(request,"response_ids",String[]))
+    minimum_rf=options["minimum_rf"];active_percentile=options["active_percentile"]
+    all_rf=options["all_rf_constraints"];frozen_loads=Dict{String,Any}()
     evaluations=Ref(0);last_design=Ref{Any}(nothing);cached=Ref{Any}(nothing)
     initial_ids=Ref{Any}(nothing);constraint_policy=RFOptimizationConstraintPolicy(get(request,"restart",nothing))
     base_request=merge(request,Dict("operation"=>"jacobian","quantity"=>"utilization"))
+    all_rf&&(base_request["response_ids"]=String[])
     cases=[case for case in load_case_specs(m.params) if string(case.id) in string.(request["case_ids"])]
     case_descriptions=[Dict("id"=>case.id,"label"=>case.label,"solution"=>string(get(case.params,"output.solution","101"))) for case in cases]
-    start_message="Minimum-mass sizing started with $(length(design.variables)) independent dimensions, $(length(design.physical)) physical dimensions and $(length(cases)) load case(s). All selected RF checks use one shared structural design"
+    start_message="Minimum-mass sizing started with $(length(design.variables)) independent dimensions, $(length(design.physical)) physical dimensions and $(length(cases)) load case(s). All selected RF checks use one shared structural design. Required RF $(rf_sizing_number(minimum_rf)). Derivatives use the worst $(rf_sizing_number(active_percentile))% plus ties, binding, violated and multiplier-active constraints"
     progress(Dict("phase"=>"optimization","event"=>"start","detail"=>start_message,"log_message"=>start_message,
         "design_variable_count"=>length(design.variables),"physical_dimension_count"=>length(design.physical),
-        "case_ids"=>request["case_ids"]))
+        "case_ids"=>request["case_ids"],"required_rf"=>minimum_rf,"active_percentile"=>active_percentile,
+        "all_rf_constraints"=>all_rf))
     for case in case_descriptions
         message="Sizing includes load case $(case["id"]), $(case["label"]), SOL$(case["solution"]); every selected strength and buckling check is enforced for this case"
         progress(Dict("phase"=>"optimization","event"=>"case_included","case_id"=>case["id"],
@@ -239,37 +336,33 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
             case_count=length(cases),design_variable_count=length(design.variables),
             physical_dimension_count=length(design.physical),kwargs...)
         gradient_progress(:preparation)
-        contexts=state.contexts
-        if isempty(contexts)
-            factorizations=Dict{String,Any}()
-            for (id,case) in state.forwards
-                contexts[id]=rf_derivative_context(native,case.forward,case.wing;factorizations)
+        contexts=state.contexts;factorizations=Dict{String,Any}();partials=Dict{Int,Any}()
+        function context_for(id)
+            get!(contexts,id) do
+                case=state.forwards[id]
+                rf_derivative_context(native,case.forward,case.wing;factorizations,progress,cancelled)
             end
         end
-        same_state_bases=Dict{String,Any}()
-        for row in state.rows
-            modes=get(row,"selected_modes",nothing)
-            modes===nothing||isempty(modes)||(same_state_bases[row["response_id"]]=[Tuple(Int.(mode)) for mode in modes])
-        end
-        assessment=state.derivatives_ready ?
-            state.assessment : rf_assessment_values(state.input;derivatives=true,frozen_bases=same_state_bases,progress,cancelled)
-        lookup=Dict(r["response_id"]=>r for r in assessment["responses"])
-        rows=rf_optimization_responses([lookup[id] for id in result["response_ids"]],constraint_policy.bound_ids;discover=false)
-        all(rf_derivative_row_status(r)!="unavailable" for r in rows)||
-            throw(ArgumentError("A selected RF has no unique supported derivative; inspect its branch or basis status"))
-        first_context=first(values(contexts))
+        first_context=context_for(string(first(cases).id))
         mass_gradient=Float64[rf_residual_design_column(native,first_context,v;cancelled).mass_derivative for v in design.physical]
         result["mass_gradient"]=transpose(design.P)*mass_gradient
         gradient_progress(:mass_ready)
         result["vjp"]=weights->begin
             active=count(value->!iszero(value),weights)
             gradient_progress(:weights;active_constraint_count=active)
-            r=rf_vjp(native,contexts,rows,design.physical,weights;
+            indices=rf_sizing_active_indices(result["utilizations"],minimum_rf,active_percentile,weights)
+            result["active_constraint_count"]=length(indices)
+            iszero(active)&&return zeros(length(design.variables))
+            rows=rf_sizing_derivative_rows!(partials,state,result["_rows"],indices;progress,cancelled)
+            for i in indices
+                iszero(weights[i])||context_for(rf_response_case(result["_rows"][i]))
+            end
+            r=rf_vjp(native,contexts,rows,design.physical,weights[indices];
                 capacity_row_jvp=rf_capacity_callback,cancelled)
             active>0&&gradient_progress(:adjoint_ready;active_constraint_count=active,adjoint_rhs=r.adjoint_rhs)
             transpose(design.P)*r.values
         end
-        result["_contexts"]=contexts;result["_rows"]=rows;result
+        result
     end
     function evaluate(x;need_gradient=true)
         cancelled()&&throw(InterruptException())
@@ -287,15 +380,15 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
         # Every changed design reselects and verifies its critical plate modes.
         # A frozen basis is used only when differentiating this identical state.
         state=rf_evaluate_design(candidate,base_request,dir;native,solve,progress,cancelled,frozen_loads,
-            derivatives=need_gradient)
-        rows=rf_optimization_policy_responses!(constraint_policy,state.rows)
-        all(r["status"]=="ok" for r in rows)||throw(ArgumentError("Sizing requires complete selected RF coverage: "*join(unique(string(get(r,"reason","Unavailable assessment")) for r in rows if r["status"]!="ok"),"; ")))
-        any(get(r,"approximation",false)||get(r,"converged",true)===false for r in rows)&&
-            throw(ArgumentError("A selected plate RF is approximate; refine its basis before optimizing this constraint"))
+            derivatives=false)
+        all_rf&&rf_sizing_check_cases(state.rows,request["case_ids"],state.assessment["excluded_cases"])
+        rows=rf_optimization_policy_responses!(constraint_policy,state.rows;derivatives=false)
+        rf_sizing_check_rows(rows)
         ids=String[r["response_id"] for r in rows]
         initial_ids[]===nothing ? (initial_ids[]=ids) : initial_ids[]==ids||throw(ArgumentError("Physical RF membership changed during sizing"))
         mass=weights_payload(candidate;include_mass_properties=false)["totals"]["structure_mass_kg"]
         result=Dict{String,Any}("mass"=>mass,"utilizations"=>Float64[r["utilization"] for r in rows],
+            "required_rf"=>minimum_rf,"active_percentile"=>active_percentile,"all_rf_constraints"=>all_rf,
             "response_ids"=>ids,"complete"=>true,"_parameters"=>params,"_rows"=>rows,"_directory"=>dir,"_evaluation"=>state)
         merge!(result,rf_optimization_policy_metadata(constraint_policy))
         summary=rf_sizing_constraint_summary(result)
@@ -311,11 +404,11 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
     upper=Float64[v["upper_bound"] for v in design.variables]
     x0=Float64[v["value"] for v in design.variables]
     checkpoint=data->sensitivity_json_write(joinpath(directory,"sizing_checkpoint.json"),rf_json_safe(data))
-    result=rf_optimize(evaluate,x0;lower,upper,
+    result=rf_optimize(evaluate,x0;lower,upper,minimum_rf,active_percentile,all_rf_constraints=all_rf,
         max_iterations=Int(get(options,"max_iterations",60)),inner_iterations=Int(get(options,"inner_iterations",5)),
         move_limit=Float64(get(options,"move_limit",.2)),
         feasibility_tolerance=Float64(get(options,"tolerance",1e-4)),
-        optimality_tolerance=Float64(get(options,"optimality_tolerance",1e-4)),
+        optimality_tolerance=Float64(get(options,"optimality_tolerance",all_rf ? get(options,"tolerance",1e-4) : 1e-4)),
         progress,cancelled,checkpoint,restart=get(request,"restart",nothing))
     final_x=result["design"];final_params=deepcopy(m.params)
     for (variable,value) in zip(design.physical,design.P*final_x);sensitivity_set!(final_params,variable,value);end
@@ -327,20 +420,20 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
         "detail"=>verification_message,"log_message"=>verification_message))
     verified=rf_evaluate_design(final_model,base_request,joinpath(directory,"final_verification");
         native,solve,progress,cancelled,frozen_loads,derivatives=false)
-    verified_constraints=rf_optimization_policy_responses!(constraint_policy,verified.rows)
-    all(r["status"]=="ok" for r in verified_constraints)||throw(ArgumentError("Final design has an unassessed RF; optimization is not verified"))
+    all_rf&&rf_sizing_check_cases(verified.rows,request["case_ids"],verified.assessment["excluded_cases"])
+    verified_constraints=rf_optimization_policy_responses!(constraint_policy,verified.rows;derivatives=false)
     tolerance=Float64(get(options,"tolerance",1e-4))
-    utilization=rf_finalize_optimization_constraints!(result,constraint_policy,verified_constraints;
+    rf_finalize_optimization_constraints!(result,constraint_policy,verified_constraints;
         tolerance,checkpoint,progress)
-    final_summary=rf_sizing_constraint_summary(Dict("utilizations"=>utilization,
-        "response_ids"=>[row["response_id"] for row in verified_constraints],"_rows"=>verified_constraints))
-    merge!(result,final_summary)
-    verified_message=result["final_verification"]["feasible"] ? "passed" : "completed with RF constraints below the target"
-    final_message="Final independent verification $verified_message. Structural mass $(rf_sizing_number(result["mass"])) kg, change $(rf_sizing_number(result["mass_change_kg"])) kg; "*rf_sizing_constraint_message(final_summary)
+    final_summary=result["final_verification"]
+    verified_message=result["final_verification"]["feasible"] ? "passed" : "found checks that fail the margin policy"
+    final_message="Final independent verification $verified_message after $(length(result["history"])) iterations. Structural mass $(rf_sizing_number(result["mass"])) kg, change $(rf_sizing_number(result["mass_change_kg"])) kg; "*rf_sizing_constraint_message(final_summary)
     progress(merge(Dict("phase"=>"final_verification","event"=>"verification_completed",
         "detail"=>final_message,"log_message"=>final_message,"mass"=>result["mass"],
+        "status"=>result["status"],"iteration"=>length(result["history"]),
         "constraint_count"=>length(verified_constraints)),final_summary))
     merge!(result,Dict("format"=>"jfem-rf-sizing-1","operation"=>"optimize","quantity"=>"utilization",
+        "all_rf_constraints"=>all_rf,"iteration_count"=>length(result["history"]),
         "variables"=>design.variables,"optimized_params"=>final_params,"responses"=>[rf_public_response(r) for r in verified.rows],
         "dimension_updates"=>rf_optimization_dimension_updates(design,final_x),"load_cases"=>case_descriptions,
         "optimization_constraints"=>[rf_public_response(r) for r in verified_constraints],

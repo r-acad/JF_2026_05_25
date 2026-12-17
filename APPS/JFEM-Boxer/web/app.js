@@ -254,7 +254,9 @@ document.getElementById("btn-clear-log").onclick = () => {
 };
 
 function solverActivity(running, progress = null, options = {}) {
-  const presentation=activity()?.phase(progress||{stage:"startup"},options);
+  const detail=progress?.description&&progress.stage_state==='started'?
+    [progress.description,progress.next_step].filter(Boolean).join(' '):null;
+  const presentation=activity()?.phase(detail?{...progress,detail}:progress||{stage:"startup"},options);
   if (running && !state.solverActivityToken) {
     const started=options.sensitivity?state.sensitivityActivityStarted:state.runActivityStarted;
     state.solverActivityStarted=Number.isFinite(started)?started:performance.now();
@@ -273,13 +275,7 @@ function solverActivity(running, progress = null, options = {}) {
   }
   const status = document.getElementById("solver-progress");
   if (status && progress) {
-    const label = progress.case_label ? "Case " + progress.case_id + ": " + progress.case_label + " · " : "";
-    const percent = Number.isFinite(progress.target_percent) ? " · applied load target " + progress.target_percent.toFixed(2) + "%" : "";
-    const accepted = Number.isFinite(progress.accepted_percent) ? " · last accepted " + progress.accepted_percent.toFixed(2) + "%" : "";
-    status.textContent = label + (progress.solution ? "SOL" + progress.solution : "JFEM") + percent + accepted +
-      (progress.iteration ? " · iteration " + progress.iteration : "")+
-      (progress.stage_message||progress.message ? " · "+(progress.stage_message||progress.message) : "")+
-      (Number.isFinite(progress.stage_seconds)?" · "+progress.stage_seconds.toFixed(0)+" s":"");
+    status.textContent = WingRunTimings.progressText(progress,options.outcome);
     status.hidden = false;
   } else if (status && running) { status.textContent = "Starting solver…"; status.hidden = false; }
   const runBadge = document.getElementById("run-badge");
@@ -641,7 +637,7 @@ const WORKSPACE_TABS = [
   ["Model", "sections", "Stringers"], ["Model", "ribproperties", "Ribs"], ["Model", "sparproperties", "Spars"], ["Model", "leproperties", "Leading Edge"], ["Model", "nonstructural", "Mass"], ["Model", "supports", "Constraints"],
   ["Summary", "weights", "Mass properties"], ["Summary", "summary", "General"],
   ["Loads", "cases", "Cases"], ["Loads", "vlmmesh", "VLM settings"], ["Loads", "aerostudy", "Aerodynamics"], ["Loads", "loadplots", "Load plots"], ["Loads", "potato", "Potato"],
-  ["Solve", "analysis", "FE Analysis"], ["Solve", "computerfs", "Compute RFs"], ["Solve", "sensitivity", "Sensitivity"], ["Solve", "results", "FE Results"], ["Solve", "stressreport", "Stress Report"], ["Solve", "sensitivityresults", "Sensitivity"], ["Solve", "deck", "Deck"], ["Solve", "log", "Log"],
+  ["Solve", "analysis", "FE Analysis"], ["Solve", "computerfs", "Compute RFs"], ["Solve", "sensitivity", "Sensitivity"], ["Solve", "optimization", "Optimization"], ["Solve", "results", "FE Results"], ["Solve", "stressreport", "Stress Report"], ["Solve", "sensitivityresults", "Sensitivity"], ["Solve", "deck", "Deck"], ["Solve", "log", "Log"],
   ["View", "display", "Entities"], ["View", "displayfilter", "Filter"], ["View", "displaygeometry", "Geometry"], ["View", "displayaerodynamics", "Aerodynamics"], ["View", "displayreference", "Reference Geometry"], ["View", "displayloads", "Loads&Constraints"], ["View", "displayproperties", "Properties"], ["View", "displayappearance", "Appearance"], ["View", "displaylabels", "Axes & labels"], ["View", "displayenvironment", "Environment"], ["View", "displaymass", "Mass properties"], ["View", "inspect", "Inspect"],
   ["Utils", "feedit", "Edit FE model"],
   ["Utils", "ploads", "Global Loads"],
@@ -666,12 +662,12 @@ const WORKSPACE_MENUS = {
   aerodynamics:{tabs:new Set(["cases","vlmmesh","loadplots","potato"]),current:"cases",label:"Loads"},
   properties:{tabs:PROPERTY_TABS,current:"shells",label:"Properties"},
   overview:{tabs:SUMMARY_TABS,current:"weights",label:"Summary"},
-  analysismenu:{tabs:new Set(["analysis","computerfs","sensitivity"]),current:"analysis",label:"Analysis"},
+  analysismenu:{tabs:new Set(["analysis","computerfs","sensitivity","optimization"]),current:"analysis",label:"Analysis"},
   resultsmenu:{tabs:new Set(["results","stressreport","sensitivityresults"]),current:"results",label:"Results"},
   utilsmenu:{tabs:new Set(["feedit","ploads"]),current:"feedit",label:"Utils"},
   displaymenu:{tabs:new Set(["display","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass"]),current:"display",label:"Display"},
 };
-const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","computerfs","sensitivity","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass","ploads"].includes(id)).map(tab => tab[1] === "feedit" ? ["Utils","utilsmenu","Utils"] : tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
+const WORKSPACE_MAIN_TABS = WORKSPACE_TABS.filter(([,id]) => !["cases","airfoils","loft","movablesurfaces","movablestructure","sections","ribproperties","sparproperties","leproperties","nonstructural","summary","ribs","stringerlayout","leadingedge","loadplots","potato","computerfs","sensitivity","optimization","sensitivityresults","stressreport","displayfilter","displaygeometry","displayaerodynamics","displayreference","displayloads","displayproperties","displayappearance","displaylabels","displayenvironment","displaymass","ploads"].includes(id)).map(tab => tab[1] === "feedit" ? ["Utils","utilsmenu","Utils"] : tab[1] === "planform" ? ["Geometry","geometrymenu","Geometry"] : tab[1] === "box" ? ["Geometry","structure","Structure"] : tab[1] === "vlmmesh" ? ["Loads","aerodynamics","Loads"] : tab[1] === "shells" ? ["Model", "properties", "Properties"] : tab[1] === "weights" ? ["Summary","overview","Summary"] : tab[1] === "analysis" ? ["Solve","analysismenu","Analysis"] : tab[1] === "results" ? ["Solve","resultsmenu","Results"] : tab[1] === "display" ? ["View","displaymenu","Display"] : tab);
 const parentTab = id => Object.keys(WORKSPACE_MENUS).find(key=>WORKSPACE_MENUS[key].tabs.has(id));
 
 function leaveInspection(){
@@ -753,6 +749,7 @@ function activateWorkspaceTab(id, options = {}) {
   }
   if (id === "log" && liveLog.follow) logEl.scrollTop = logEl.scrollHeight;
   if (id === "sensitivity") state.sensitivity?.refreshContext();
+  if (id === "optimization") state.optimization?.open();
   if (id === "material" || id === "computerfs") refreshMaterialAllowableEditor();
   if (id === "stressreport") refreshStressReport(true);
   if (id === "feedit") installFEEdit().refresh();
@@ -1068,6 +1065,7 @@ function buildForm(schema, values) {
     onMinimumCommit:component=>{if(commitMaterialMinimumEdit(component))parameterEdited('materials.shells');}});
   buildLoadCaseEditor();
   installSensitivity();
+  installOptimization();
   installPropertyDisplay();
   installAerodynamicStudy();
   state.sensitivity?.restore(values["sensitivity.settings"] || "");
@@ -1741,6 +1739,7 @@ function setModelDirty(dirty) {
   refreshFuelMassProperties();
   refreshLoadPlots();
   state.sensitivity?.refreshContext();
+  if(workspaceUI.activeTab==="optimization")state.optimization?.refresh();
   }
   const btn = document.getElementById("btn-create");
   btn.classList.toggle("stale", dirty);
@@ -2714,9 +2713,9 @@ function rfSizingContext(){
   }catch(error){return{...context,dirty:true,dirtyReason:error.message,studyEpoch:state.studyEpoch,analysisEpoch:state.analysisEpoch};}
 }
 
-async function applyOptimizedDesign(parameters,result){
+async function applyOptimizedDesign(parameters,result,catalog=state.rfSensitivity?.catalog){
   if(state.importedDeck)throw Error('Optimized dimensions require the generated-model property editor.');
-  const keys=WingRFSensitivity.parameterKeys(result,state.rfSensitivity?.catalog),dimensions={};
+  const keys=WingRFSensitivity.parameterKeys(result,catalog),dimensions={};
   for(const key of keys){
     if(!Object.hasOwn(parameters,key))throw Error('The sizing result is missing its physical parameter '+key+'.');
     dimensions[key]=parameters[key];
@@ -2743,7 +2742,7 @@ async function applyOptimizedDesign(parameters,result){
   clearSensitivityMap();clearReserveFactorField();restoreBaseline();
   if(state.propertyDisplay){
     const settings=state.propertyDisplay.capture();
-    const catalogVariables=new Map((state.rfSensitivity?.catalog?.variables||[]).map(v=>[String(v.id),v]));
+    const catalogVariables=new Map((catalog?.variables||[]).map(v=>[String(v.id),v]));
     const variables=(result.variables||[]).flatMap(v=>v.members?.length?
       v.members.map(member=>typeof member==='string'?catalogVariables.get(member):member).filter(Boolean):[v]);
     const hasShell=variables.some(v=>String(v.field_key||'').startsWith('shell.')||/skin/i.test(v.label||v.id||''));
@@ -3349,6 +3348,7 @@ function setBusy(on) {
   const autosaveControl=document.getElementById("auto-save");if(autosaveControl)autosaveControl.disabled=disabled||!state.autoMeshReady;
   syncManualMeshAction();
   state.sensitivity?.refreshContext();
+  if(workspaceUI.activeTab==="optimization")state.optimization?.refresh();
   state.panelTables?.refresh();
   state.solidcraftExport?.refresh();
   syncImportedModelMode(disabled);
@@ -3759,6 +3759,29 @@ function sensitivityOperationContext() {
     blocked:!!blockedReason,blockedReason,working:!!(state.sensitivityBusy||state.polling||state.solverStarting||state.meshRequestInFlight||state.loadingInput||state.workspaceBusy||state.exportBusy||state.reference?.loading||state.reference?.saving||state.busy),
     dirtyReason:pendingDrafts?'Property-table edits are not applied yet. Finish or discard the highlighted drafts, then create the FEM.':
       invalidDefinition?'Some model fields are incomplete or invalid. Correct them before creating the FEM.':''};
+}
+
+function installOptimization(){
+  if(state.optimization||typeof WingOptimization==='undefined')return;
+  document.getElementById('btn-max-optimization').onclick=()=>
+    setWorkspaceMaximized(workspaceUI.maximizedTab==='optimization'?null:'optimization');
+  state.optimization=WingOptimization.install({
+    document,context:()=>({...rfSizingContext(),unavailable:state.importedDeck||state.diskResults?
+      'Optimization requires a generated Boxer Study with editable physical dimensions. Open that Study to continue.':''}),
+    readParams:()=>collectParams(),
+    rebuild:()=>createFEM({preserveView:true}),
+    request:async(action,body,id)=>{
+      const path='/api/optimization/'+action;
+      const response=body?await postParams(path,body):await fetch(path+'?id='+encodeURIComponent(id),{cache:'no-store'});
+      if(!response.ok)throw Object.assign(Error(await readError(response)),{status:response.status});
+      return response.json();
+    },
+    onBusy:on=>{state.rfSensitivityBusy=on;setBusy(on);},
+    onStart:()=>beginAnalysisResults('structural optimization',{source:'optimization'}),
+    onApply:applyOptimizedDesign,onLog:log,onEdit:markStudyModified,
+    inspected:key=>key==='grid'?state.nodeIds?.[state.selectedNode]:state.selectedElement,
+    openLog:()=>activateWorkspaceTab('log')
+  });
 }
 
 function installSensitivity() {
@@ -4287,6 +4310,7 @@ function installAutosave(){
 
 function restoreWorkspaceView(view) {
   WingWorkspace.migrateReactionControls(view);
+  state.optimization?.restore(view.optimization);
   state.temporaryHide = { geometry: null, fe: null };
   state.geometryDisplay?.reset();
   state.ribBayFilter?.restore(view.ribBayFilter);
@@ -5066,7 +5090,7 @@ async function runJfem() {
         j.solution + ")");
     log("solver: " + j.repo);
     log("Submitted " + j.job + " to the Julia solver." + (j.out_dir ? " Output folder " + j.out_dir : ""));
-    log("First use of each solution can take several minutes while Julia compiles code. During quiet steps, the server reports elapsed time every 15 seconds.");
+    log("Julia may spend several minutes compiling a solution the first time you use it. If a step runs quietly, you'll see an elapsed-time update every 15 seconds.");
     document.getElementById("btn-stop-jfem").hidden = false;
     state.polling = true;
     log("Analysis input/model/deck preparation before launch: "+((performance.now()-preparationStarted)/1000).toFixed(2)+" s (separate from solver-process timings).","preparation");
@@ -5117,7 +5141,9 @@ async function pollJfem() {
       if(line.startsWith('[JFEM_PROGRESS] ')){
         try{
           const event=JSON.parse(line.slice('[JFEM_PROGRESS] '.length));
-          if(event.resumed)return[];
+          // Current workers also emit a plain-language [Phase] line. Keep
+          // the legacy labels for older workers and completion timings.
+          if(event.resumed||event.state==='started'&&typeof event.description==='string'&&event.description)return[];
           if(typeof event.label!=='string')return[raw];
           const duration=Number.isFinite(event.elapsed_seconds)&&event.state!=='started'?' · '+Math.round(event.elapsed_seconds)+' s':'';
           const wall=Number.isFinite(event.timing?.wall_seconds)?event.timing.wall_seconds:event.elapsed_seconds;
@@ -5146,11 +5172,13 @@ async function pollJfem() {
       return[raw];
     });
     logBatch(readableLines.map(t => ({ text: "  " + t,
-      kind: /error|failed|\[failure\]|exception|stacktrace/i.test(t) ? "err" :
-        /warning|\[cancelled\]/i.test(t) ? "warn" : /applied load|load target|\[completed\]/i.test(t) ? "good" : "info" })));
+      kind: /\[(?:check|warning|cancelled)\]|retrying with a smaller load step/i.test(t) ? "warn" :
+        /error|failed|\[failure\]|exception|stacktrace/i.test(t) ? "err" :
+        /warning/i.test(t) ? "warn" : /\[phase\]/i.test(t)?"preparation":
+        /accepted applied load|\[completed\]/i.test(t) ? "good" : "info" })));
     badge((j.state === "running" ? "JFEM is running" : "JFEM " + j.state) + "  " + j.seconds.toFixed(0) + " s elapsed",
           j.state === "running" ? "run" : (j.state === "done" ? "" : "bad"));
-    solverActivity(j.state === "running", j.progress);
+    solverActivity(j.state === "running", j.progress,{outcome:j.state});
 
     if (j.state === "running" || j.has_more || j.log_done === false) {
       // Drain bounded batches without freezing a frame or racing the result
@@ -5169,12 +5197,15 @@ async function pollJfem() {
       const lastStage=j.progress?.failed_stage||j.progress?.modal?.label||j.progress?.stage_message||j.progress?.stage;
       if(lastStage)log("Last reported step for " + jobId + " · " + lastStage, "warn");
       if(j.state === "failed" && j.exit_code)log("Solver return code " + j.exit_code, "err");
-      log("full log: " + j.log_path);
+      if(j.state==='failed'&&j.progress?.check_hint)log("What to check next · "+j.progress.check_hint,"warn");
+      log("Open the full solver log for the original diagnostic and call stack. File " + j.log_path);
       for (const run of j.runs || []) {
         log(run.case_label + " · SOL" + run.solution + ": " + run.state + (run.message ? " — " + run.message : ""), run.state === "done" ? "good" : "warn");
       }
       if (!j.results_available) { finishRun(false, j.state, j.message || "No completed results are available. See the solver output above."); return; }
     }
+    log(j.state==="done"?"Reading the solver output and matching results to the displayed model.":
+      "Reading the available results. Check each case's status and accepted load before using them.","preparation");
     const loaded = await loadJfemResults();
     if(state.jobAnalysisEpoch!==state.analysisEpoch){finishRun(true,'superseded');return;}
     if (loaded !== false && (!state.rfFieldIntent || !document.getElementById('auto-reserve-factors')?.checked) && typeof activateWorkspaceTab === "function") activateWorkspaceTab("results");
@@ -5275,7 +5306,10 @@ async function loadJfemResults() {
       if(result.available===false)reasons.push(result.message||"The solver did not produce results for this analysis.");
       else if(!result.static&&!result.modes.length&&!result.compactBuckling)reasons.push("No static displacement, eigenmode or compact buckling result was returned.");
       if(reasons.length)log("Case "+caseId+(result.variantId?" · "+result.variantId:"")+": results unavailable — "+reasons.join(" "),"warn");
-      else usable.push(result);
+      else {
+        usable.push(result);
+        log(solverResultSummary(caseId,result),result.convergence?.partial||result.historical?'warn':'good');
+      }
     }
   }
   if(!usable.length) {
@@ -5290,15 +5324,36 @@ async function loadJfemResults() {
   if(!state.polling)refreshStressReport(true);
   const results = usable.includes(state.results) ? state.results : usable[0];
 
-  log("results read: " + results.analysis +
-      (results.modes.length ? ", " + results.modes.length + " modes" : "") +
-      ", " + (byteLength / 1024).toFixed(0) + " kB", "good");
-  log("solver output folder: " + results.outDir);
+  log("Matched "+usable.length+" result set"+(usable.length===1?"":"s")+" to the displayed model ("+(byteLength/1024).toFixed(0)+" kB).");
+  if(results.outDir)log("Solver output folder · " + results.outDir);
   log("Results phases: requesting/receiving "+((receivedAt-readStarted)/1000).toFixed(2)+" s; decoding "+((decodedAt-receivedAt)/1000).toFixed(2)+" s; contour/display preparation "+((performance.now()-decodedAt)/1000).toFixed(2)+" s.","preparation");
   log("Results reading, decoding and display preparation: "+((performance.now()-readStarted)/1000).toFixed(2)+" s (separate from solution time).","preparation");
   markStudyModified();
   return true;
   } finally { activity()?.end(token); }
+}
+
+function solverResultSummary(caseId,result) {
+  const number=value=>Number(value.toPrecision(5)).toString();
+  const analysis=String(result.analysis||'').replaceAll('_',' ');
+  const parts=['Case '+caseId+(analysis?' · '+analysis:'')];
+  if(result.historical)parts.push('Historical results. Rerun to use the current model formulation.');
+  if(result.convergence?.partial){
+    const scale=result.convergence.exported_load_scale;
+    parts.push('Partial solution'+(Number.isFinite(scale)?' at '+number(100*scale)+'% of the requested load':'')+'.');
+  }
+  if(result.modeKind==='frequency'){
+    const first=result.modes[0];
+    parts.push('Loaded '+result.modes.length+' vibration mode'+(result.modes.length===1?'':'s')+'.');
+    if(Number.isFinite(first?.freq))parts.push('Mode '+first.mode+' has a frequency of '+number(first.freq)+' Hz.');
+  }else if(result.modeKind==='buckling'){
+    const first=result.modes[0]||result.bucklingRoots[0],factor=first?.loadFactor??first?.load_factor;
+    if(Number.isFinite(factor))parts.push('The first reported buckling factor is '+number(factor)+' times the reference load.');
+    if(result.compactBuckling)parts.push('Compact output contains load factors without mode shapes.');
+  }else if(Number.isFinite(result.static?.maxDisp)){
+    parts.push('Maximum nodal displacement is '+number(result.static.maxDisp)+' in the model’s length units.');
+  }
+  return parts.join(' ');
 }
 
 function decodeResultCases(payload,signature) {
@@ -5956,6 +6011,29 @@ function applyShellGeometry(fromBeamStyle=false) {
 
 function markerMesh(name, positions, nodes, hex, radius) {
   if (!nodes.length) return null;
+  // Dense imported load grids can have tens of thousands of references.
+  // Keep one updatable vertex per GRID instead of a scene object per sphere.
+  if (state.data?.imported_deck && (name === "NODES" || name === "RBE3_NODES") && nodes.length >= 4096) {
+    const map = Int32Array.from(nodes), buf = new Float32Array(3 * map.length);
+    for (let i = 0; i < map.length; i++) {
+      const start = 3 * map[i];
+      buf.set(positions.subarray(start, start + 3), 3 * i);
+    }
+    const mesh = new BABYLON.Mesh(name, state.scene);
+    mesh.parent = state.root;
+    mesh.isPickable = false;
+    mesh.isUnIndexed = true;
+    mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind, buf, true);
+    const mat = new BABYLON.StandardMaterial(name + "-points", state.scene);
+    mat.disableLighting = true;
+    mat.emissiveColor = color3(hex);
+    mat.pointsCloud = true;
+    mat.pointSize = 2;
+    mesh.material = mat;
+    state.deformable.push({mesh, map, buf});
+    state.markers.push({mesh, kind: name, nodes: map});
+    return [mesh];
+  }
   const mat = new BABYLON.StandardMaterial(name + "-mat", state.scene);
   mat.diffuseColor = color3(hex);
   mat.emissiveColor = color3(hex).scale(0.55);
@@ -6244,6 +6322,11 @@ function* buildModelSteps(data, options = {}) {
       systems.length+' frames',[]);
     rebuildCoordinateControls();
   }
+
+  // A standalone GRID/FORCE include has no structural geometry. Give it
+  // a visible first view without changing saved views or load toggles.
+  if (data.imported_deck && !savedView && !data.groups.length && !data.solid_boundary?.triangles?.count &&
+      !data.imported_connections?.length && !data.rbe3?.count) setLayerVisible("NODES", true);
 
   // Generated supports or the imported subcase's effective SPC selection.
   refreshSupportLayer(data,positions);
@@ -7312,6 +7395,7 @@ function pushPositions(dp, rotations, rotationScale = 1) {
     }
   }
   for (const m of state.markers) {
+    if (m.nodes) continue; // Point batches were updated in the deformable pass.
     const n = m.node;
     const offset=state.panelExplosion?.by==="property"?state.panelExplosion.offsetElement(m.mesh.metadata?.elementId):[0,0,0];
     m.mesh.position.set(dp[3 * n]+offset[0], dp[3 * n + 1]+offset[1], dp[3 * n + 2]+offset[2]);
@@ -7787,6 +7871,7 @@ function beginAnalysisResults(kind,{source}={}) {
   state.sensitivityResult=null;state.sensitivityMeta=null;
   state.sensitivity?.clearResults();state.sensitivityTables?.refresh();refreshSensitivityMapCard();
   if(source!=='rf')state.rfSensitivity?.clearResults({reason});
+  if(source!=='optimization')state.optimization?.clearResults();
   if(source!=='aerodynamics')state.aerodynamicStudy?.clearResults();
   const downloadedLog=document.getElementById('log-download');if(downloadedLog)downloadedLog.hidden=true;
   log(reason,'preparation');
@@ -8709,6 +8794,10 @@ function updateMarkerRadii() {
   state.constraintFallbackGlow?.setEnabled(document.getElementById('show-constraint-glow')?.checked);
   for (const marker of state.markers) {
     const radius = marker.kind === "NODES" ? nodeRadius() : marker.kind === 'SPC' ? constraintMarkerRadius() : markerRadius();
+    if (marker.nodes) {
+      marker.mesh.material.pointSize = Math.max(2, 2 * radius * state.engine.getRenderHeight() / state.diag);
+      continue;
+    }
     marker.mesh.scaling.setAll(radius / marker.originalRadius);
   }
 }
@@ -8880,7 +8969,7 @@ function syncDrawingMaximizeButton() {
   button.parentElement.dataset.aerodynamics = String(aero);
   // Keep one maximize action in the pane header, including tables and forms.
   // Existing specialized buttons retain their listeners and stable IDs.
-  const specialized = ["log","deck","loadplots","potato","aerostudy","sensitivity"];
+  const specialized = ["log","deck","loadplots","potato","aerostudy","sensitivity","optimization"];
   for(const id of specialized){const action=document.getElementById("btn-max-"+id);if(action){button.parentElement.append(action);action.hidden=workspaceUI.activeTab!==id;}}
   button.hidden = specialized.includes(workspaceUI.activeTab);
   const on = workspaceUI.maximizedTab === workspaceUI.activeTab;
@@ -8896,7 +8985,7 @@ function setWorkspaceMaximized(tab) {
   const app = document.getElementById("app"); app.classList.toggle("workspace-maximized", !!selected);
   app.setAttribute("data-maximized-pane", selected || "");
   app.classList.toggle("drawing-maximized", DRAWING_TABS.has(selected));
-  for (const [id, panelId] of [["log", "log-wrap"], ["deck", "deck-panel"], ["loadplots", "panel-loadplots"], ["potato", "panel-potato"], ["aerostudy", "panel-aerostudy"], ["sensitivity", "panel-sensitivity"]]) {
+  for (const [id, panelId] of [["log", "log-wrap"], ["deck", "deck-panel"], ["loadplots", "panel-loadplots"], ["potato", "panel-potato"], ["aerostudy", "panel-aerostudy"], ["sensitivity", "panel-sensitivity"], ["optimization","panel-optimization"]]) {
     const on = id === selected, panel = document.getElementById(panelId), button = document.getElementById("btn-max-" + id);
     if (panel) panel.classList.toggle("maximized", on);
     if (button) {
@@ -9233,7 +9322,10 @@ function visibleNodeIndices() {
     for (const node of element.nodes) nodes.add(node);
   const bayNodes=state.ribBayFilter?.active&&!state.rfField?.request?.onlyBelowOne?state.ribBayFilter.nodes:null;
   if(state.rfVisibleElementIds&&!bayNodes)return nodes;
-  for (const marker of state.markers) if (state.layers.get(marker.kind)?.visible&&(!bayNodes||bayNodes.has(marker.node))) nodes.add(marker.node);
+  for (const marker of state.markers) if (state.layers.get(marker.kind)?.visible) {
+    if (marker.kind === "NODES") continue; // Added below, including batched GRIDs.
+    for (const node of marker.nodes || [marker.node]) if (!bayNodes || bayNodes.has(node)) nodes.add(node);
+  }
   if(state.layers.get("SPC")?.visible)for(const node of state.supportGlyphs?.nodes || [])if(!bayNodes||bayNodes.has(node))nodes.add(node);
   if (state.layers.get("NODES")?.visible) for (let i = 0; i < state.data.nodes.n_structural; i++) if(!bayNodes||bayNodes.has(i))nodes.add(i);
   return nodes;

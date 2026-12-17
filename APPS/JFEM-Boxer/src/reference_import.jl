@@ -383,14 +383,27 @@ function imported_mesh_payload(m)
     buffers=imported_compact_buffers!(groups)
     emptyspider=Dict("count"=>0,"refs"=>blob_i32(Int[]),"eids"=>blob_i32(Int[]),"lines"=>blob_i32(Int[]),"elements"=>Any[])
     rbe=deepcopy(emptyspider);refs=Int[];eids=Int[];lines=Int[];elements=Any[]
+    missing_rbe3_grids=Set{Int}()
     for (key,el) in get(native,"RBE3s",Dict())
         weights=[row isa NamedTuple ? Dict("wt"=>row.wt,"comps"=>row.comps,"grids"=>row.grids) : row for row in get(el,"WT_GROUPS",Any[])]
-        ref=Int(el["REFGRID"]);connected=unique(Int[id for row in weights for id in row["grids"]]);haskey(index,ref)||continue
+        ref=Int(el["REFGRID"]);connected=unique(Int[id for row in weights for id in row["grids"]])
+        # A load-only INCLUDE can reference the parent structure. Preserve
+        # the source weights and draw only links with two known positions.
+        for id in connected
+            haskey(index,id)||push!(missing_rbe3_grids,id)
+        end
+        if !haskey(index,ref)
+            push!(missing_rbe3_grids,ref)
+            continue
+        end
         filter!(id->haskey(index,id),connected);push!(refs,index[ref]);push!(eids,Int(el["ID"]));append!(lines,Int[i for id in connected for i in (index[ref],index[id])])
         push!(elements,Dict("eid"=>Int(el["ID"]),"ref"=>index[ref]-1,"reference_grid"=>ref,"connected_grids"=>connected,"reference_components"=>string(el["REFC"]),"weight_groups"=>weights,
             "source_properties"=>merge(Dict{String,Any}(el),Dict("WT_GROUPS"=>weights)),"source_definition"=>get(get(params,"imported.entity_sources",Dict()),Int(el["ID"]),Dict())))
     end
     merge!(rbe,Dict("count"=>length(refs),"refs"=>blob_i32(refs;offset=-1),"eids"=>blob_i32(eids),"lines"=>blob_i32(lines;offset=-1),"elements"=>elements))
+    warnings=vcat(params["imported.warnings"],coordinates["warnings"])
+    isempty(missing_rbe3_grids)||push!(warnings,
+        "RBE3 connections reference $(length(missing_rbe3_grids)) missing GRID IDs. Boxer can only draw links between known nodes. Open the parent deck including the structure and loads to see all connections.")
     emptyloads=Dict("stations"=>Any[],"force_stations"=>Any[],"moment_stations"=>Any[],"fuel_stations"=>Any[],"structure_stations"=>Any[],"method"=>"imported","load_application_version"=>IMPORTED_LOAD_VERSION,"note"=>"Original Reference load cards are authoritative; not generated aerodynamic loads.")
     cases=[merge(Dict{String,Any}(row),Dict("loads"=>get(get(params,"imported.loads",Dict()),row["id"],deepcopy(emptyloads)))) for row in params["imported.cases"]]
     source_card_count=sum(values(params["imported.inventory"]);init=0)
@@ -402,7 +415,7 @@ function imported_mesh_payload(m)
         "materials"=>Dict{String,Any}("library"=>[material_cache[id] for id in sort!(collect(keys(material_cache)))],
             "allowables"=>deepcopy(get(params,"materials.allowables",Any[])),
             "note"=>"Elastic material data comes from the imported model. Study allowables are editable assessment criteria and do not modify the source deck."),
-        "imported_signature"=>source["signature"],"imported_deck"=>Dict("signature"=>source["signature"],"name"=>source["name"],"source_format"=>get(source,"format","reference"),"analysis_ready"=>ready,"solution"=>(ready ? params["output.solution"] : ""),"solution_label"=>(ready ? "SOL "*params["output.solution"] : "Mesh only - analysis not defined"),"abaqus"=>abaqus,"cases"=>[Dict(k=>v for (k,v) in row if k!="spc") for row in params["imported.cases"]],"warnings"=>vcat(params["imported.warnings"],coordinates["warnings"]),"unsupported_visual_cards"=>params["imported.unsupported_visual_cards"],"card_inventory"=>params["imported.inventory"],"unprocessed_cards"=>unprocessed,"source_card_count"=>source_card_count,"parsed_card_count"=>parsed_card_count,"case_control"=>get(params,"imported.case_control",Dict())),
+        "imported_signature"=>source["signature"],"imported_deck"=>Dict("signature"=>source["signature"],"name"=>source["name"],"source_format"=>get(source,"format","reference"),"analysis_ready"=>ready,"solution"=>(ready ? params["output.solution"] : ""),"solution_label"=>(ready ? "SOL "*params["output.solution"] : "Mesh only - analysis not defined"),"abaqus"=>abaqus,"cases"=>[Dict(k=>v for (k,v) in row if k!="spc") for row in params["imported.cases"]],"warnings"=>warnings,"unsupported_visual_cards"=>params["imported.unsupported_visual_cards"],"card_inventory"=>params["imported.inventory"],"unprocessed_cards"=>unprocessed,"source_card_count"=>source_card_count,"parsed_card_count"=>parsed_card_count,"case_control"=>get(params,"imported.case_control",Dict())),
         "nodes"=>Dict("count"=>length(m.node_ids),"n_structural"=>m.n_struct,"ids"=>blob_i32(m.node_ids),"xyz"=>blob_f32(m.xyz),
             "force_xyz64"=>imported_force_grid(m,cases)),"groups"=>groups,"imported_buffers"=>buffers,
         "rbe3"=>rbe,"fuel_rbe3"=>deepcopy(emptyspider),"imported_connections"=>imported_connection_payload(native,index;source_entities=get(params,"imported.entity_sources",Dict())),"spc"=>imported_supports(m),
