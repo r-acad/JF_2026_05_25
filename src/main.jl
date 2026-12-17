@@ -20,7 +20,6 @@ _jfem_modules_preloaded =
 println(_jfem_modules_preloaded ? ">>> Reusing Loaded Modules..." : ">>> Loading Modules...")
 
 include("jfem_bootstrap.jl")
-include("pipeline_timings.jl")
 
 # ============================================================================
 # Convenience entry point: BDF file → solve → export (backward compatible)

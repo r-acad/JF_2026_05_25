@@ -3,6 +3,11 @@ const assert=require('node:assert/strict'),I=require('../web/reference_import.js
 const mesh='** portable mesh\n*NODE\n11,0,0,0\n*INCLUDE, INPUT="parts/volume.inc"\n';
 const setup={enabled:true,E:7e10,nu:.3,rho:2700,element_set:'ALL',constraint_set:'FIXED',constraint_dofs:'123',force_set:'TIP',force_direction:[0,0,-2],total_force:120,solution:'101',modes:10};
 assert.equal(I.format('part.inp.gz',''),'abaqus');assert.equal(I.format('model.txt',mesh),'abaqus');assert.equal(I.format('m.bdf','SOL 101'),'reference');assert.equal(I.format('m.inp',mesh,'reference'),'reference');assert.throws(()=>I.format('x','','bad'));
+assert.equal(I.format('wing.inp','\ufeff$ comment\r\nSOL 101\r\nCEND'),'reference');
+assert.equal(I.format('wing.INP.GZ','\ufeffGRID,1,,0.,0.,0.'),'reference');
+assert.equal(I.format('part.inp','\ufeff** comment\n*ASSEMBLY, NAME=A'),'abaqus');
+assert.equal(I.format('part.inp','SOL 101','abaqus'),'abaqus');
+assert.deepEqual(I.includeReferences("\ufeffINCLUDE 'nodes.bdf'\n",'main.inp'),['nodes.bdf']);
 assert.deepEqual(I.includeReferences(mesh,'main.inp'),['parts/volume.inc']);assert.deepEqual(I.includeReferences('*include, input=folder\\mesh.inc\n','x'),['folder\\mesh.inc']);assert.deepEqual(I.includeReferences('** *INCLUDE, INPUT=ignored\n*NODE\n','x'),[]);assert.throws(()=>I.includeReferences('*INCLUDE, INPUT=\n','x'));
 const source=I.source({kind:'reference',name:'main.inp',text:mesh,includes:[{name:'parts/volume.inc',text:'*ELEMENT, TYPE=C3D4\n51,11,12,13,14\n'}],completion:setup});
 assert.equal(source.format,'abaqus');assert.deepEqual(source.completion,setup);assert.deepEqual(I.source(source),source);

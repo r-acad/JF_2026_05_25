@@ -20,6 +20,24 @@ Portable two-tetra mesh
 14,15
 """
 const SETUP=Dict("enabled"=>true,"E"=>7e10,"nu"=>.3,"rho"=>2700.,"element_set"=>"ALL","constraint_set"=>"FIXED","constraint_dofs"=>"123","force_set"=>"TIP","force_direction"=>[0.,0.,-2.],"total_force"=>120.,"solution"=>"101","modes"=>10)
+@testset "Shared .inp extension and UTF-8 markers" begin
+    @test W.imported_source_format("wing.inp","\ufeff\$ comment\r\nSOL 101\r\nCEND")=="reference"
+    @test W.imported_source_format("part.INP.GZ","\ufeff** comment\n*ASSEMBLY, NAME=A")=="abaqus"
+    @test W.imported_source_format("part.inp",MESH,"reference")=="reference"
+    @test W.imported_source_format("part.inp","SOL 101","abaqus")=="abaqus"
+    main="\ufeffINCLUDE 'nodes.bdf'\r\n";nodes="\ufeffGRID,1,,0.,0.,0.\r\n"
+    raw=Dict("name"=>"wing.inp","text"=>main,"includes"=>[Dict("name"=>"nodes.bdf","text"=>nodes)])
+    uploaded=W.imported_source(raw)
+    @test uploaded["text"]==main&&uploaded["includes"]==raw["includes"]
+    @test uploaded["format"]=="reference"&&uploaded["flattened"]=="GRID,1,,0.,0.,0.\n"
+    mktempdir() do dir
+        path=joinpath(dir,"wing.inp")
+        write(path,main);write(joinpath(dir,"nodes.bdf"),nodes)
+        source=W.imported_source(Dict("path"=>path))
+        @test source["source_file_count"]==2&&source["format"]=="reference"
+        @test source["flattened"]==uploaded["flattened"]
+    end
+end
 @testset "Abaqus portable source, mesh-only view and explicit completion" begin
     @test W.imported_source_format("part.inp.gz","")=="abaqus"
     @test W.imported_source_format("part.txt",MESH)=="abaqus"

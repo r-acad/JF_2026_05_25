@@ -174,18 +174,23 @@ function engine_front_mount!(reg,g,row)
     engine_mount_interpolation!(mount,reg,row)
 end
 
-function engine_aft_mount!(reg,g,row)
-    automatic=engine_resolve_rib!(g,row,"aft",false)
-    ri=row["aft_rib"];j=g.ribs[ri];xc=row["aft_xc"];cap_nodes,rows=engine_cap_nodes(reg,g,row,"aft",false)
+function engine_lower_candidates(index,g,j)
     # Use an existing lower-skin node on the physical rib. Duplicate logical
     # stringer columns at a runout map to the same cap node; deduplicate them.
     candidates=Tuple{Int,Int,Float64}[];seen=Set{Int}()
     for i in 0:ni(g)
         side=g.collapsed[i+1,j+1];column=side<0 ? 0 : side>0 ? ni(g) : i
-        node=get(reg.index,(column,j,0),0)
+        node=get(index,(column,j,0),0)
         node>0&&!(node in seen)||continue
         push!(seen,node);push!(candidates,(node,column,g.lower_xcs[column+1,j+1]))
     end
+    candidates
+end
+
+function engine_aft_mount!(reg,g,row)
+    automatic=engine_resolve_rib!(g,row,"aft",false)
+    ri=row["aft_rib"];j=g.ribs[ri];xc=row["aft_xc"];cap_nodes,rows=engine_cap_nodes(reg,g,row,"aft",false)
+    candidates=engine_lower_candidates(reg.index,g,j)
     isempty(candidates)&&throw(ArgumentError("$(row["name"]): aft attachment R$ri has no existing lower-surface rib nodes"))
     chosen=candidates[argmin([abs(c[3]-xc) for c in candidates])]
     node,column,actual_xc=chosen;nodes=unique(vcat(cap_nodes,node))
@@ -199,7 +204,8 @@ end
 
 """Wing-cap interpolation connects directly to the engine CG and aft end."""
 function add_engine_structure!(reg,g,p,eid)
-    data=Dict{String,Any}("engines"=>Any[],"note"=>ENGINE_MODEL_NOTE)
+    data=Dict{String,Any}("engines"=>Any[],"note"=>ENGINE_MODEL_NOTE,
+        "first_eid"=>eid,"prior_nodes"=>length(reg.keys))
     used_materials=Set(material["id"] for material in material_definitions(p));next_mid=90_000_001
     for (index,row) in enumerate(normalize_engines(get(p,"engines.items",Any[])))
         row["enabled"]||continue
@@ -277,8 +283,87 @@ function engine_connection_payload(m)
     filter(c->!isempty(c["elements"]),collections)
 end
 
+# A physical rib may include runouts, sweep, twist or an inclined web.
+# Send the exact eligible GRID indices and fractions, not interpolated points.
+function engine_mount_index(m)
+    ribs=Set(m.grid.ribs)
+    Dict(key=>n for (n,key) in enumerate(m.node_keys)
+        if key[2] in ribs && (key[3]==0 || key[1]==0&&key[3]==m.grid.nh))
+end
+
+function engine_mount_catalog(m)
+    g=m.grid;index=engine_mount_index(m)
+    [Dict{String,Any}("upper"=>index[(0,j,g.nh)]-1,"lower"=>index[(0,j,0)]-1,
+        "upper_y"=>grid_point(g,0,j,g.nh)[2],"lower_y"=>grid_point(g,0,j,0)[2],
+        "candidates"=>[(node-1,xc) for (node,_,xc) in engine_lower_candidates(index,g,j)])
+        for j in g.ribs]
+end
+
+function engine_mesh_compatible(m,p)
+    m===nothing&&return false
+    haskey(m.engine_structure,"first_eid")||return false
+    # Renaming or deleting an engine also updates its thrust in every case.
+    # Any other authored model change takes the ordinary generation path.
+    without_thrust(rows)=[Dict(k=>v for (k,v) in row if k!="engine_thrust") for row in rows]
+    for spec in SCHEMA
+        key=spec.key
+        key in ("engines.items","loads.engine_thrust")&&continue
+        isequal(m.params[key],p[key])&&continue
+        key=="loads.cases"&&isequal(without_thrust(m.params[key]),without_thrust(p[key]))&&continue
+        return false
+    end
+    !isempty(m.params["engines.items"])||!isempty(p["engines.items"])||
+        get(m.engine_structure,"after_removal",false)
+end
+
+"""Replace engine elements while retaining the generated wing, controls and aero mesh.
+
+The generator numbers engines after wing/control nodes, before RBE3 and bay
+references. Renumber only that tail when adding or removing engines. Existing
+solved models may still refer to the old arrays, so never edit them in place.
+"""
+function build_or_update_engines(previous,p;progress=stage->nothing,summaries=true)
+    m=previous
+    engine_mesh_compatible(m,p)||return build_model(p;progress,summaries)
+    validate_params(p)
+    progress("Updating engine elements and attachments on the existing wing")
+    g=m.grid;before=m.engine_structure["prior_nodes"];first_eid=m.engine_structure["first_eid"]
+    reg=NodeRegistry(engine_mount_index(m),m.node_keys[1:before],m.xyz[1:3before])
+    next_eid,engines=add_engine_structure!(reg,g,p,first_eid)
+    # Analyze first synchronizes the viewport and then requests a solver deck.
+    # Keep the second request on the same grid after deleting the last engine.
+    isempty(p["engines.items"])&&(engines["after_removal"]=true)
+    nstruct=length(reg.keys);dn=nstruct-m.n_struct
+    de=next_eid-first_eid-length(engine_element_ids(m))
+    for i in m.n_struct+1:length(m.node_ids)
+        role,_,k=m.node_keys[i]
+        push!(reg.keys,(role,-(i+dn),k))
+    end
+    append!(reg.xyz,@view m.xyz[3*m.n_struct+1:end])
+    spiders=[RBE3Spider(sp.eid+de,sp.ref+dn,sp.dep,sp.station,sp.eta) for sp in m.rbe3]
+    bays=[FuelBaySpider(sp.eid+de,sp.mass_eid+de,sp.ref+dn,sp.dep,sp.start_rib,sp.end_rib) for sp in m.fuel_rbe3]
+    # Beyond the last physical rib, loft points are mapped to virtual RBE3s.
+    mapping=dn==0 ? m.aero_map : [n>m.n_struct ? n+dn : n for n in m.aero_map]
+    updated=Model(Dict{String,Any}(p),m.wing,g,collect(eachindex(reg.keys)),reg.xyz,reg.keys,nstruct,
+        m.groups,spiders,m.spc,m.aero_xyz,m.aero_quads,m.aero_nloop,mapping,m.aero_weights,
+        Tuple{String,String}[],Tuple{String,String,Bool}[],m.le_rib_metadata,bays,m.movable_structure,engines,m.mesh_quality)
+    register_panel_properties!(updated.params,g)
+    register_shell_stringer_mass_geometry!(updated.params,m.groups,reg.xyz,g)
+    append!(updated.info,model_info(updated,last(chord_stations(m.wing,p)),length(g.ribs)-1))
+    if summaries
+        get(p,"fuel.enabled",false)&&append!(updated.info,fuel_info(updated))
+        append!(updated.info,weights_info(updated))
+    end
+    append!(updated.checks,mesh_checks(updated))
+    updated
+end
+
 function engine_structure_payload(m)
     data=deepcopy(engine_structure_data(m));data["node_indices_zero_based"]=true
+    if haskey(data,"first_eid")
+        delete!(data,"first_eid");delete!(data,"prior_nodes");delete!(data,"after_removal")
+        data["mount_ribs"]=engine_mount_catalog(m)
+    end
     for r in get(data,"engines",Any[])
         r["cg_grid"]=m.node_ids[r["cg_node"]];r["cg_node"]-=1;r["beam_nodes"].-=1
         for mount in r["mounts"]

@@ -107,6 +107,25 @@
     return {elements, force:total.value(), moment:momentAbout(faces,reference,actions), reference};
   }
 
+  // The closest point on the central axis satisfies (P - R) · F = 0.
+  // P - R = F × M_R / |F|². Only the moment parallel to F remains at P.
+  // Scale by the strongest component first to avoid squaring extreme loads.
+  function equivalentApplication({force, moment, reference}) {
+    const scale = Math.max(...force.map(Math.abs));
+    if (!scale) return {kind:moment.some(v=>v!==0) ? "couple" : "zero", point:null, residual:moment};
+    const u = force.map(v=>v/scale);
+    const denominator = u[0]*u[0]+u[1]*u[1]+u[2]*u[2];
+    const point = cross(u,moment).map((v,i)=>reference[i]+(v/denominator)/scale);
+    const terms = u.map((v,i)=>v*moment[i]);
+    const dot = terms[0]+terms[1]+terms[2];
+    const roundoff = 8*Number.EPSILON*terms.reduce((s,v)=>s+Math.abs(v),0);
+    const projection = Math.abs(dot)<=roundoff ? 0 : dot/denominator;
+    const residual = u.map(v=>v && projection ? v*projection : 0);
+    if (!finite3(point) || !finite3(residual))
+      return {kind:"unavailable", point:null, residual:moment};
+    return {kind:projection ? "wrench" : "force", point, residual};
+  }
+
   // Keep the sign and the scale of the full resultant when hiding axes.
   // These are projections in the FE model's BASIC frame, independent of the
   // integration axis used in the station diagrams.
@@ -144,6 +163,10 @@
     const resultant = series("PLOAD_RESULTANT","resultant","resultant","resultant-values","resultant","#66ee93",.2,"Total force");
     const moment = series("PLOAD_MOMENT","moment","moment","moment-values","moment","#d7a2ff",.17,"Total moment");
     const seriesList = [resultant,moment,force,couple,pressure];
+    const usePoint = get("show-global-application-point");
+    let application = null;
+    const displayed = () => application?.point ?
+      {reference:application.point, force:totals.force, moment:application.residual} : totals;
     const componentValues = get("show-global-component-values");
     const componentMeshes = [], componentLabels = [];
     const axisModes = axisNames.map((axis,i) => {
@@ -162,7 +185,7 @@
         radio.id = setting.id+"-"+radio.value;
         const letters = "F"+axis+" and M"+axis;
         const quantity = name==="Force" ? "F"+axis : name==="Moment" ? "M"+axis : letters;
-        radio.title = (name==="Off" ? "Hide " : "Show ")+quantity+" at the moment reference. Other axes and total arrows stay unchanged.";
+        radio.title = (name==="Off" ? "Hide " : "Show ")+quantity+" at the displayed resultant point. Other axes and total arrows stay unchanged.";
         radio.onchange = () => {
           if (!radio.checked) return;
           setting.value = radio.value;
@@ -238,9 +261,10 @@
     }
     function totalEntries() {
       if (!totals) return;
-      const center = totals.reference;
-      setEntries(resultant,[{center,vector:totals.force}]);
-      setEntries(moment,[{center,vector:totals.moment}]);
+      application = usePoint.checked ? equivalentApplication(totals) : null;
+      const {reference:center, force:f, moment:m} = displayed();
+      setEntries(resultant,[{center,vector:f}]);
+      setEntries(moment,[{center,vector:m}]);
     }
     const arrowScale = s => s.peak ? s.size * state.diag * s.multiplier / s.peak : 0;
     function arrowPoints(vector, scale, doubleHead) {
@@ -265,18 +289,29 @@
     function drawComponents() {
       clearComponents();
       if (!totals) return;
+      const system = displayed();
+      if (application?.point) {
+        // The point stays visible with all arrows switched off.
+        const center = scenePoint(application.point), d = .012*state.diag, lines = [];
+        for (const i of xyz) {
+          const a = center.slice(), b = center.slice();
+          a[i] -= d; b[i] += d;
+          lines.push(...a,...b);
+        }
+        componentMeshes.push(arrowMesh("GLOBAL_APPLICATION_POINT",Float32Array.from(lines),"#ffda79"));
+      }
       // Like the resultant, the origin is fixed in the undeformed model.
-      for (const entry of components(totals,axisModes.map(el=>el.value))) {
+      for (const entry of components(system,axisModes.map(el=>el.value))) {
         const {axis,kind,color,vector,value} = entry;
         const isMoment = kind==="moment";
         const arrow = arrowPoints(vector,arrowScale(isMoment ? moment : resultant),isMoment);
         if (!arrow.length) continue;
-        const points = arrow.map(v=>scenePoint(v.map((x,i)=>x+totals.reference[i])));
+        const points = arrow.map(v=>scenePoint(v.map((x,i)=>x+system.reference[i])));
         const name = "GLOBAL_"+kind.toUpperCase()+"_"+axis.toUpperCase();
         const mesh = arrowMesh(name,Float32Array.from(points.flat()),color);
         componentMeshes.push(mesh);
         componentLabels.push({kind:"pload",id:name,quantity:kind+"-component",component:true,point:points[1],color,
-          text:(isMoment ? "M" : "F")+axis+" = "+eng(value,5)});
+          text:(isMoment ? "M" : "F")+axis+(isMoment && application?.point ? "(P)" : "")+" = "+eng(value,5)});
       }
     }
     function makeVectors(layer, s) {
@@ -324,7 +359,7 @@
           if (scale) for (const j of xyz) point[j] += scale*e.vector[(j+1)%3];
           const components = () => "(" + e.vector.map(v => eng(v,5)).join(", ") + ")";
           const text = s === pressure ? "p " + eng(e.pressure,5) :
-            (s === force ? "F " + e.id : s === couple ? "M " + e.id : s === resultant ? "ΣF" : "ΣM") + " " + components();
+            (s === force ? "F " + e.id : s === couple ? "M " + e.id : s === resultant ? "ΣF" : application?.point ? "M(P)" : "ΣM") + " " + components();
           items.push({kind:"pload",id:s.quantity+i,point,text,color:s.color,quantity:s.quantity});
         }
       }
@@ -394,7 +429,7 @@
         state.layers.delete(name);
       }
       for (const s of seriesList) setEntries(s,[]);
-      data = totals = null;
+      data = totals = application = null;
     }
     function redraw(...changed) {
       if (changed.includes(resultant) || changed.includes(moment)) drawComponents();
@@ -413,7 +448,28 @@
         cell.title = String(n);
       }
     }
+    function showApplication() {
+      get("global-application").hidden = !application;
+      get("global-moment-caption").textContent = application?.point ? "Moment at P" : "Total moment";
+      const table = get("global-application-table"), body = table.tBodies[0];
+      body.replaceChildren();
+      table.hidden = !application?.point;
+      const message = get("global-application-status");
+      message.textContent = "";
+      if (!application) return;
+      const {point,residual,kind} = application;
+      if (!point) {
+        message.textContent = kind==="couple" ? "Pure couple. The net force is zero, so there is no application point. The moment stays at the reference." :
+          kind==="zero" ? "The force and moment both vanish. There is no unique application point." :
+          "The application point is outside the numerical range. Arrows stay at the reference.";
+        return;
+      }
+      message.textContent = "The yellow cross marks P, the point on the line of action closest to the reference. Total and component arrows start at P. "+
+        (kind==="force" ? "No free moment remains." : "The free moment is parallel to the force.");
+      for (const i of xyz) tableRow(body,"XYZ"[i],[point[i],residual[i]],7);
+    }
     function showTotals() {
+      showApplication();
       const body = get("pload-summary").tBodies[0];
       body.replaceChildren();
       const breakdown = get("global-by-type").tBodies[0];
@@ -551,6 +607,7 @@
       if (!preserve) {
         sections.reset();
         diagrams.reset();
+        usePoint.checked = false;
         for (const setting of axisModes) setting.value = "off";
         componentValues.checked = false;
         typeInput.value="ALL";
@@ -566,6 +623,11 @@
     }
     for (const [name, control] of controls) control.onchange = () => setLayerVisible(name, control.checked);
     selector.onchange = selectionChanged;
+    usePoint.onchange = () => {
+      totalEntries();
+      showApplication();
+      redraw(resultant,moment);
+    };
     componentValues.onchange = () => { state.annotations?.invalidate(); markStudyViewModified(); };
     get("global-breakdown").ontoggle = showTotals;
     for (const s of seriesList) {
@@ -590,5 +652,5 @@
     get("pload-next").onclick = () => { page++; showPage(); };
     return {refresh, reset, rebuild, update, legend, recolor, sync, labels, hasLabels, summary:()=>totals, sections:sections.snapshot, axis:diagrams.values};
   }
-  return {create, field, resultants, momentAbout, components};
+  return {create, field, resultants, momentAbout, components, equivalentApplication};
 });

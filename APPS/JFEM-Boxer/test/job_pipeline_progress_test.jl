@@ -74,6 +74,14 @@ isempty(ARGS) || length(ARGS)==2 || error("Usage: job_pipeline_progress_test.jl 
         @test W.solver_job_heartbeat!(job;now=150.)===nothing
         job.state=:running
 
+        # A parent phase reports failure after its child throws. Preserve the
+        # actual operation in both the API summary and the downloadable log.
+        emit(merge(event,Dict("state"=>"failed","label"=>"Factor shifted matrix")))
+        emit(merge(event,Dict("state"=>"failed","label"=>"Numerical solver","phase"=>"solve")))
+        @test W.job_progress(job)["failed_stage"]=="Factor shifted matrix"
+        @test W.solver_last_stage(job)=="Factor shifted matrix"
+        delete!(job.progress,"failed_stage")
+
         if length(ARGS)==2
             events=Any[];payload=nothing
             bytes=read(ARGS[1])

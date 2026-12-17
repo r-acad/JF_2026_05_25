@@ -55,12 +55,13 @@
  entries('pload-cut-scale','Multiply all section offsets by the same factor from 0.01 to 100. The pressure values stay unchanged.');
  entries('pload-case-select','Select a load case for the viewport and Global Loads. Totals include the selected load types on hidden and visible elements.');
  entries('show-pload-forces','Draw each applied force in global axes. Surface pressures contribute the net pressure force on each element.');
- entries('show-pload-resultant','Show the sum of the selected forces at the moment reference point.');
- entries('show-pload-moment','The double arrow shows the total moment about the reference point. Positive rotation follows the right-hand rule.');
+ entries('show-pload-resultant','Show the sum of the selected forces at the moment reference or at the equivalent application point P.');
+ entries('show-pload-moment','The double arrow shows the total moment at the reference or the remaining free moment at P. Positive rotation follows the right-hand rule.');
+ entries('show-global-application-point','Move the total and component arrows to the closest point on the resultant line of action. The remaining moment is parallel to the force. The reference totals and station diagrams stay unchanged.');
  entries('show-pload-values','Label each loaded face with its signed mean pressure in source units.');
  entries('show-pload-force-values','Label forces by GRID or element in global X, Y, Z order.');
- entries('show-pload-resultant-values|show-pload-moment-values','Label the total at the reference point with its global X, Y, Z components. Values can be shown without arrows.');
- entries('pload-ref-x|pload-ref-y|pload-ref-z','Global coordinates in the source model length units. Moving the reference changes the total moment and the position of both resultant arrows.');
+ entries('show-pload-resultant-values|show-pload-moment-values','Label the selected resultant at its displayed point in global X, Y, Z components. Values can be shown without arrows.');
+ entries('pload-ref-x|pload-ref-y|pload-ref-z','Global coordinates in the source model length units. The reference sets the moment in the totals table and the closest point on the resultant line of action.');
  entries('pload-vector-scale|pload-force-scale|pload-couple-scale|pload-resultant-scale|pload-moment-scale','Multiply the length of this group of arrows only. Arrow lengths are normalized separately for each quantity. The numerical values stay unchanged.');
  entries('pload-set-select','Inspect one source load set at a time when the deck has no LOAD selection. The solver input stays unchanged.');
  entries('pload-element-filter','Find an element or face in this table. The filter leaves the load selection and total force and moment unchanged.');

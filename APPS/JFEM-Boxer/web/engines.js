@@ -62,6 +62,100 @@
       .map(({name,x,y,z,length,aerodynamic_diameter}) => ({name,x,y,z,length,aerodynamic_diameter}));
   }
 
+  // Engine renames/removals can also update the thrust assignments. Keep any
+  // other pending change (especially geometry or a different case) in Auto.
+  function engineEditOnly(before, after) {
+    if (!before || !after || before === after) return false;
+    const previous = JSON.parse(before), draft = JSON.parse(after);
+    const engines = fields => JSON.stringify(fields.find(([key]) => key === KEY));
+    if (engines(previous) === engines(draft)) return false;
+    const signature = fields => JSON.stringify(fields
+      .filter(([key]) => key !== KEY && key !== 'loads.engine_thrust')
+      .map(([key, value]) => key === 'loads.cases'
+        ? [key, value.map(row => row.filter(([field]) => field !== 'engine_thrust'))] : [key, value]));
+    return signature(previous) === signature(draft);
+  }
+
+  // Use the generator's actual cap GRIDs and lower-surface candidates. A
+  // strict comparison breaks distance ties in the same order as Julia.
+  function previewGeometry(rows, ribs) {
+    const nearest = (items, distance) => items.reduce((best, item) => distance(item) < distance(best) ? item : best);
+    return normalize(rows).filter(row => row.enabled).map(row => {
+      if (ribs.length < 3) throw Error(row.name + ': the two attachments require an interior rib.');
+      const mounts = ['front', 'aft'].map(kind => {
+        const side = kind === 'front' ? 'upper' : 'lower', requested = row[kind + '_rib'];
+        const index = requested ? requested - 1 : ribs.indexOf(nearest(ribs.slice(1, -1), r => Math.abs(r[side + '_y'] - row.y)));
+        if (index <= 0 || index >= ribs.length - 1) throw Error(row.name + ': choose an interior ' + kind + ' attachment rib.');
+        const nodes = [ribs[index - 1][side], ribs[index + 1][side]];
+        if (kind === 'aft') nodes.push(nearest(ribs[index].candidates, candidate => Math.abs(candidate[1] - row.aft_xc))[0]);
+        return {kind, nodes, rib:index + 1, rib_automatic:!requested};
+      });
+      return {...row, mounts};
+    });
+  }
+
+  // Draft geometry has no analysis IDs. Leave the last generated model and
+  // any retained solution intact until the user synchronizes or runs it.
+  function renderPreview(B, state, rows, markerRadius) {
+    const source = state.data.engine_structure, engines = previewGeometry(rows, source.mount_ribs);
+    const layers = ['ENGINE_BEAMS', 'ENGINE_ATTACHMENTS', 'ENGINE_MASSES'];
+    const originalNodes = new Set(source.engines.flatMap(row => row.beam_nodes));
+    const meshes = [], point = n => B.Vector3.FromArray(state.baseline, 3 * n);
+    function add(mesh, layer, hex) {
+      mesh.parent = state.root; mesh.isPickable = false;
+      const color = B.Color3.FromHexString(hex);
+      if (mesh instanceof B.LinesMesh) mesh.color = color;
+      else {
+        const material = new B.StandardMaterial(mesh.name + '-material', state.scene);
+        material.diffuseColor = color; material.emissiveColor = color.scale(.3);
+        mesh.material = material;
+      }
+      meshes.push({mesh,layer}); return mesh;
+    }
+    function originals(show) {
+      for (const name of layers) {
+        const layer = state.layers.get(name);
+        for (const mesh of layer?.meshes || []) mesh.setEnabled(show && layer.visible);
+      }
+      if (originalNodes.size && state.layers.get('NODES')?.meshes.length)
+        for (const marker of state.markers) if (marker.kind === 'NODES' && originalNodes.has(marker.node))
+          marker.mesh.setEnabled(show && state.layers.get('NODES').visible);
+    }
+    function sync() {
+      originals(false);
+      for (const {mesh,layer} of meshes) mesh.setEnabled(state.layers.get(layer)?.visible !== false);
+    }
+    function dispose() {
+      for (const {mesh} of meshes) mesh.dispose(false,true);
+      originals(true);
+    }
+    try {
+      engines.forEach((row,i) => {
+        const name = 'engine-preview-' + i, center = new B.Vector3(row.y,row.z,row.x);
+        const half = row.length / 2, aft = center.add(new B.Vector3(0,0,half));
+        const diameter = Math.max(2e-8, Math.min(state.diag * .012, row.length * .07));
+        const beam = add(B.MeshBuilder.CreateCylinder(name + '-beam',{height:row.length,diameter,tessellation:24},state.scene),layers[0],'#dc2638');
+        beam.rotation.x = Math.PI / 2; beam.position.copyFrom(center);
+        const lines = row.mounts.flatMap(m => m.nodes.map(n => [m.kind === 'front' ? center : aft,point(n)]));
+        add(B.MeshBuilder.CreateLineSystem(name + '-mounts',{lines},state.scene),layers[1],'#f4b8d6');
+        add(B.MeshBuilder.CreateSphere(name + '-cg',{diameter:Math.max(diameter*1.35,2*markerRadius),segments:10},state.scene),
+          layers[2],'#ddc2ff').position.copyFrom(center);
+        if (row.aerodynamic_diameter > 0) {
+          // Octagon orientation matches engine_aerodynamic_patches.
+          const ring = sign => Array.from({length:8},(_,j) => {
+            const a = Math.PI*(1-2*j)/8, r = row.aerodynamic_diameter/2;
+            return center.add(new B.Vector3(r*Math.cos(a),r*Math.sin(a),sign*half));
+          });
+          const a = ring(-1), b = ring(1);
+          const wire = [[...a,a[0]],[...b,b[0]],...a.map((p,j) => [p,b[j]])];
+          add(B.MeshBuilder.CreateLineSystem(name + '-tube',{lines:wire},state.scene),layers[0],'#67c6ef');
+        }
+      });
+      sync();
+      return {engines, meshes, sync, dispose, preview:true};
+    } catch (error) { dispose(); throw error; }
+  }
+
   function install(host, { onEdit = () => {}, onHelp, readRibs = () => [], readModel = () => null, isLocked = () => false, createFEM, onRename = () => {}, onRemove = () => {} } = {}) {
     const doc = host.ownerDocument, stored = doc.getElementById('p-' + KEY);
     if (!stored) return null;
@@ -188,7 +282,7 @@
         const options = catalog.map(rib => [String(rib.index), 'R' + rib.index + ' · eta ' + Number(rib.eta.toPrecision(4))]);
         if (value !== String(AUTOMATIC) && !catalog.some(rib => String(rib.index) === value)) options.unshift([value, 'R' + value + (catalog.length ? ' · unavailable' : ' · awaiting FEM')]);
         const inUse = automaticRib(row, key);
-        options.unshift([String(AUTOMATIC), 'Automatic · rib in line with the engine' + (value === String(AUTOMATIC) && inUse ? ' (R' + inUse + ' in the current FEM)' : '')]);
+        options.unshift([String(AUTOMATIC), 'Automatic · rib in line with the engine' + (value === String(AUTOMATIC) && inUse ? ' (R' + inUse + (readModel()?.preview?' in preview)':' in the current FEM)') : '')]);
         const signature = JSON.stringify(options);
         // Ordinary field edits call refresh. Do not rebuild an unchanged
         // native list while the user is choosing a rib with mouse/keyboard.
@@ -250,7 +344,7 @@
       const active = drafts().filter(row => row.enabled), count = active.length;
       status.textContent = (count ? count + ' engine' + (count === 1 ? '' : 's') + ' enabled. ' : 'No engines included in the FEM. ') +
         (ribs().length ? 'Attachment choices use the numbered physical ribs; Automatic takes the rib in line with the engine. ' : 'Rib 0 is automatic, the rib in line with the engine; or enter front and aft rib numbers, which Create FEM verifies against the wing layout. ') +
-        'Create FEM and rerun the analysis after editing.';
+        (readModel()?.preview ? 'Engine preview on the current wing. Create FEM or run the analysis to update loads and masses.' : 'Create FEM and rerun the analysis after editing.');
     }
     function setCreateAction({hidden=false,disabled=false}={}) {
       create.hidden=footer.hidden=hidden===true;
@@ -296,5 +390,5 @@
       destroy() { destroyed = true; host.removeEventListener('parameterlockchange', refresh); editor.remove(); }
     };
   }
-  return { KEY, defaults, HELP, normalize, canonical, aerodynamicGeometry, install };
+  return { KEY, defaults, HELP, normalize, canonical, aerodynamicGeometry, engineEditOnly, previewGeometry, renderPreview, install };
 });

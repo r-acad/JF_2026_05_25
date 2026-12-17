@@ -427,7 +427,7 @@ function handle_generate(st::AppState, req)
         params = params_from_request(st, req)
         migrate_legacy_panel_overrides!(params,st.model)
         t0 = time()
-        model = build_model(params; progress,summaries=false)
+        model = build_or_update_engines(st.model,params; progress,summaries=false)
         build_dt = time() - t0
         payload = mesh_payload(model; progress)
         dt = time() - t0
@@ -683,7 +683,7 @@ function handle_reference(st::AppState, req)
         imported===nothing||return handle_imported_reference(st,imported)
         params = params_from_request(st, req)
         migrate_legacy_panel_overrides!(params,st.model)
-        model = build_model(params; progress)
+        model = build_or_update_engines(st.model,params; progress)
         st.params = params
         st.model = model
         path = resolve_output(st, String(params["output.reference_file"]))
@@ -732,7 +732,12 @@ the solver and return the job id at once. The run itself is polled through
 `/api/jfem_status`, so the browser is never left waiting on a request.
 """
 function handle_run_jfem(st::AppState, req; start_job=start_jfem_job)
-    progress = request_progress(st, req)
+    report = request_progress(st, req)
+    stage = "checking the analysis request"
+    function progress(step)
+        stage=get(ACTIVITY_STAGES,String(step),String(step))
+        report(step)
+    end
     lock(st.job_lock)
     try
         any(job.state===:running for job in values(st.sensitivity_jobs))&&throw(ArgumentError("Wait for the current sensitivity job or stop it before running another analysis"))
@@ -751,7 +756,7 @@ function handle_run_jfem(st::AppState, req; start_job=start_jfem_job)
         st.model!==nothing&&is_imported_model(st.model)&&throw(ArgumentError("The current model is an imported Reference deck, but this request omitted its source handle. Read the deck or reopen its Study before running; no lifting surface model was generated."))
         params = params_from_request(st, req)
         migrate_legacy_panel_overrides!(params,st.model)
-        model = build_model(params; progress)
+        model = build_or_update_engines(st.model,params; progress)
         st.params = params
         st.model = model
         bdf = resolve_output(st, String(params["output.reference_file"]))
@@ -760,6 +765,7 @@ function handle_run_jfem(st::AppState, req; start_job=start_jfem_job)
 
         st.job_counter += 1
         id = "job" * string(st.job_counter)
+        progress("Starting SOL$(params["output.solution"]) for $(basename(bdf))")
         job = start_job(model, params, st.root, bdf, id)
         st.jobs[id] = job
         return json_response(Dict{String,Any}(
@@ -779,8 +785,8 @@ function handle_run_jfem(st::AppState, req; start_job=start_jfem_job)
     catch e
         e isa PanelOverrideConflict&&return panel_override_error_response(e)
         e isa MeshQualityError&&return mesh_quality_error_response(e)
-        @error "starting the JFEM run failed" exception = (e, catch_backtrace())
-        return error_response(describe_error(e))
+        @error "starting the JFEM run failed" stage exception = (e, catch_backtrace())
+        return error_response("JFEM could not start during $stage. "*describe_error(e))
     finally
         unlock(st.job_lock)
     end

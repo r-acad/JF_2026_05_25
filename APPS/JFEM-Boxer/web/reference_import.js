@@ -9,10 +9,16 @@
  }
  function format(name,text,requested='auto'){
   if(!['auto','reference','abaqus'].includes(requested))throw Error('Unknown imported source format.');
-  if(requested!=='auto')return requested;if(/\.inp(?:\.gz)?$/i.test(name))return 'abaqus';
-  const input=String(text||'');let start=0;
-  while(start<input.length){let end=input.indexOf('\n',start);if(end<0)end=input.length;const line=input.slice(start,end).trim();start=end+1;if(!line||/^(?:\*\*|\$)/.test(line))continue;return /^\*(?:HEADING|NODE|ELEMENT|PART|PREPRINT|INCLUDE)(?:,|\s|$)/i.test(line)?'abaqus':'reference';}
-  return 'reference';
+  if(requested!=='auto')return requested;
+  const inp=/\.inp(?:\.gz)?$/i.test(name),input=String(text||'');let start=0;
+  while(start<input.length){
+   let end=input.indexOf('\n',start);if(end<0)end=input.length;
+   const line=input.slice(start,end).trim();start=end+1;
+   if(!line||/^(?:\*\*|\$)/.test(line))continue;
+   if(inp)return line.startsWith('*')?'abaqus':'reference';
+   return /^\*(?:HEADING|NODE|ELEMENT|PART|PREPRINT|INCLUDE)(?:,|\s|$)/i.test(line)?'abaqus':'reference';
+  }
+  return inp?'abaqus':'reference';
  }
  function completion(raw){
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.enabled!=='boolean')throw Error('Invalid Abaqus analysis completion.');
@@ -209,7 +215,7 @@
     if(!pickFile)throw Error('The system picker is unavailable. Paste the complete main-deck path.');
     const data=await pickFile({path:get('reference-local-path').value.trim(),...(formatSelect.value==='auto'?{}:{format:formatSelect.value})});
     if(data.ok===false||data.available===false)throw Error(data.error||data.reason||'Paste the full main-deck path.');
-    if(!data.cancelled&&data.path){get('reference-local-path').value=data.path;if(/\.inp(?:\.gz)?$/i.test(data.path)){formatSelect.value='abaqus';syncSetup();}get('reference-read').focus();}
+    if(!data.cancelled&&data.path){get('reference-local-path').value=data.path;get('reference-read').focus();}
    }catch(problem){showError(problem);}
    finally{picking=false;status.hidden=true;get('reference-browse').disabled=false;get('reference-read').disabled=false;get('reference-close').disabled=false;syncReadReady();}
   }

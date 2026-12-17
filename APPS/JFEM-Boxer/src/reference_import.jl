@@ -38,6 +38,9 @@ imports resolve against each containing file, then save a portable, expanded
 source so reopening a Study never depends on files outside that Study.
 """
 function imported_expand_includes(resolve,text)
+    # Each source, including a nested INCLUDE, may have its own UTF-8 BOM.
+    # Remove it from the parser input only, before checking the first card.
+    startswith(text,'\ufeff')&&(text=String(chopprefix(text,"\ufeff")))
     # Most large sources are already standalone, and most INCLUDE children
     # contain only bulk data. Do not copy every line just to discover this.
     # Preserve the legacy line-ending normalization and source signatures.
@@ -75,12 +78,14 @@ end
 function imported_source_format(name,text,requested="auto")
     value=lowercase(String(requested));value in ("auto","reference","abaqus")||throw(ArgumentError("Unknown imported source format $requested"))
     value!="auto"&&return value
-    occursin(r"\.inp(?:\.gz)?$"i,String(name))&&return "abaqus"
+    # Both formats use .inp. Abaqus starts with a keyword prefixed by '*'.
+    inp=occursin(r"\.inp(?:\.gz)?$"i,String(name))
     for line in eachline(IOBuffer(text))
-        stripped=strip(line);(isempty(stripped)||startswith(stripped,"**")||startswith(stripped,"\$"))&&continue
+        stripped=strip(chopprefix(line,"\ufeff"));(isempty(stripped)||startswith(stripped,"**")||startswith(stripped,"\$"))&&continue
+        inp&&return startswith(stripped,'*') ? "abaqus" : "reference"
         return occursin(r"^\*(HEADING|NODE|PART|PREPRINT|ELEMENT|INCLUDE)(?:,|\s|$)"i,stripped) ? "abaqus" : "reference"
     end
-    "reference"
+    inp ? "abaqus" : "reference"
 end
 
 function imported_source_completion(raw)

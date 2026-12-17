@@ -23,6 +23,8 @@ using Printf
 using Statistics
 using JSON
 using CodecZlib
+# Modal mass and output stages also run through the solver-only source API.
+include("pipeline_timings.jl")
 include("BucklingOutput.jl")
 include("card_inventory.jl")
 

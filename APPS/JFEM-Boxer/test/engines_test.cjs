@@ -40,6 +40,11 @@ vm.createContext(context);vm.runInContext(signatureSource+'\nthis.signature=form
 assert.equal(context.signature({}),context.signature({[E.KEY]:[]}));checks++;
 const input={[E.KEY]:[{name:'A'}]}, normalized={[E.KEY]:E.normalize(input[E.KEY])};
 assert.equal(context.signature(input),context.signature(normalized));checks++;
+const scheduled=(engine,thrust,load=2)=>JSON.stringify([[E.KEY,E.canonical([{name:engine}])],
+  ['loads.engine_thrust',[{engine,thrust_n:thrust}]],['loads.cases',[[['engine_thrust',[{engine,thrust_n:-thrust}]],['load_factor',load]]]]]);
+assert(E.engineEditOnly(scheduled('old',45),scheduled('new',45)));checks++;
+assert(!E.engineEditOnly(scheduled('old',45),scheduled('old',55)));checks++;
+assert(!E.engineEditOnly(scheduled('old',45),scheduled('new',45,3)));checks++;
 for(const [key,value]of [['mass',1200],['length',5],['aerodynamic_diameter',.8],['x',2],['y',3],['z',-2],['front_rib',4],['aft_rib',5],['aft_xc',.6],['enabled',false],['E',68e9],['G',25e9],['A',.012],['I1',1.6e-4],['I2',1.8e-4],['J',3e-4]]) {
   const modified=structuredClone(normalized);modified[E.KEY][0][key]=value;
   assert.notEqual(context.signature(normalized),context.signature(modified));checks++;

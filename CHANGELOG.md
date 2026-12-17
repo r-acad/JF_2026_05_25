@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### JFEM-Boxer engine preview and reserve factors
+
+- Engine edits immediately redraw the beam, CG, mounts and optional aerodynamic tube on the generated wing, including with Live mesh enabled. Creating the FEM, writing the reference deck and starting an analysis reuse the wing grid for engine-only changes.
+- An open RF map and its **Only RF < 1** filter now persist through successive property edits even with Auto Reserve Factors off. Boxer displays the last accepted colors while the next estimate is computed from the last solved internal loads. A new FE solution is still needed to verify load redistribution.
+
+### JFEM-Boxer loads, import and solver diagnostics
+
+- **Utils / Global Loads** can mark the closest point on the resultant's line of action to the moment reference. It shows the coordinates and the remaining free moment for the selected load case and load families. The Study retains this option.
+- Beam-section meshing now refines missing boundary edges before returning a mesh. This restores import of decks with thin or unusual library sections. The reader also handles UTF-8 byte order marks in nested INCLUDE files, distinguishes Nastran and Abaqus `.inp` files by content and preserves a manual format selection.
+- Fixed missing ForwardDiff and timing dependencies during source-only solver startup. Added regressions for running SOL103 first and repeating it after SOL101 without relying on a custom sysimage.
+- The live and downloaded solver logs now cover queueing, startup, first-use compilation, modal milestones and output verification. They preserve worker diagnostics across reused sessions and report failed stages, timeouts, process exits, exceptions and result-reading failures.
+
 ### Shared Julia installation
 
 - Setup, application launchers and Boxer workers accept Julia 1.13.0 and newer, including every 1.13 patch. Workers use the application's Julia version and check the selected manifest. Shared images still require a matching runtime receipt.

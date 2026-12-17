@@ -127,6 +127,19 @@ end
     @test counts("L", [0.05, 0.05, 0.004, 0.004]) == 72
 end
 
+@testset "Thin section walls recover missing boundary edges" begin
+    for (shape, dims, area) in (("T2", [32., 24., 5., 0.5], 32 * 5 + 19 * 0.5),
+                                ("BOX", [16., 24., 0.5, 3.], 16 * 24 - 10 * 23))
+        loops = P.section_library_loops(shape, dims)
+        nodes, triangles, info = P.section_mesh(loops)
+        @test info.boundary_splits > 0
+        # Integrate the actual triangles, before the exact outline moments replace them.
+        section = P.section_properties_from_mesh(nodes, triangles)
+        @test section.A ≈ area rtol = 1e-10
+        @test 0 < section.J < section.I1 + section.I2
+    end
+end
+
 @testset "PBARL, PBEAML and PBRSECT use the conversion; TWBRBML=1 the library equations" begin
     card(kind, type, dims...) = Any["SMALL", kind, 1, 1, "", type, dims...]
     bar = P.extract_pbarl([card("PBARL", "T", 0.04, 0.05, 0.004, 0.003)])["1"]

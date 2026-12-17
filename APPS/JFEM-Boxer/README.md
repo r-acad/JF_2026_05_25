@@ -188,6 +188,13 @@ creating FEM. If no valid catalog is available, enter the physical rib number
 directly and correct the layout before generating the model. Definitions are
 saved with the Study.
 
+On a generated wing, editing only the engines immediately previews the CG,
+beam, attachment lines and optional aerodynamic tube on the existing mesh.
+This also works with **Live mesh** on. **Create FEM**, writing the reference
+deck or running the analysis updates the engine elements, masses and loads
+using the same wing grid. Changes to wing geometry still require a new mesh.
+The preview leaves the previous analysis unchanged.
+
 The front RBE3 connects the **beam midpoint / CG** directly to the
 **upper front-spar-cap** nodes at the immediately adjacent physical ribs,
 one inboard and one outboard of the front attachment rib. Intermediate mesh
@@ -229,8 +236,8 @@ The wing and tubes share one flow solution. The full-wing study mirrors each
 engine across the wing root and reports forces and moments at each engine CG
 in **Coefficients**. Overall coefficients use the usual wing references.
 Spanwise lift distributions and quarter-chord arrows describe the wing alone.
-For FEM load cases, choose **Vortex lattice** and regenerate the FEM after an
-engine edit. The aerodynamic resultant and its moment about the CG act at
+For FEM load cases, choose **Vortex lattice** and use **Create FEM** or run
+the analysis after an engine edit. The aerodynamic resultant and its moment about the CG act at
 the existing engine center node. The same load multiplier applies to the
 wing and tube. Prescribed lift distributions leave the tube unloaded.
 
@@ -1028,7 +1035,8 @@ FE solution can be reused for these edits. View the factors and tables in
 
 **Auto Reserve Factors**, beside **Autosave**, starts an assessment after each
 successful SOL101 run when enabled. It defaults to off and is remembered in
-the browser. Assessment inputs are saved with the Study.
+the browser. Once you display an RF map, compatible property edits update it
+even with this switch off. Assessment inputs are saved with the Study.
 
 The aerodynamic and enabled structural, engine and fuel inertia loads define
 the **LIMIT** case. **Physical case scale** defaults to **1** and scales the whole
@@ -1206,6 +1214,12 @@ below the table. A physical panel opens directly in the main window.
 Property edits refresh the RF colors and **Only RF < 1** filter when the
 estimates become available. A passing panel disappears independently of a
 failing neighbor, even when they use the same property ID.
+
+To work through the failing regions, leave **Only RF < 1** on and apply each
+edit in turn. The map keeps its last colors and visible regions until the next
+estimate is ready. Each estimate uses all applied property changes and the
+internal loads from the last FE solution. Rerun **Analyze FEM** after sizing
+to check how the stiffness changes redistribute the loads.
 
 The skin is divided at the midpoint between stringers or between a stringer
 and spar. Display polygons can split an FE face; the original nodes, elements
@@ -3014,6 +3028,12 @@ automatically relative to their containing files. The former 32 MiB import
 limit is removed. Import progress shows elapsed time and the current stage;
 errors remain fully visible in the import dialog.
 
+For `.inp` and `.inp.gz` files, automatic detection looks at the first
+non-comment record to distinguish Nastran cards from Abaqus keywords.
+An explicit format choice persists when you browse for another file. The
+reader accepts a UTF-8 byte order mark at the start of the main file and
+at the start of each included file.
+
 Opening another BDF starts with a fitted isometric view, default entity
 visibility, expanded lists and fresh case/result/sensitivity selections. Filters,
 external references and analysis results from the previous model are cleared
@@ -3113,7 +3133,7 @@ values use the deck's units and global BASIC X, Y, Z axes.
 Under **Global vector components**, select **Off**, **Force**, **Moment** or
 **Both** independently for X (red), Y (green) and Z (blue). For example,
 choose **Force** on X and **Moment** on Z to see Fx and Mz. The single and
-double arrows start at the moment reference and follow the signed BASIC
+double arrows start at the moment reference by default and follow the signed BASIC
 components. Each uses the scale of its corresponding total, so hiding one
 axis leaves the others unchanged. The two total arrows can be toggled
 separately. **Component values** adds signed labels to the component arrows.
@@ -3123,6 +3143,20 @@ the FE origin (0, 0, 0). **Reset to origin** restores it. Changing the point
 from O to R gives **M(R) = M(O) − (R − O) × F**. A zero vector has no arrow,
 but its value remains available. The totals table stays visible in the panel
 even when the reference lies outside the viewport.
+
+Select **Use equivalent application point** to see a yellow cross at **P**,
+the point on the resultant's central axis closest to the selected reference
+**R**. The panel reports its BASIC coordinates and the free moment at **P**.
+The force and moment totals and their component arrows move to **P**.
+The original totals table continues to report moments about **R**.
+
+For a nonzero resultant **F**, Boxer uses
+**P = R + (F × M(R)) / |F|²** and **M(P) = M(R) − (P − R) × F**.
+Any remaining moment is parallel to **F** and must be retained to reproduce
+the original loading. When the net force is zero, a pure couple has the same
+moment everywhere and balanced loads have no unique application point.
+In both cases Boxer omits the cross. The selected case, load families and
+reference determine the calculation. The section diagrams keep their own axis.
 
 Integration uses the undeformed surface, local oriented area vectors and
 interpolated corner pressures. Positive shell and GRID polygon pressures
@@ -3916,12 +3950,26 @@ installation, a source update or worker restart can take longer. The shared
 image-build workload covers imported properties and generated skin, T-stringer
 and material derivatives; uncommon model features may still compile on first use.
 
-The Log identifies the worker PID and session. Each run's `solver_worker.json`
+You can run **SOL103** first, including on an installation without a custom
+sysimage. The first run of a solution may take several minutes while Julia
+compiles code. **Log** shows queue entry, the deck and output folder, timeout,
+Julia version, image, thread counts, worker PID and session. During a quiet
+step the server reports elapsed time about every 15 seconds. These messages
+confirm that the server is monitoring the job. They do not measure numerical
+convergence. Modal milestones include available iteration counts, converged
+candidates and residuals. After the solver returns, Boxer checks the output
+type and any required companion file before loading the results.
+
+If a run fails, check **Log** for the last solver step, worker exit details,
+exception and output verification messages. Download the full log for support.
+An explicit timeout includes waiting for the worker and Julia compilation.
+Each run's `solver_worker.json`
 records its runtime, project, manifest hash, request index and start/finish
 times; `run_manifest.json` also identifies the worker. `jfem_run.log` remains
 the full downloadable log, including progress and timings. The unmodified
-per-request console log is `solver_stdout.log`; startup diagnostics remain in
-`solver_bootstrap.log` in the run that created the worker.
+per-request console log is `solver_stdout.log`. The process keeps its original
+`solver_bootstrap.log` in the run that started it. Boxer copies new diagnostics
+from that stream to the active job's log, including when reusing the worker.
 
 A failed analysis normally leaves the worker available. Cancelling or timing
 out an active analysis stops its worker; the next run starts a fresh process.

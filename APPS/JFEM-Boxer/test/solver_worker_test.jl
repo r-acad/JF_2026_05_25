@@ -41,19 +41,51 @@ function save_record(job)
     write(joinpath(OUTPUT,"jobs.json"),JSON.json(RECORDS))
 end
 
+function check_numerical_timing(job)
+    timings=W.job_timings(job)
+    numerical=[row["exclusive"] for row in timings["stages"] if row["category"]=="numerical"]
+    @test timings["measured_runs"]==1 && !isempty(numerical)
+    # Parallel JIT on first use can exceed wall time. In that case the
+    # compiler and numerical wall times cannot be separated reliably.
+    if any(row->isnothing(row["execution_seconds"]),numerical)
+        @test any(row->row["compilation_seconds"]>row["wall_seconds"],numerical)
+        @test !timings["available"] && isnothing(timings["solution_seconds"])
+    else
+        @test timings["available"] && timings["solution_seconds"]>=0
+        @test timings["solution_seconds"] ≈ sum(row["execution_seconds"] for row in numerical)
+    end
+end
+
 suite=@testset "Persistent Boxer FE worker" begin
     try
         if "--native" in ARGS
             @testset "Actual sequential solves retain one PID and independent state" begin
+                # Direct modal-first startup must work without any prior SOL101.
+                deck103=read(joinpath(REPO,"utils","examples","precompile","sol103_quad_modes.bdf"),String)
+                modal=make_job("modal_first";deck=deck103,solution="103",timeout=0.)
+                W.launch_jfem_process!(modal);wait_job(modal;seconds=1200.)
+                @test modal.state===:done
+                modal.state===:done || error(W.job_log(modal))
+                @test !modal.progress["worker_reused"]
+                @test haskey(modal.progress["worker_runtime"],"sysimage_status")
+                @test modal.progress["worker_runtime"]["request_index"]==1
+                _,modal_data=W.find_results_json(modal.outdir)
+                @test !isempty(modal_data["modes"])
+                modal_log=read(modal.logpath,String)
+                @test occursin("Queued SOL103",modal_log)
+                @test occursin("Accepted run request 1",modal_log)
+                @test occursin("SOL103 results verified",modal_log)
+                @test occursin("modes. Vector storage",modal_log)
+                check_numerical_timing(modal)
+                save_record(modal)
                 first=make_job("native_first")
                 W.launch_jfem_process!(first);wait_job(first)
                 @test first.state===:done
                 first.state===:done || error(W.job_log(first))
                 pid=first.progress["worker_pid"]
-                @test !first.progress["worker_reused"]
+                @test first.progress["worker_reused"] && pid==modal.progress["worker_pid"]
                 @test process_running(first.proc)
-                @test W.job_timings(first)["available"]
-                @test W.job_timings(first)["solution_seconds"]>=0
+                check_numerical_timing(first)
                 first_path,first_data=W.find_results_json(first.outdir)
                 first_hash=bytes2hex(sha256(read(first_path)))
                 save_record(first)
@@ -73,10 +105,10 @@ suite=@testset "Persistent Boxer FE worker" begin
                 @test any(endswith(".jfem"),readdir(first.outdir))
                 @test !any(endswith(".jfem"),readdir(second.outdir))
                 @test !any(endswith(".REPORT.md"),readdir(second.outdir))
-                @test W.job_timings(second)["available"]
+                check_numerical_timing(second)
                 r1=JSON.parsefile(joinpath(first.outdir,"solver_worker.json"))
                 r2=JSON.parsefile(joinpath(second.outdir,"solver_worker.json"))
-                @test r1["request_index"]==1 && r2["request_index"]==2
+                @test r1["request_index"]==2 && r2["request_index"]==3
                 @test r1["finished_unix"]<=r2["started_unix"]
                 @test realpath(r2["project"])==realpath(joinpath(REPO,"Project.toml"))
                 @test r2["manifest_sha256"]==bytes2hex(sha256(read(Base.project_file_manifest_path(Base.active_project()))))
@@ -108,9 +140,10 @@ suite=@testset "Persistent Boxer FE worker" begin
                     @test mixed.progress["worker_reused"]
                     _,mixed_data=W.find_results_json(mixed.outdir)
                     @test startswith(mixed_data["analysis_type"],"SOL"*solution)
-                    timings=W.job_timings(mixed)
-                    @test timings["measured_runs"]==1 && !isempty(timings["stages"])
-                    @test timings["available"]==(timings["solution_seconds"] isa Real)
+                    if solution=="103"
+                        @test getindex.(mixed_data["modes"],"frequency_hz") ≈ getindex.(modal_data["modes"],"frequency_hz")
+                    end
+                    check_numerical_timing(mixed)
                     @test process_running(mixed.proc)
                     save_record(mixed)
                 end
@@ -139,13 +172,31 @@ for line in eachline(stdin)
     open(joinpath(output,"solver_stdout.log"),"w") do log
         println(log,"Controlled request ",name);flush(log)
         if startswith(name,"hold");sleep(60);end
-        startswith(name,"crash") && exit(7)
+        if startswith(name,"crash")
+            print(stderr,"native diagnostic without newline");flush(stderr);exit(7)
+        end
+        startswith(name,"missing_result") && return
+        if startswith(name,"broken_json")
+            write(joinpath(output,"bad.BUCKLING.JSON"),"{")
+            return
+        end
         write(joinpath(output,"controlled.JU.JSON"),JSON.json(Dict("analysis_type"=>"SOL101_STATIC","displacements"=>Any[])))
     end
     reply(Dict("id"=>request["id"],"status"=>"done","exit_code"=>0,"message"=>""))
 end
 """)
             factory=(job,signature)->W.create_solver_worker(job,signature;script)
+            bad_script=joinpath(OUTPUT,"startup_failure.jl")
+            write(bad_script,"println(stderr,\"controlled startup error\"); flush(stderr); exit(11)")
+            startup=make_job("startup_failure")
+            W.launch_jfem_process!(startup;worker_factory=(job,sig)->W.create_solver_worker(job,sig;script=bad_script))
+            wait_job(startup)
+            @test startup.state===:failed && startup.exitcode==11
+            @test occursin("controlled startup error",read(startup.logpath,String))
+            @test occursin("exited with code 11",W.job_log(startup))
+            @test occursin("Last solver stage",W.job_log(startup))
+            save_record(startup)
+
             admission=make_job("cancel_during_admission")
             entered=Channel{Nothing}(1)
             lock(W.SOLVER_WORKER_LOCK)
@@ -173,12 +224,14 @@ end
             queued=make_job("queued_cancelled")
             W.launch_jfem_process!(queued;worker_factory=factory)
             @test queued.proc===nothing
+            @test occursin("Queued SOL101",read(queued.logpath,String))
             W.kill_job!(queued)
             @test queued.state===:cancelled
             @test process_running(active.proc)
             @test !isfile(joinpath(queued.outdir,"entered.json"))
             W.kill_job!(active);wait_job(active);wait_job(queued)
             @test active.state===:cancelled
+            @test occursin("[Cancelled]",read(active.logpath,String))
             @test !process_running(active.proc)
             save_record(active);save_record(queued)
 
@@ -192,6 +245,10 @@ end
             crash=make_job("crash_request")
             W.launch_jfem_process!(crash;worker_factory=factory);wait_job(crash)
             @test crash.state===:failed
+            @test crash.exitcode==7
+            @test occursin("exited with code 7",read(crash.logpath,String))
+            @test occursin("native diagnostic without newline",read(crash.logpath,String))
+            @test !occursin("native diagnostic",read(next.logpath,String))
             @test !process_running(crash.proc)
             @test crash.progress["worker_pid"]==next.progress["worker_pid"]
             save_record(crash)
@@ -200,6 +257,23 @@ end
             @test restored.state===:done
             @test restored.progress["worker_pid"]!=crash.progress["worker_pid"]
             @test process_running(restored.proc)
+            missing=make_job("missing_result")
+            W.launch_jfem_process!(missing;worker_factory=factory);wait_job(missing)
+            @test missing.state===:failed && occursin("no solver results JSON",missing.message)
+            @test occursin("Result verification",read(missing.logpath,String))
+            @test occursin("result checks failed after the solver returned successfully",W.job_log(missing))
+            @test occursin("Last solver stage",read(missing.logpath,String))
+            corrupt=make_job("broken_json")
+            W.launch_jfem_process!(corrupt;worker_factory=factory);wait_job(corrupt)
+            @test corrupt.state===:failed && occursin("bad.BUCKLING.JSON",corrupt.message)
+            @test occursin("Cannot read",read(corrupt.logpath,String))
+            callback=make_job("broken_callback")
+            W.launch_jfem_process!(callback;worker_factory=factory,
+                completion=(job,code;failure_reason="")->error("controlled finalization failure"))
+            wait_job(callback;seconds=15)
+            @test callback.state===:failed && callback.log_done
+            @test occursin("controlled finalization failure",read(callback.logpath,String))
+            @test occursin("Stacktrace",W.job_log(callback))
             W.shutdown_solver_worker!()
             @test !process_running(restored.proc)
             @test W.SOLVER_WORKER[]===nothing
@@ -210,6 +284,7 @@ end
             @test timeout.state===:failed && timeout.cancel_requested
             @test timeout.proc===nothing || !process_running(timeout.proc)
             @test occursin("timeout",timeout.message)
+            @test occursin("1.5 s timeout",read(timeout.logpath,String))
             save_record(timeout)
 
             # Hold the OS termination after the cancellation ownership check.

@@ -3,9 +3,9 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8');
 const study={'loads.cases':'[{"id":2,"label":"Same loads"}]','loads.fuel_fill_fraction':0.7};
-const signature=JSON.stringify(study),state={data:{nodes:{count:1}},modelSignature:signature,jobSignature:signature,values:study,activeCase:1,jobId:'job-a',polling:true,pollTimer:null,logCursor:0};
+const signature=JSON.stringify(study),state={studyEpoch:0,data:{nodes:{count:1}},modelSignature:signature,jobSignature:signature,values:study,activeCase:1,jobId:'job-a',polling:true,pollTimer:null,logCursor:0};
 const logs=[],announcements=[],controls=new Map(),timers=[];
-const context={state,performance,console,Map,Float32Array,Int32Array,Number,
+const context={state,performance,console,Map,Float32Array,Int32Array,Number,markStudyModified(){},resumeReserveFactorField(){},
   formSignature:JSON.stringify,asF32:Float32Array.from.bind(Float32Array),asI32:Int32Array.from.bind(Int32Array),permute:v=>v,
   WingImportedAnalysis:require('../web/imported_analysis.js'),WingRunTimings:{entries:()=>[]},
   document:{getElementById:id=>{if(!controls.has(id))controls.set(id,{});return controls.get(id);}},
@@ -63,12 +63,19 @@ context.fetch=async()=>response();
     '[JFEM_PROGRESS] '+JSON.stringify({label:'Factor modal matrix',state:'completed',elapsed_seconds:11.7,timing:{compilation_seconds:1.2}}),
     '[JFEM_PROGRESS] '+JSON.stringify({label:'Numerical solver',state:'started',resumed:true}),
     '[JFEM_MODAL_PROGRESS] '+JSON.stringify({label:'Extract modes',state:'running',operator_applications:128}),
+    '[JFEM_MODAL_PROGRESS] '+JSON.stringify({label:'Extract modes',state:'completed',requested:5,converged:4,iteration:9,residual:0.000002}),
+    '[Run +0.2s] [Failure] Solver process stopped',
+    '[Case 2, SOL106] [JFEM_PROGRESS] '+JSON.stringify({label:'Load step',state:'failed'}),
+    '[Case 2, SOL106] [JFEM_TIMINGS] '+JSON.stringify({schema_version:2}),
     '[MODES] 128 operator applications',
     '[JFEM_TIMINGS] '+JSON.stringify({schema_version:2})]};
   const readableStart=logs.length;await context.pollJfem();
   const readable=logs.slice(readableStart).map(entry=>entry.text).join('\n');
   assert.match(readable,/Factor modal matrix · completed · 12 s \(Julia compilation 1 s\)/);
   assert.match(readable,/128 operator applications/);assert(!readable.includes('JFEM_PROGRESS'));
+  assert.match(readable,/Extract modes .*5 requested .*4 converged .*9 iterations .*transformed residual 2\.000e-6/);
+  assert(logs.slice(readableStart).some(e=>e.kind==='err'&&/Solver process stopped/.test(e.text)));
+  assert(logs.slice(readableStart).some(e=>e.kind==='err'&&e.text.includes('[Case 2, SOL106] [Stage] Load step · failed')));
   assert(!readable.includes('Numerical solver'));assert(!readable.includes('schema_version'));checks++;
   status={...status,lines:['[JFEM_PROGRESS] '+JSON.stringify({label:'Assemble stiffness',state:'completed',elapsed_seconds:32.7,
     timing:{wall_seconds:32.7,compilation_seconds:634.2,execution_seconds:null}})]};
@@ -76,7 +83,8 @@ context.fetch=async()=>response();
   status={...status,log_done:true};payload=envelope();await context.pollJfem();assert(!state.polling);assert.equal(announcements.at(-1).title,'JFEM results ready');checks++;
   state.polling=true;payload=envelope([{...row(1),source_model_params:{stale:1}}]);await context.pollJfem();
   assert.equal(announcements.at(-1).title,'JFEM results could not be displayed');assert.match(announcements.at(-1).detail,/no results compatible/);checks++;
-  state.polling=true;status={...status,state:'failed',results_available:false,message:'Worker exception: singular factorization at grid 42.'};await context.pollJfem();
+  state.polling=true;status={...status,state:'failed',results_available:false,exit_code:7,progress:{stage_message:'Factor K'},message:'Worker exception: singular factorization at grid 42.'};await context.pollJfem();
+  assert(logs.some(e=>/Last reported step.*Factor K/.test(e.text)));assert(logs.some(e=>/Solver return code 7/.test(e.text)));
   assert.match(announcements.at(-1).detail,/grid 42/);assert(logs.some(entry=>/JFEM failed.*grid 42/.test(entry.text)));checks++;
   // Ignore an old job's in-flight response after a new job becomes current.
   state.polling=true;context.fetch=async()=>{state.jobId='job-b';return{ok:true,json:async()=>status};};

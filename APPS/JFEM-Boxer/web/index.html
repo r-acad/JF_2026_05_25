@@ -99,7 +99,7 @@
     </div>
     <div class="workspace-live">
       <span id="manual-mesh-action" hidden></span>
-      <label class="live-switch" title="Compute reserve factors after a successful SOL101 run"><input id="auto-reserve-factors" type="checkbox" role="switch"><span>Auto Reserve Factors</span></label>
+      <label class="live-switch" title="Compute reserve factors after a successful SOL101 run. An open RF map also updates after compatible property edits with this switch off."><input id="auto-reserve-factors" type="checkbox" role="switch"><span>Auto Reserve Factors</span></label>
       <label id="autosave-label" class="live-switch" title="Save settled geometry, property, load, notes and design-variable edits automatically. Enabling chooses the Study file once; view changes alone do not trigger a save."><input id="auto-save" type="checkbox" disabled><span>Autosave</span></label>
       <label class="live-switch" title="Automatically rebuild after parameter edits"><input id="auto-mesh" type="checkbox" checked><span>Live mesh</span></label>
       <span id="jfem-running" class="jfem-running" role="status" aria-live="polite" hidden>JFEM is running</span>
@@ -190,7 +190,7 @@
               <input id="show-pload-resultant" type="checkbox" aria-label="Resultant force vector">
               <input id="show-pload-resultant-values" type="checkbox" aria-label="Resultant force values">
               <input id="pload-resultant-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global force arrow scale">
-              <label class="pload-moment" for="show-pload-moment">Total moment</label>
+              <label class="pload-moment" id="global-moment-caption" for="show-pload-moment">Total moment</label>
               <input id="show-pload-moment" type="checkbox" aria-label="Resultant moment vector">
               <input id="show-pload-moment-values" type="checkbox" aria-label="Resultant moment values">
               <input id="pload-moment-scale" type="number" min="0.01" max="100" step="any" value="1" aria-label="Global moment arrow scale">
@@ -238,12 +238,20 @@
             <div class="pload-reset"><span>Deck length units</span><button type="button" class="mini" id="pload-reset-reference">Reset to origin</button></div>
           </fieldset>
           <fieldset id="pload-totals">
-            <legend>Resultant · global axes</legend>
+            <legend>Resultant at the reference · global axes</legend>
             <table id="pload-summary" aria-label="Total force and moment">
               <thead><tr><th>Axis</th><th class="pload-resultant">Force</th><th class="pload-moment">Moment</th></tr></thead>
               <tbody></tbody>
             </table>
             <p class="pick-note">Force and force × length in deck units. Includes the selected loads on hidden and visible elements of the undeformed model.</p>
+            <label class="global-point-toggle"><input id="show-global-application-point" type="checkbox"> Use equivalent application point</label>
+            <div id="global-application" hidden>
+              <p class="pick-note" id="global-application-status" role="status"></p>
+              <table id="global-application-table" aria-label="Equivalent point coordinates and residual moment in global axes">
+                <thead><tr><th>Axis</th><th class="global-point">Point P</th><th class="pload-moment">Free moment</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
           </fieldset>
           <details id="global-axis-panel">
             <summary>Force, shear, bending and torsion diagrams</summary>

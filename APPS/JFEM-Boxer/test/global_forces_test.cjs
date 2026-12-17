@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {sourceSets,select,gridCoordinates}=require('../web/global_forces.js');
-const {field,resultants,components}=require('../web/pressure_loads.js');
+const {field,resultants,components,equivalentApplication}=require('../web/pressure_loads.js');
 const {integrate}=require('../web/global_force_axis.js');
 const workspace=require('../web/workspace.js');
 
@@ -47,6 +47,23 @@ assert.equal(JSON.stringify(source),snapshot);
 const center=[1,2,3];
 const shifted=resultants(field(source.pressure_faces,4).faces,center,[],source.external_loads);
 assert.deepEqual(shifted.moment,[-5,-2,1]);
+const close=(v,w)=>v.forEach((value,i)=>assert(Math.abs(value-w[i])<1e-12,JSON.stringify([v,w])));
+const equivalent=equivalentApplication(shifted);
+assert.equal(equivalent.kind,'wrench');
+close(equivalent.point,[1.4,.9,2.8]);
+close(equivalent.residual,[-.6,0,-1.2]);
+// Transporting the single force and free moment back to R must recover the
+// original selected pressure + FORCE + MOMENT system, including all signs.
+const reassembled=resultants([],center,[],[point('FORCE',1,equivalent.point,shifted.force,equivalent.residual)]);
+close(reassembled.moment,shifted.moment);
+const offset=equivalent.point.map((v,i)=>v-center[i]);
+assert(Math.abs(offset.reduce((sum,v,i)=>sum+v*shifted.force[i],0))<1e-13);
+const negative=resultants([],[-4,3,-7],[],[point('FORCE',1,[1,7,5],[0,-3,0])]);
+assert.deepEqual(equivalentApplication(negative),{kind:'force',point:[1,3,5],residual:[0,0,0]});
+for (const factor of [1e-200,-1,1e200]) {
+  const action={reference:[3,7,-4],force:[0,0,2*factor],moment:[-4*factor,-8*factor,6*factor]};
+  assert.deepEqual(equivalentApplication(action),{kind:'wrench',point:[7,5,-4],residual:[0,0,6*factor]});
+}
 const totals={force:[-4,0,3],moment:[5,-7,-1]};
 assert.deepEqual(components(totals,['both','both','off']).map(e=>[e.kind,e.axis,e.vector]),[
   ['force','x',[-4,0,0]],['moment','x',[5,0,0]],['moment','y',[0,-7,0]]
@@ -73,6 +90,12 @@ const balanced=[
   point('MOMENT',1,[0,2,0],[0,0,0],[0,0,3])
 ];
 assert.deepEqual(resultants([],center,[],balanced).moment,[0,0,0]);
+assert.deepEqual(equivalentApplication(resultants([],center,[],balanced)),
+  {kind:'zero',point:null,residual:[0,0,0]});
+assert.deepEqual(equivalentApplication(resultants([],center,[],balanced.slice(0,2))),
+  {kind:'couple',point:null,residual:[0,0,-3]});
+const nearBalance=[...balanced,point('FORCE',1,center,[Number.EPSILON,0,0])];
+assert.equal(equivalentApplication(resultants([],center,[],nearBalance)).point,null);
 const legacy=select({method:'imported',force_stations:source.force_stations},null,'ALL');
 assert.equal(legacy.loads.length,0);
 assert.match(legacy.warnings.join(' '),/Reimport/);
@@ -86,11 +109,12 @@ workspace.validateView(view({'global-load-type':'PLOAD4 LINE','show-global-axis'
   'global-axis-x':'-3','global-axis-y':'0','global-origin-z':'5.06e4','global-stations':'2',
   'global-force-component':'magnitude','global-bending-component':'x','show-pload-couple-values':true}));
 workspace.validateView(view({'global-vector-x':'force','global-vector-y':'both','global-vector-z':'moment',
-  'show-global-component-values':true,'global-force-component':'shear','global-plots-light':true}));
+  'show-global-component-values':true,'global-force-component':'shear','global-plots-light':true,
+  'show-global-application-point':true}));
 for(const [id,value] of Object.entries({'global-load-type':'bad','global-stations':'2002',
   'global-vector-y':'x','global-vector-x':true,'global-plots-light':'false','global-bending-component':'shear',
   'global-axis-y':'-0','global-origin-x':'','global-force-component':'xx','global-bending-component':'4',
-  'show-global-axis':'false','show-pload-couple-values':2,'pload-couple-scale':'0'})){
+  'show-global-axis':'false','show-pload-couple-values':2,'pload-couple-scale':'0','show-global-application-point':'off'})){
   assert.throws(()=>workspace.validateView(view({[id]:value})));
 }
-console.log('Mixed loads, shifted resultants, diagram agreement, types, raw sets and Study validation passed.');
+console.log('Mixed loads, equivalent points, shifted resultants, diagram agreement, types, raw sets and Study validation passed.');

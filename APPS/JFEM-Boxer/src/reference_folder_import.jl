@@ -38,6 +38,7 @@ function _reference_folder_read(path;limit=REFERENCE_FOLDER_MAX_FILE_BYTES)
         read(path,String)
     end
     isvalid(text)||throw(ArgumentError("The file is not valid UTF-8 text: $path. Convert it to a text Nastran deck before importing."))
+    text=chopprefix(text,"\ufeff")
     occursin('\0',text)&&throw(ArgumentError("The file contains binary data: $path"))
     startswith(text,"version https://git-lfs.github.com/spec/v1")&&throw(ArgumentError("The file is a Git LFS pointer rather than a model: $path. Download its actual contents first."))
     replace(text,"\r\n"=>"\n",'\r'=>'\n')

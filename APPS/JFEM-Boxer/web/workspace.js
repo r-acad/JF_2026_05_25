@@ -22,7 +22,7 @@
     "show-pload-values","show-pload-force-values","show-pload-resultant-values","show-pload-moment-values",
     "global-load-type","show-pload-couple-values","pload-couple-scale","global-origin-x","global-origin-y","global-origin-z",
     "global-axis-x","global-axis-y","global-axis-z","global-stations","show-global-axis","global-force-component","global-bending-component",
-    "global-vector-x","global-vector-y","global-vector-z","show-global-component-values","global-plots-light",
+    "global-vector-x","global-vector-y","global-vector-z","show-global-component-values","global-plots-light","show-global-application-point",
     "show-pload-cuts","show-pload-cut-diagram","show-pload-cut-planes","pload-cut-nx","pload-cut-ny","pload-cut-nz",
     "pload-cut-x","pload-cut-y","pload-cut-z","pload-cut-count","pload-cut-step","pload-cut-scale",
     "show-aero-wakes","aero-wake-length","vlm-force-scale","show-vlm-panel-forces","show-fuel-tank","show-panels","show-panel-ids","result-palette","result-basis","show-support-forces","show-support-force-values","show-support-moments","show-support-moment-values","support-force-scale","support-force-diameter","show-support-fx","show-support-fy","show-support-fz","show-support-mx","show-support-my","show-support-mz",

@@ -1007,7 +1007,7 @@ function buildForm(schema, values) {
       onEdit:parameterEdited,readRibs:currentSupportRibs,isLocked:()=>state.parameterLocks?.isLocked("supports.items") || false,
     });
     if (name === "Engines" && typeof WingEngines !== "undefined") state.enginesEditor = WingEngines.install(det, {
-      onEdit:parameterEdited,onHelp:openHelp,readRibs:currentSupportRibs,readModel:()=>state.data?.engine_structure,isLocked:()=>state.parameterLocks?.isLocked("engines.items")||false,
+      onEdit:parameterEdited,onHelp:openHelp,readRibs:currentSupportRibs,readModel:()=>state.enginePreview||state.data?.engine_structure,isLocked:()=>state.parameterLocks?.isLocked("engines.items")||false,
       onRename:(oldName,newName)=>updateEngineThrustAssignments(oldName,newName),
       onRemove:name=>updateEngineThrustAssignments(name,null),
       createFEM:()=>{const button=document.getElementById("btn-create");if(!button||button.disabled)throw Error("Finish the current operation before creating the FEM.");button.click();},
@@ -1833,9 +1833,19 @@ function parameterEdited(key,{minimumDraft=false,minimumComponent=null}={}) {
   if (!affectsModel(key)) {if(key.startsWith("movable_surfaces.")){refreshSurfaceEditors();state.ribEditor?.refresh();state.leadingEdgeRibEditor?.refresh();state.stringerLayout?.refresh();state.planView?.refresh();state.fuelTankView?.refresh();}return;}
   const signature = formSignature(), wasDirty = state.modelDirty;
   const sizingEdit=!!state.resultCases?.size&&isSizingPropertyKey(key);
-  state.rfSizingPending=sizingEdit&&signature!==state.modelSignature;
+  // A later blur can repeat the input event after the estimate has finished.
+  // Leave the completed field alone when the definition hasn't changed.
+  if(!wasDirty||signature!==state.lastEditedSignature){
+    state.rfSizingPending=sizingEdit&&signature!==state.modelSignature;
+    if(!state.rfSizingPending){
+      state.rfSectionGeneration=(state.rfSectionGeneration||0)+1;
+      state.rfSectionsPending=false;
+      state.rfSectionUpdate=null;
+    }
+  }
   // Never show paths from the previous generated mesh as the current preview.
   state.modelDirty = !state.data || signature !== state.modelSignature;
+  if(key==='engines.items'||state.enginePreview)refreshEnginePreview(signature);
   if (/^(planform|airfoil|loft|box|ribs|leading_edge|mesh|engines)\./.test(key)) state.enginesEditor?.refresh();
   if(key==='engines.items')buildLoadCaseEditor();
   if (!sizingEdit&&/^(planform|box|ribs|stringers|leading_edge|mesh|properties|movable_surfaces)\./.test(key)) state.stringerLayout?.refresh();
@@ -1873,11 +1883,28 @@ function parameterEdited(key,{minimumDraft=false,minimumComponent=null}={}) {
   if(loftError){state.autoMeshPending=false;cancelAutoMeshTimer();meshStatus(loftError,"pending");return;}
   if(state.resultCases?.size&&isSizingPropertyKey(key)){
     state.autoMeshPending=false;cancelAutoMeshTimer();
-    meshStatus('Properties changed; FEM and solved loads retained. Updating fixed-load RF estimates. Rerun analysis to synchronize.', 'stale');
     requestSizingSections();
     return;
   }
+  if(state.enginePreview){
+    state.autoMeshPending=false;cancelAutoMeshTimer();
+    meshStatus(state.enginePreview.message||'Engine preview on existing wing. Create FEM or run to update loads and masses.',state.enginePreview.message?'pending':'stale');
+    return;
+  }
   requestAutoMesh();
+}
+
+function refreshEnginePreview(signature) {
+  state.enginePreview?.dispose?.();state.enginePreview=null;
+  if(state.importedDeck||state.diskResults||!state.data?.engine_structure?.mount_ribs||!state.baseline||
+      !WingEngines.engineEditOnly(state.modelSignature,signature))return;
+  const selected=state.elements.get(state.selectedElement);
+  if(selected?.group?.name?.startsWith('ENGINE_')||state.data.engine_structure.engines.some(row=>row.beam_nodes.includes(state.selectedNode)))clearInspection();
+  try{
+    state.enginePreview=WingEngines.renderPreview(BABYLON,state,state.enginesEditor.readDrafts()['engines.items'],markerRadius());
+  }catch(error){
+    state.enginePreview={message:'Waiting for valid engine inputs. '+error.message};
+  }
 }
 
 const AUTO_MESH_DELAY_MS = 500;
@@ -2287,6 +2314,10 @@ function requestAutoMesh(delay = AUTO_MESH_DELAY_MS) {
 function scheduleAutoMesh() {
   if(state.importedDeck)return;
   cancelAutoMeshTimer();
+  if(state.enginePreview&&state.modelDirty&&WingEngines.engineEditOnly(state.modelSignature,formSignature())){
+    state.autoMeshPending=false;
+    return;
+  }
   if (!state.autoMeshPending || !state.autoMeshReady) return;
   if (state.studyRestoring || state.workspaceBusy) return;
   if (!state.autoMeshEnabled) {
@@ -2494,14 +2525,31 @@ function assessmentPolicyParameters(){
     ...(warning?{'assessment.migration_note':warning}:{})};
 }
 
+// Auto RF controls assessments after a solve. A displayed RF field also
+// requests continuous sizing estimates, but only for its own solved model.
+function activeSizingField(){
+  const request=state.rfAssessmentRequest,source=state.stressReport?.sourceContext;
+  return !!state.rfField&&!!request&&request.cases===state.resultCases&&
+    request.epoch===state.analysisEpoch&&request.study===state.studyEpoch&&
+    !state.polling&&!state.solverStarting&&source?.meshIdentity===state.meshIdentity&&
+    reserveFactorSizingUpdatePending();
+}
+
 async function requestSizingSections(){
   // Apply callbacks run before their editor releases the draft. The final
   // validity update flushes this request once every edited value is committed.
-  if(!document.getElementById('auto-reserve-factors')?.checked){state.rfSizingPending=false;state.rfSectionsPending=false;syncRFControls();return;}
+  if(!document.getElementById('auto-reserve-factors')?.checked&&!activeSizingField()){
+    state.rfSizingPending=false;state.rfSectionsPending=false;syncRFControls();
+    meshStatus('Properties changed. Rerun analysis to update the FE results.', 'stale');
+    return;
+  }
+  meshStatus('Updating RF estimates at fixed element loads. Rerun analysis to verify load redistribution.', 'stale');
   if(resultsHavePendingDrafts()){state.rfSectionsPending=true;return;}
   state.rfSectionsPending=false;
   const generation=(state.rfSectionGeneration||0)+1;state.rfSectionGeneration=generation;
-  const signature=formSignature(),meshIdentity=state.meshIdentity,studyEpoch=state.studyEpoch;
+  const signature=formSignature(),meshIdentity=state.meshIdentity,studyEpoch=state.studyEpoch,analysisEpoch=state.analysisEpoch;
+  const current=()=>generation===state.rfSectionGeneration&&studyEpoch===state.studyEpoch&&
+    meshIdentity===state.meshIdentity&&analysisEpoch===state.analysisEpoch&&signature===formSignature();
   state.rfSectionUpdate=null;
   if(state.rfSectionActivity)activity()?.end(state.rfSectionActivity);
   let sectionActivity=state.rfSectionActivity=activity()?.begin('Updating edited properties',{category:'numerical',blocking:false,detail:'Preparing the edited sections and their dependent reserve-factor checks…'});
@@ -2510,7 +2558,8 @@ async function requestSizingSections(){
     const response=await postParams('/api/rf_sections',{parameters,baseline:state.data.model_params});
     if(!response.ok)throw Error(await readError(response));
     const data=await response.json();
-    if(generation!==state.rfSectionGeneration||studyEpoch!==state.studyEpoch||meshIdentity!==state.meshIdentity||signature!==formSignature())return;
+    if(!current())return;
+    if(resultsHavePendingDrafts()){state.rfSectionsPending=true;return;}
     if(!data.fixed_geometry||data.stiffened_panels.layout_token!==state.data.stiffened_panels.layout_token)throw Error('The property estimate does not match the displayed FEM.');
     const key=g=>[g.name,g.kind,g.pid].join('|'),groups=new Map(data.groups.map(g=>[key(g),g.properties])),copies=new Map();
     const elements=new Map([...state.elements].map(([id,e])=>{
@@ -2521,15 +2570,21 @@ async function requestSizingSections(){
       groups:state.data.groups.map(g=>({...g,properties:groups.get(key(g))||g.properties}))};
     state.rfSectionUpdate.certificate=WingRFSizingEstimate.certifySections(stressReportContext());
     if(sectionActivity)activity()?.end(sectionActivity);if(state.rfSectionActivity===sectionActivity)state.rfSectionActivity=null;sectionActivity=null;
-    state.rfSizingPending=false;await refreshStressReport(true);
-    if(generation!==state.rfSectionGeneration||studyEpoch!==state.studyEpoch)return;
+    state.rfSizingPending=false;
+    const report=await refreshStressReport(true);
+    if(!current())return;
+    if(resultsHavePendingDrafts()){state.rfSectionsPending=true;return;}
+    if(!report?.estimated||report.stale||state.stressReport?.assessmentContext?.definitionSignature!==signature)
+      throw Error(state.stressReport?.error||report?.staleMessage||'The edited sections could not be assessed.');
     updateAnalysisValidity();
     if(state.selectedElement!=null)showElement(state.selectedElement);
     syncResultsViewportWarning();
     meshStatus('Model and results are not in sync. RF estimates updated at fixed internal loads; rerun analysis to confirm.', 'stale');
   }catch(error){
-    if(generation===state.rfSectionGeneration&&studyEpoch===state.studyEpoch){
-      state.rfSizingPending=false;meshStatus('Properties changed; fixed-load RF estimate unavailable: '+error.message+' Rerun analysis.', 'stale');
+    if(current()){
+      state.rfSizingPending=false;
+      const message='Fixed-load RF estimate unavailable. '+error.message+' Rerun analysis.';
+      meshStatus(message,'stale');log(message,'warn');updateAnalysisValidity();
     }
   }finally{if(sectionActivity)activity()?.end(sectionActivity);if(state.rfSectionActivity===sectionActivity)state.rfSectionActivity=null;}
 }
@@ -2573,7 +2628,8 @@ function rfComputationAllowed(context){
   // An opted-in solve may continue to update its property estimates. Restores
   // and new solves must first acquire their own recovery, even in auto mode.
   const request=state.rfAssessmentRequest;
-  return !!document.getElementById('auto-reserve-factors')?.checked && !!request &&
+  return (!!document.getElementById('auto-reserve-factors')?.checked ||
+    (!!context.sectionUpdateCertificate&&activeSizingField())) && !!request &&
     !context.running && request.cases===context.cases && request.epoch===context.analysisEpoch &&
     request.study===context.studyEpoch;
 }
@@ -2598,7 +2654,9 @@ function syncRFControls(context=stressReportContext({regions:false}),cases=WingS
   const pending=!!state.stressReport?.pending, current=eligible&&!inputError&&rfAssessmentCurrent(context);
   const issue=state.stressReport?.error;
   const coverage=state.stressReport?.minimumReport?.complete===false?' Coverage is incomplete.':'';
-  const status=pending?'Computing reserve factors…':current?'Reserve factors are current.'+coverage+' See Results / Stress Report.':
+  const status=pending||state.rfSizingPending?'Computing reserve factors…':
+    reserveFactorEstimateCurrent()?'Showing estimated RFs at fixed element loads. Rerun the FEM analysis to check load redistribution.'+coverage:
+    current?'Reserve factors are current.'+coverage+' See Results / Stress Report.':
     !hasStatic?'Run a SOL101 or a full-load SOL106 analysis to compute reserve factors.':
     !eligible?'Static results are out of sync. Run the FEM analysis for the current model.':
     inputError?inputError:
@@ -4942,14 +5000,24 @@ async function probeJfem() {
 
 async function runJfem() {
   if(state.diskResults){showOperationError('Stored results are read-only','Open the original deck or Study to run JFEM.');return;}
-  if (state.busy || state.exportBusy || state.polling || state.solverStarting || state.sensitivityBusy || state.rfSensitivityBusy || state.loadingInput || state.meshRequestInFlight) return;
-  try{assertReserveFactorDraftFinished();collectParams();}catch(error){showOperationError('Cannot start analysis',error.message);return;}
+  if (state.busy || state.exportBusy || state.polling || state.solverStarting || state.sensitivityBusy || state.rfSensitivityBusy || state.loadingInput || state.meshRequestInFlight) {
+    const pending=state.polling||state.solverStarting?'an FE analysis':state.meshRequestInFlight?'a mesh update':
+      state.sensitivityBusy||state.rfSensitivityBusy?'a sensitivity run':state.exportBusy?'an export':state.loadingInput?'input loading':'another operation';
+    log("JFEM could not start while "+pending+" is in progress.","warn");
+    return;
+  }
+  try{assertReserveFactorDraftFinished();collectParams();}catch(error){
+    log("JFEM input check failed. "+error.message,"err");
+    showOperationError('Cannot start analysis',error.message);return;
+  }
   cancelAutoMeshTimer();
   state.autoMeshPending = false;
   state.solverStarting = true;
   beginAnalysisResults('JFEM analysis',{source:'jfem'});
   state.jobAnalysisEpoch=state.analysisEpoch;
   state.jfemCompletion=null;
+  const logDownload = document.getElementById("log-download");
+  if(logDownload)logDownload.hidden=true;
   const preparationStarted=performance.now();
   state.runActivityStarted=preparationStarted;
   const token = activity()?.begin("Preparing JFEM analysis", {detail:state.importedDeck?'Using the imported model and writing its analysis input…':"Building the model and writing solver inputs…"});
@@ -4960,7 +5028,8 @@ async function runJfem() {
   if(state.data?.imported_deck&&!state.importedDeck)throw Error('Imported source identity is missing. Reopen the saved Study or read the deck again; wing generation has been prevented.');
   const built = state.importedDeck ? !!state.data : await createFEM({ forSolver: true, preserveView: true });
   if(state.importedDeck)log('Imported deck route: '+state.importedDeck.name+' · SOL'+WingImportedAnalysis.solution(state.importedDeck)+' · original geometry is reused; no wing meshing or aerodynamic calculation.');
-  if (!built) return;
+  if (!built) throw Error(state.importedDeck ? "The imported model is unavailable. Reopen the deck or its saved Study." :
+    "Model generation did not finish. Check the mesh messages above. No solver job was submitted.");
   if (state.modelDirty) {
     log("The parameters changed during generation; update the model before running JFEM.", "warn");
     return;
@@ -4977,7 +5046,8 @@ async function runJfem() {
   setBusy(true);
   clearSensitivityMap();
   state.jobSignature = state.modelSignature;
-  log("starting the JFEM run…");
+  const solution = state.importedDeck ? WingImportedAnalysis.solution(state.importedDeck) : params["output.solution"];
+  log("Preparing SOL" + solution + " input and checking the solver environment…");
   try {
     const res = await postParams("/api/run_jfem", params, token);
     if (!res.ok) {
@@ -4990,14 +5060,13 @@ async function runJfem() {
     logMeshQuality(j);
     state.jobId = j.job;
     if(state.propertyAnalysisAction?.running)state.propertyAnalysisAction.launchedJob=j.job;
-    const logDownload = document.getElementById("log-download");
     if (logDownload) { logDownload.href = "/api/jfem_log?job=" + encodeURIComponent(j.job); logDownload.hidden = false; }
     state.logCursor = 0;
     log("deck written: " + j.deck + " (" + j.deck_lines + " lines, " +
         j.solution + ")");
     log("solver: " + j.repo);
-    log("running " + j.command);
-    log("Log reports native deck parsing, assembly, constraints and solver progress. First-use package compilation can add time; solve time depends on model size and analysis.");
+    log("Submitted " + j.job + " to the Julia solver." + (j.out_dir ? " Output folder " + j.out_dir : ""));
+    log("First use of each solution can take several minutes while Julia compiles code. During quiet steps, the server reports elapsed time every 15 seconds.");
     document.getElementById("btn-stop-jfem").hidden = false;
     state.polling = true;
     log("Analysis input/model/deck preparation before launch: "+((performance.now()-preparationStarted)/1000).toFixed(2)+" s (separate from solver-process timings).","preparation");
@@ -5041,27 +5110,44 @@ async function pollJfem() {
     state.logCursor = Number.isFinite(j.next_line) ? j.next_line : j.total_lines;
     if (j.omitted_lines > 0) log(j.omitted_lines.toLocaleString() + " older solver lines skipped in the live view; full output remains in " + j.log_path, "warn");
     // Keep transport JSON in the downloadable disk log. The console shows
-    // readable stages; modal work has corresponding native [MODES] messages.
-    const readableLines=(j.lines || []).map(ln => ln.trim()).filter(Boolean).flatMap(line=>{
+    // readable stages. Running operator counts already have [MODES] messages.
+    const readableLines=(j.lines || []).map(ln => ln.trim()).filter(Boolean).flatMap(raw=>{
+      const prefix=raw.match(/^\[Case \d+, SOL\d+\] /)?.[0]||'';
+      const line=raw.slice(prefix.length);
       if(line.startsWith('[JFEM_PROGRESS] ')){
         try{
           const event=JSON.parse(line.slice('[JFEM_PROGRESS] '.length));
           if(event.resumed)return[];
-          if(typeof event.label!=='string')return[line];
+          if(typeof event.label!=='string')return[raw];
           const duration=Number.isFinite(event.elapsed_seconds)&&event.state!=='started'?' · '+Math.round(event.elapsed_seconds)+' s':'';
           const wall=Number.isFinite(event.timing?.wall_seconds)?event.timing.wall_seconds:event.elapsed_seconds;
           const aggregateCompiler=Number.isFinite(wall)&&event.timing?.compilation_seconds>wall;
           const compilation=Number.isFinite(event.timing?.compilation_seconds)?
             aggregateCompiler?' (aggregate compiler work across threads '+Math.round(event.timing.compilation_seconds)+' s; numerical wall time cannot be separated)':
               ' (Julia compilation '+Math.round(event.timing.compilation_seconds)+' s)':'';
-          return['[Stage] '+event.label+' · '+event.state+duration+compilation];
-        }catch{return[line];}
+          return[prefix+'[Stage] '+event.label+' · '+event.state+duration+compilation];
+        }catch{return[raw];}
       }
-      if(line.startsWith('[JFEM_MODAL_PROGRESS] ')||line.startsWith('[JFEM_TIMINGS] '))return[];
-      return[line];
+      if(line.startsWith('[JFEM_MODAL_PROGRESS] ')){
+        try{
+          const m=JSON.parse(line.slice('[JFEM_MODAL_PROGRESS] '.length));
+          if(m.state==='running')return[];
+          if(typeof m.label!=='string'||typeof m.state!=='string')return[raw];
+          const details=['[SOL103] '+m.label,m.state];
+          if(Number.isFinite(m.requested))details.push(m.requested+' requested');
+          if(Number.isFinite(m.converged))details.push(m.converged+' converged');
+          if(Number.isFinite(m.iteration))details.push(m.iteration+' iterations');
+          if(Number.isFinite(m.residual))details.push((m.residual_kind==='original_pencil'||m.phase==='recovery'?'original':'transformed')+' residual '+m.residual.toExponential(3));
+          if(Number.isFinite(m.elapsed_seconds)&&m.state!=='started')details.push(m.elapsed_seconds.toFixed(2)+' s');
+          return[prefix+details.join(' · ')];
+        }catch{return[raw];}
+      }
+      if(line.startsWith('[JFEM_TIMINGS] '))return[];
+      return[raw];
     });
     logBatch(readableLines.map(t => ({ text: "  " + t,
-      kind: /error|failed/i.test(t) ? "err" : /applied load|load target/i.test(t) ? "good" : "info" })));
+      kind: /error|failed|\[failure\]|exception|stacktrace/i.test(t) ? "err" :
+        /warning|\[cancelled\]/i.test(t) ? "warn" : /applied load|load target|\[completed\]/i.test(t) ? "good" : "info" })));
     badge((j.state === "running" ? "JFEM is running" : "JFEM " + j.state) + "  " + j.seconds.toFixed(0) + " s elapsed",
           j.state === "running" ? "run" : (j.state === "done" ? "" : "bad"));
     solverActivity(j.state === "running", j.progress);
@@ -5080,6 +5166,9 @@ async function pollJfem() {
     }
     if (j.state !== "done") {
       log("JFEM " + j.state + ": " + (j.message || "see the log above"), j.state === "failed" ? "err" : "warn");
+      const lastStage=j.progress?.failed_stage||j.progress?.modal?.label||j.progress?.stage_message||j.progress?.stage;
+      if(lastStage)log("Last reported step for " + jobId + " · " + lastStage, "warn");
+      if(j.state === "failed" && j.exit_code)log("Solver return code " + j.exit_code, "err");
       log("full log: " + j.log_path);
       for (const run of j.runs || []) {
         log(run.case_label + " · SOL" + run.solution + ": " + run.state + (run.message ? " — " + run.message : ""), run.state === "done" ? "good" : "warn");
@@ -5498,6 +5587,13 @@ function initScene(initializedEngine = null) {
     state.headerResizeObserver?.disconnect();
     state.headerResizeObserver = new ResizeObserver(schedulePaneViewportResize);
     state.headerResizeObserver.observe(document.getElementById("workspace-header"));
+    // Keep the fixed-load warning readable when the viewport toolbar wraps.
+    const tools=document.getElementById("viewport-tools"),notices=document.getElementById("result-notices");
+    state.toolsResizeObserver?.disconnect();
+    state.toolsResizeObserver=new ResizeObserver(()=>{
+      notices.style.top=Math.max(12,tools.offsetTop+tools.offsetHeight+6)+'px';
+    });
+    state.toolsResizeObserver.observe(tools);
   }
 }
 
@@ -5565,6 +5661,7 @@ function renderMovableSurfaces(data, visible = true) {
 }
 
 function disposeModel(preserveView=false) {
+  state.enginePreview?.dispose?.();state.enginePreview=null;
   state.pressureDisplay?.reset(preserveView);
   state.rfQuickEdit?.destroy();state.rfQuickEdit=null;
   cancelFEEditPicking();
@@ -6805,6 +6902,7 @@ function setLayerVisible(name, on) {
   }
   if(name==="NODES"&&state.importedDeck)updateViewPlanes();
   if(!["FUEL_INERTIA","STRUCTURAL_INERTIA"].includes(name))for (const m of layer.meshes) m.setEnabled(on);
+  if(name.startsWith("ENGINE_")||name==="NODES")state.enginePreview?.sync?.();
   if (name.startsWith("PLOAD_")) {
     state.pressureDisplay?.sync();
     if (on) state.pressureDisplay?.update(currentPositions(),[name]);

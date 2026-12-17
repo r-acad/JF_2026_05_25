@@ -13,7 +13,10 @@ fs.mkdirSync(out,{recursive:true});
    route.fulfill({contentType:'text/html',body:html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,'')}):route.fulfill({path:path.join(web,new URL(route.request().url()).pathname)}));
   await page.goto('http://127.0.0.1:43994/index.html');
   for(const[,file]of html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g))await page.addStyleTag({path:path.join(web,file)});
-  for(const[,file]of html.matchAll(/<script\s+src="([^"]+)"/g))if(file!=='app.js')await page.addScriptTag({path:path.join(web,file)});
+  for(const[,file]of html.matchAll(/<script\s+src="([^"]+)"/g))if(file!=='app.js'){
+    const script=file.startsWith('shared/')?path.join(web,'../..',file.slice(7)):path.join(web,file);
+    await page.addScriptTag({path:script});
+  }
   const source=fs.readFileSync(path.join(web,'app.js'),'utf8');await page.addScriptTag({content:source.slice(0,source.indexOf('(async function start()'))});
   await page.evaluate(()=>{document.getElementById('splash').hidden=true;});
   const snapshot=()=>page.locator('#activity-status').evaluate(el=>({category:el.dataset.category,state:el.dataset.state,background:getComputedStyle(el).backgroundColor,detail:el.textContent,busy:el.getAttribute('aria-busy')}));

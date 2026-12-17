@@ -335,6 +335,8 @@ function update_job_stage!(job::JfemJob,line::AbstractString)
             elapsed=elapsed isa Real && isfinite(elapsed) && elapsed>=0 ? Float64(elapsed) : 0.
             p["stage_started"]=time()-elapsed;p["stage_completed_seconds"]=elapsed
             message=String(data["label"])
+            # Nested phases unwind from the failing operation to the top level.
+            state=="failed" && get!(p,"failed_stage",message)
             state=="started" && (message*="; Julia compilation may occur (separated after completion)")
             p["stage_message"]=message
             get(p,"phase","") in ("iterating","cutback") || (p["message"]=message)
@@ -539,13 +541,20 @@ function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::Abs
     message=exitcode==0 ? "" : isempty(strip(failure_reason)) ?
         "the solver exited with code $exitcode" : String(failure_reason)
     if exitcode==0 && !job.cancel_requested
+        solution=String(job.model.params["output.solution"])
+        solver_notice!(job,"[Results] Worker returned code 0. Checking SOL$solution output in $(job.outdir).")
         try
-            path,data=find_results_json(job.outdir)
-            solution=String(job.model.params["output.solution"])
-            path===nothing && error("no solver results JSON was written")
+            diagnostics=String[]
+            path,data=find_results_json(job.outdir;diagnostics)
+            path===nothing && error(isempty(diagnostics) ? "no solver results JSON was written" : join(diagnostics,"\n"))
             startswith(String(get(data,"analysis_type","")),"SOL"*solution) ||
-                error("the result analysis type does not match SOL$solution")
-            modal_binary_result_path(path,data) # A metadata-only result needs its companion vectors.
+                error("expected SOL$solution, found $(get(data,"analysis_type","unspecified")) in $path")
+            binary=modal_binary_result_path(path,data)
+            detail=solution=="103" ? " $(length(get(data,"modes",()))) modes. Vector storage $(something(binary,"inline JSON"))." : ""
+            solver_notice!(job,"[Results] Read $(basename(path)) ($(filesize(path)) bytes), $(data["analysis_type"])."*detail)
+            if solution=="103" && isempty(get(data,"modes",()))
+                solver_notice!(job,"[Warning] SOL103 returned no mode shapes. Review the requested frequency range, mass and constraints.")
+            end
             if solution=="106"
                 for spec in load_case_specs(job.model.params)
                     convergence=nonlinear_case_convergence(data,spec.id)
@@ -572,6 +581,7 @@ function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::Abs
             end
         catch e
             message="solver results could not be verified: "*sprint(showerror,e)
+            solver_notice!(job,"[Failure] Result verification for SOL$solution. "*sprint(showerror,e,catch_backtrace()))
         end
     end
     lock(job.lk) do
@@ -582,13 +592,21 @@ function finish_jfem_process!(job::JfemJob,exitcode::Integer;failure_reason::Abs
             if job.state===:failed
                 job.progress["phase"]=get(job.progress,"results_available",false)===true ? "incomplete" : "failed"
                 job.progress["message"]=message
-            elseif !haskey(job.progress,"phase") || job.progress["phase"] in ("iterating","cutback")
-                job.progress["phase"]=job.state===:done ? "completed" : "failed"
-                job.progress["message"]=isempty(message) ? "Solver completed" : message
+            elseif get(job.progress,"phase","")!="completed"
+                job.progress["phase"]="completed"
+                job.progress["message"]="Solver completed"
             end
         end
     end
-    !isempty(message) && !job.cancel_requested && append_job_lines!(job,["[Failure] "*message])
+    if !job.cancel_requested
+        analysis="SOL"*String(job.model.params["output.solution"])
+        if isempty(message)
+            solver_notice!(job,"[Completed] $analysis results verified.")
+        else
+            status=exitcode==0 ? "result checks failed after the solver returned successfully" : "failed (return code $exitcode)"
+            solver_notice!(job,"[Failure] $analysis $status. $message\n[Run] Last solver stage: $(solver_last_stage(job)). Output $(job.outdir)")
+        end
+    end
     return job
 end
 
@@ -600,7 +618,7 @@ function enforce_job_timeout!(job::JfemJob; now=time())
     isempty(job.runs) || return job # a pair has one independent timeout per child
     limit=solver_timeout_seconds(job.model.params)
     if limit>0 && job.state===:running && now-job.started>limit
-        kill_job!(job;message="the run passed the $(round(Int,limit/60)) minute timeout and was stopped",state=:failed)
+        kill_job!(job;message="the run exceeded its $(round(limit;digits=3)) s timeout including queue and compilation and was stopped",state=:failed)
     end
     return job
 end
@@ -629,6 +647,7 @@ function kill_job!(j::JfemJob; message="the run was stopped", state=:cancelled)
         true
     end
     changed || return nothing
+    solver_notice!(j,"$(state===:cancelled ? "[Cancelled]" : "[Failure]") $message. Last stage: $(solver_last_stage(j)).")
     for child in j.runs
         kill_job!(child;message,state)
     end
@@ -825,10 +844,12 @@ function run_jfem_comparison!(parent::JfemJob; runner=launch_jfem_process!)
             try
                 runner(child)
             catch e
-                child.state=:failed; child.message=sprint(showerror,e); child.finished=time()
+                child.state=:failed; child.message=sprint(showerror,e); child.finished=time();child.exitcode=1
+                solver_notice!(child,"[Failure] Could not launch analysis. "*sprint(showerror,e,catch_backtrace()))
+                child.log_done=true
             end
             cursor=JobDiskCursor()
-            while child.state === :running || (child.proc!==nothing && !child.log_done)
+            while child.state === :running || ((child.proc!==nothing || get(child.progress,"persistent_worker",false)) && !child.log_done)
                 drain_child_log!(parent,child,cursor)
                 sleep(0.1)
             end
@@ -868,6 +889,7 @@ function run_jfem_comparison!(parent::JfemJob; runner=launch_jfem_process!)
             parent.exitcode=parent.state===:done ? 0 : 1
         end
     catch e
+        solver_notice!(parent,"[Failure] Comparison interrupted. "*sprint(showerror,e,catch_backtrace()))
         kill_job!(parent;message=sprint(showerror,e),state=:failed)
         parent.exitcode=1
     finally
@@ -899,22 +921,29 @@ sequence (`.JU.JSON` for SOL 101, `.BUCKLING.JSON` for SOL 103), so it is
 found by content: a JSON carrying `analysis_type` and actual result arrays.
 SOL106's separate NONLINEAR.JSON contains diagnostics, not nodal results.
 """
-function find_results_json(outdir::AbstractString)
+function find_results_json(outdir::AbstractString;diagnostics=nothing)
     isdir(outdir) || return (nothing, nothing)
     # The buckling-files manifest has analysis_type too, but no result arrays.
     files = filter(f -> endswith(uppercase(f), ".JSON") &&
                         !endswith(uppercase(f), ".BUCKLING_FILES.JSON"), readdir(outdir))
     for f in sort(files)
-        endswith(uppercase(f), ".JSON") || continue
         path = joinpath(outdir, f)
+        expected=diagnostics!==nothing && occursin(r"\.(JU|BUCKLING)\.JSON$"i,f)
         d = try
             JSON.parse(read(path, String))
-        catch
+        catch e
+            expected && push!(diagnostics,"Cannot read $path. "*sprint(showerror,e))
             continue
         end
-        d isa AbstractDict && haskey(d, "analysis_type") || continue
+        if !(d isa AbstractDict && haskey(d,"analysis_type"))
+            expected && push!(diagnostics,"Missing analysis_type in $path")
+            continue
+        end
         (any(key -> haskey(d, key), ("displacements", "modes", "static_displacements")) ||
-            startswith(string(d["analysis_type"]),"SOL105")&&compact_buckling_output(d)&&haskey(d,"eigenvalues")) || continue
+            startswith(string(d["analysis_type"]),"SOL105")&&compact_buckling_output(d)&&haskey(d,"eigenvalues")) || begin
+            expected && push!(diagnostics,"No result arrays for $(d["analysis_type"]) in $path")
+            continue
+        end
         return (path, d)
     end
     return (nothing, nothing)

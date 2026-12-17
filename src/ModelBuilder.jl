@@ -7,6 +7,7 @@
 #   build_model(cards, cc)     - Constructs the full model dict from parsed cards and case control
 
 using Dates
+import ForwardDiff
 
 # Both omitted and explicitly zero MAT8 transverse moduli denote zero
 # transverse-shear flexibility. Test the numeric law, not the spelling of

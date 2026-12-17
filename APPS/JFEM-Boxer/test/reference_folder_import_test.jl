@@ -8,7 +8,7 @@ end
 @testset "Recursive fragments, INCLUDE union and exact entity deduplication" begin
     mktempdir() do dir
         folder_test_write(dir,"master.bdf","SOL 101\nCEND\nSUBCASE 1\n LOAD = 7\nBEGIN BULK\nINCLUDE 'parts/grids.inc'\nMAT1,1,7.E10,,.3,2700.\nPSHELL,2,1,.002\nENDDATA\n")
-        folder_test_write(dir,"parts/grids.inc","GRID,1,,0.,0.,0.\nGRID,2,,1.,0.,0.\nGRID,3,,0.,1.,0.\n")
+        folder_test_write(dir,"parts/grids.inc","\ufeffGRID,1,,0.,0.,0.\nGRID,2,,1.,0.,0.\nGRID,3,,0.,1.,0.\n")
         folder_test_write(dir,"parts/skin.dat","CTRIA3,10,2,1,2,3\nFORCE,7,2,0,10.,0.,0.,1.\n")
         folder_test_write(dir,"duplicate_grid.nas","GRID,1,,0.0,0E0,0.\n")
         folder_test_write(dir,"ignore.f06","solver output")

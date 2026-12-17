@@ -325,9 +325,12 @@ function section_mesh(loops::Vector{SectionLoop}; divisor=SECTION_SIZE_DIVISOR, 
     seeded, fans, h = _sec_seed(loops; divisor, fan)
     for restart in 1:40
         result = _sec_mesh_seeded(seeded, fans, h, gradation, maximum_points)
-        result isa Tuple && return (result[1], result[2], merge(result[3], (target_size=h, boundary_splits=restart - 1)))
-        # A boundary edge that the Delaunay triangulation does not contain is halved (not seen on
-        # any measured section; it keeps the mesher from failing on unusual outlines).
+        if length(result) == 3
+            nodes, triangles, info = result
+            return (nodes, triangles, merge(info, (target_size=h, boundary_splits=restart - 1)))
+        end
+        # A pair identifies a boundary edge missing from the triangulation.
+        # Bisect that edge and retry with the refined outline.
         loop, edge = result
         P = seeded[loop].points; n = length(P)
         a = P[edge]; b = P[edge == n ? 1 : edge + 1]

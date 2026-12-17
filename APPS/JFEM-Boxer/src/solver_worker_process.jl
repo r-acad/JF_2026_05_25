@@ -2,6 +2,8 @@
 # protocol replies only, while every analysis owns its complete on-disk log.
 length(ARGS)==1 || error("Expected the enclosing JFEM repository")
 const WORKER_REPO=realpath(ARGS[1])
+println(stderr,"[Worker] Julia $VERSION started, PID $(getpid()), $(Threads.nthreads()) Julia threads. Loading OpenJFEM and its dependencies. First use may compile packages.")
+flush(stderr)
 include("runtime_manifest.jl")
 redirect_stdout(stderr) do
     include(joinpath(WORKER_REPO,"utils","julia_tools","run_manifest.jl"))
@@ -10,6 +12,8 @@ redirect_stdout(stderr) do
 end
 realpath(Base.active_project())==realpath(joinpath(WORKER_REPO,"Project.toml")) || error("Incorrect solver worker project")
 realpath(pathof(OpenJFEM))==realpath(joinpath(WORKER_REPO,"src","OpenJFEM.jl")) || error("Incorrect solver package")
+println(stderr,"[Worker] OpenJFEM loaded. Checking the project and configuring linear algebra.")
+flush(stderr)
 
 function worker_physical_cores()
     try
@@ -84,6 +88,7 @@ function worker_run(request,index)
                 redirect_stderr(log) do
                     try
                         println("[Worker] Session $WORKER_SESSION, request $index; independent deck and output directory")
+                        flush(stdout)
                         if sensitivity
                             isdefined(@__MODULE__,:WingFEGen)||(@eval using WingFEGen)
                             generator=Base.invokelatest(getfield,@__MODULE__,:WingFEGen)
@@ -102,10 +107,13 @@ function worker_run(request,index)
                                 extra=Dict{String,Any}("persistent_worker"=>true,"worker_pid"=>getpid(),
                                     "worker_session_id"=>WORKER_SESSION,"worker_request_index"=>index,
                                     "output_formats"=>request["formats"]))
+                            println("[Worker] Run manifest written. Entering OpenJFEM.main. Julia may compile the requested solution before the first numerical step.")
+                            flush(stdout)
                             OpenJFEM.main(bdf;output_dir=outdir,formats...)
                         end
                     catch error
                         code=1;message=sprint(showerror,error)
+                        println(stderr,"[Failure] Exception in worker request $index for ",basename(bdf))
                         showerror(stderr,error,catch_backtrace());println(stderr)
                     finally
                         flush(stdout);flush(stderr)
@@ -136,11 +144,16 @@ for line in eachline(stdin)
         command=="quit" && break
         command in ("run","sensitivity") || error("Unknown solver worker command: $command")
         global request_index+=1
+        # Acknowledge before Julia specializes worker_run on a cold process.
+        worker_reply(Dict("status"=>"diagnostic","message"=>"[Worker] Accepted $command request $request_index. Preparing the request and its output files."))
         reply=worker_run(request,request_index)
         # Drop per-case model/result storage while retaining compiled methods.
         GC.gc(false)
         worker_reply(reply)
     catch error
+        # Failures before redirection (e.g. deck, format or directory errors)
+        # must also reach the caller with a complete backtrace.
+        showerror(stderr,error,catch_backtrace());println(stderr);flush(stderr)
         worker_reply(Dict("id"=>id,"status"=>"failed","exit_code"=>1,
             "message"=>sprint(showerror,error),"runtime"=>WORKER_RUNTIME))
     end

@@ -59,7 +59,10 @@ end
             @test isfile(joinpath(directory,"model.jls"))
             return data
         end
-        one,source=capture("isotropic",ISOTROPIC_IMPORT)
+        # A thin web requires the section mesher to split missing boundary edges.
+        with_beam=replace(ISOTROPIC_IMPORT,"ENDDATA"=>
+            "CBEAM,52,2,1,2,0.,1.,0.\nPBEAML,2,1,,T2\n+,32.,24.,5.,.5\nENDDATA")
+        one,source=capture("isotropic",with_beam)
         command=`$julia --startup-file=no --compiled-modules=existing -O1 --threads=1 --project=$repo $script $one $repo $app`
         Sys.iswindows()&&(command=Cmd(command;windows_hide=true))
         log=joinpath(one,"worker.log")
@@ -73,6 +76,10 @@ end
             @test data["nodes"]["count"]==4
             @test data["loads"]["force_stations"][1]["force"]==[0.,0.,-20.]
             @test data["spc"]["count"]==2
+            beam=IR.Serialization.deserialize(joinpath(one,"native.jls"))["PBARLs"]["2"]
+            @test beam["LIBRARY_CARD"]=="PBEAML"
+            @test beam["SECTION_METHOD"]=="finite_element"
+            @test beam["A"] ≈ 32 * 5 + 19 * 0.5
             runtime=IR.JSON.parsefile(joinpath(one,"runtime.json"))
             @test "ForwardDiff" in runtime["loaded_packages"]
             @test isempty(intersect(Set(runtime["loaded_packages"]),Set(["OpenJFEM","HTTP","VortexLattice","HDF5","KrylovKit"])))
