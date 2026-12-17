@@ -4,7 +4,10 @@ const source=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8'),versio
 assert.notEqual(version,'rib_aero_bay_mass_wrenches_pg_v2','Fixed runout section changes must advance the formulation token');
 const state={data:{nodes:{count:1},loads:{load_application_version:version},load_cases:[{id:1}]},modelSignature:'current',jobSignature:'current',values:{'output.solution':'101'}};
 const context={state,WingImportedAnalysis:require('../web/imported_analysis.js'),asF32:v=>Float32Array.from(v),asI32:v=>Int32Array.from(v),permute:v=>v,formSignature:()=>state.modelSignature,resultsHavePendingDrafts:()=>false,document:{querySelector:()=>null,getElementById:()=>null}};
+Object.assign(context,{WingResultDisplay:require('../web/result_display.js'),WingStressReportData:require('../web/stress_report_data.js'),
+ resultDisplayFactor:()=>1,eng:String});
 vm.createContext(context);
+vm.runInContext(source.slice(source.indexOf('function hasStaticDisplacement('),source.indexOf('function staticResultBasisAvailable(')),context);
 vm.runInContext(source.slice(source.indexOf('function decodeResultCase('),source.indexOf('/* --- Babylon scene')),context);
 vm.runInContext(source.slice(source.indexOf('function analysisValidity()'),source.indexOf('function sensitivityResultsAvailable()')),context);
 vm.runInContext(source.slice(source.indexOf('function activeShape()'),source.indexOf('function animating()')),context);
@@ -25,6 +28,11 @@ assert(!decode({imported_signature:'deck-b'},{node_count:1,imported_signature:'d
 // Fresh sensitivity jobs without explicit compatibility metadata use the same
 // formulation gate: identical parameters/topology permit historical mapping,
 // but the old internal runout constant must never report a current analysis.
+state.nodeIds=[291];
+state.results=decode({analysis_type:'SOL101',imported_signature:'deck-a',static:{disp:[-3,0,4],max_disp:5}},{node_count:1,imported_signature:'deck-a'});
+assert.equal(context.getDisplacementPeak().id,291);assert.equal(context.getDisplacementPeak().lines[0],'Max |u| 5 source units');checks++;
+state.results.analysis='SOL105';assert.equal(context.getDisplacementPeak(),null);checks++;
+state.results.analysis='SOL106';state.rfField={};assert.equal(context.getDisplacementPeak(),null);state.rfField=null;checks++;
 state.importedDeck=null;
 const controls=new Map();context.document.getElementById=id=>{if(!controls.has(id))controls.set(id,{replaceChildren(){},append(){}});return controls.get(id);};
 Object.assign(context,{clearSensitivityMap(){},refreshSensitivityMapCard(){},updateAnalysisValidity(){},WingSensitivityResults:{rankEffects:()=>[]},WingSensitivityMap:{fields:()=>[]}});

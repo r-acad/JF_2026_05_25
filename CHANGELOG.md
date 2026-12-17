@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Boxer startup and maximum displacement
+
+- Boxer now retries when a loopback port is busy or Windows denies the bind, including errors wrapped by the HTTP library. If the nearby ports are unavailable, Boxer lets the operating system choose a local port and opens the actual URL.
+- SOL101 and SOL106 show the maximum translation magnitude and GRID on the 3D model by default. Toggle **Label maximum displacement** under **FE Results / Deformed shape**. The marker follows the displayed shape while its value stays independent of magnification.
+
 ### Boxer analysis output formats
 
 - Choose HDF5, VTK, JFEM binary, Markdown report, model JSON and card inventory independently in Analysis for generated models and imported decks. Results JSON stays enabled for the viewer. Existing Studies and TOML settings retain their format choices.

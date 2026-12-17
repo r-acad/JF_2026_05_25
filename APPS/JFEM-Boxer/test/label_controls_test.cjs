@@ -4,6 +4,10 @@ const ribs='mesh-labels-ribs',stringers='mesh-labels-stringers',none='mesh-label
 const view=controls=>({controls,layers:{},camera:{target:[0,0,0],alpha:0,beta:1,radius:10},activeCase:1,workspace:{activeTab:'displaylabels',width:360,collapsed:false}});
 const document={getElementById:id=>[ribs,stringers,'show-rib-datums'].includes(id)?{type:'checkbox',defaultChecked:false}:null};
 let checks=0;
+const peak='show-max-displacement',peakDoc={getElementById:id=>id===peak?{type:'checkbox',defaultChecked:true}:null};
+assert.equal(W.completeView(view({}),peakDoc).controls[peak],true);
+assert.equal(W.completeView(view({[peak]:false}),peakDoc).controls[peak],false);
+assert.throws(()=>W.validateView(view({[peak]:1})),/checkbox/);checks+=3;
 for(const [selected,expected]of [[none,[false,false]],[ribs,[true,false]],[stringers,[false,true]],[both,[true,true]]]){
  const saved=view(Object.fromEntries([none,ribs,stringers,both].map(id=>[id,id===selected])));
  const parsed=W.parse(JSON.stringify({format:W.FORMAT,version:W.VERSION,parameters:{},references:[],view:saved})).data.view;

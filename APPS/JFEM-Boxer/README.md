@@ -1062,6 +1062,13 @@ SOL106 and follower-load ULTIMATE views show proportional estimates. Equilibrium
 at the ultimate loading requires a separate solution. Partial results retain
 their solved load fraction. The solver report records the original analysis.
 
+For SOL101 and SOL106, **Results / FE Results / Deformed shape / Label maximum
+displacement** marks the GRID with the largest translation magnitude. The
+marker follows the animated or magnified shape. The value follows the selected
+LIMIT or ULTIMATE basis and ignores visual magnification. An exact tie uses the
+first GRID in mesh order. Zero translation has no marker. The option starts
+enabled and the Study remembers your choice.
+
 SOL105 retains its raw eigenvalue λ, which multiplies the complete analyzed
 LIMIT preload. Results also shows **Buckling-policy RF = λ / policy factor**;
 the policy does not change the eigensolver, root ordering or raw sensitivities.
@@ -2438,8 +2445,11 @@ can occur when the app starts or a new calculation is requested; the running app
 and workers retain compiled methods. All apps use the same package versions,
 source tree and features in either mode.
 
-The app opens a browser at `http://127.0.0.1:8080`. If the browser does not open,
-visit that address manually. It is a local desktop web app, not a hosted service.
+Boxer listens only on `127.0.0.1` and starts with port 8080. If that port is
+busy or reserved, it tries up to 20 neighboring ports and then asks the
+operating system for an available port. Use `--port 0` for automatic selection
+from the start. If the browser does not open, use the actual web app URL
+printed in the terminal.
 Keep its terminal open while using it. Stop the server with Ctrl+C in that terminal.
 
 After central setup, use this app's operating-system folders:

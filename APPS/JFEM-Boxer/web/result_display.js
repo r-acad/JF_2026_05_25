@@ -38,6 +38,20 @@
    byId:contour.byId&&new Map(Array.from(contour.ids,(id,i)=>[id,values[i]]))};
   scaledContours.set(contour,{factor,contour:scaled});return scaled;
  }
+ // Displacements are immutable for a decoded result. Scan only once, even
+ // during animation. Use the first GRID in mesh order for an exact tie.
+ const peakTranslations=new WeakMap();
+ function peakTranslation(disp){
+  if(peakTranslations.has(disp))return peakTranslations.get(disp);
+  let index=-1,maximum=0;
+  for(let i=0;i<disp.length;i+=3){
+   const magnitude=Math.hypot(disp[i],disp[i+1],disp[i+2]);
+   if(magnitude>maximum&&Number.isFinite(magnitude)){index=i/3;maximum=magnitude;}
+  }
+  const peak=index<0?null:{index,maximum};
+  peakTranslations.set(disp,peak);
+  return peak;
+ }
  function peakProperties(shape,nodeIds,elements){
   let maximum=-Infinity;const magnitudes=[];
   for(let i=0;i<nodeIds.length;i++){const value=Math.hypot(shape[3*i],shape[3*i+1],shape[3*i+2]);magnitudes.push(value);if(Number.isFinite(value))maximum=Math.max(maximum,value);}
@@ -66,5 +80,5 @@
     'λ multiplies the solved preload. The displayed factor is λ × the case load multiplier, relative to the base case at multiplier 1. It includes the combined aerodynamic or prescribed loads and inertial loads present in that case; it is not aircraft g.'};
  }
  function bucklingHelp(){return 'λ is the linear buckling eigenvalue multiplying the solved static preload: (K + λ Kg) φ = 0. For generated cases, × base-case preload = λ × the case load multiplier; the base case has multiplier 1. Example: λ = 2.7367 and case multiplier 1.5 give 4.10505 × base-case preload. This scales the complete selected load pattern, including aerodynamic/prescribed forces, moments and inertial loads present in the preload, not aerodynamic loads alone or aircraft g. Imported decks use × source-deck preload = λ, because their deck already defines the load scaling. Each mode shape is normalized and has arbitrary amplitude; its displacement is not the physical deflection at buckling. Linear buckling predicts an idealized instability and does not include postbuckling or imperfection effects.';}
- return{staticShape,stressContour,stressUnit,stressValue,stressText,stressSummary,stressRecord,peakProperties,peakDescription,buckling,bucklingHelp};
+ return{staticShape,stressContour,stressUnit,stressValue,stressText,stressSummary,stressRecord,peakTranslation,peakProperties,peakDescription,buckling,bucklingHelp};
 });

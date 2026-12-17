@@ -1,6 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),R=require('../web/result_display.js');let checks=0;
 const eq=(a,b)=>{assert.deepEqual(a,b);checks++;};
+eq(R.peakTranslation(new Float32Array([0,-4,0,3,0,-4,0,5,0])),{index:1,maximum:5});
+eq(R.peakTranslation(new Float32Array(9)),null);
+eq(R.peakTranslation(new Float32Array([-8,0,0,0,0,3])),{index:0,maximum:8});
 eq(R.stressUnit('Pa'),{unit:'MPa',factor:1e-6});eq(R.stressUnit('Pa / m'),{unit:'MPa / m',factor:1e-6});
 eq(R.stressUnit('GPa / m'),{unit:'MPa / m',factor:1e3});eq(R.stressUnit('kPa'),{unit:'MPa',factor:1e-3});
 for(const unit of ['MPa','MPa / m','N','N m','m','dimensionless','m / Pa','source stress units',''])eq(R.stressUnit(unit),{unit,factor:1});

@@ -5667,7 +5667,7 @@ function initScene(initializedEngine = null) {
   });
   if (typeof WingAnnotations !== "undefined") {
     state.annotations = WingAnnotations.create({ scene, camera: state.camera, engine: state.engine, canvas,
-      getState: () => state, getPositions: currentPositions });
+      getState: () => state, getPositions: currentPositions, getDisplacementPeak });
   }
   if (typeof WingReference !== "undefined") {
     let referenceDefinition="[]";
@@ -7278,6 +7278,20 @@ function syncComparisonVisibility() {
   }
 }
 
+function hasStaticDisplacement(result) {
+  return !!result?.static && result.matches && result.available !== false &&
+    [101,106].includes(WingStressReportData.analysisNumber(result));
+}
+function getDisplacementPeak() {
+  const r = state.results;
+  if (state.activeMode >= 0 || state.sensitivityMap || state.rfField || !hasStaticDisplacement(r)) return null;
+  const peak = WingResultDisplay.peakTranslation(r.static.disp);
+  if (!peak || peak.index >= state.nodeIds.length) return null;
+  const unit = state.diskResults || state.importedDeck ? "source units" : "m";
+  const value = peak.maximum * resultDisplayFactor(r);
+  const id = state.nodeIds[peak.index];
+  return { index:peak.index, id, value, lines:["Max |u| " + eng(value,6) + " " + unit, "GRID " + id] };
+}
 function staticResultBasisAvailable(result){
   if(!result?.static||result.available===false||result.historical||Math.abs((result.loadScale??1)-1)>1e-12)return false;
   const sol=WingStressReportData.analysisNumber(result);
@@ -7828,6 +7842,7 @@ function showResults() {
   syncResultBasis();renderResultSummary();
 
   const haveShape = r.available !== false && r.matches && (r.modes.length > 0 || r.static);
+  document.getElementById("max-displacement-control").hidden = !hasStaticDisplacement(r);
   document.getElementById("result-controls").hidden = !haveShape;
   document.getElementById("mode-list-wrap").hidden = r.modes.length === 0;
   let compactHost=document.getElementById("buckling-compact-results");
@@ -9656,6 +9671,7 @@ function installPicking(canvas) {
 installPanels();
 document.getElementById("show-panels").onchange=event=>{setPanelDisplay(event.target.checked);markStudyViewModified();};
 document.getElementById("show-panel-ids").onchange=()=>{state.annotations?.invalidate();markStudyViewModified();};
+document.getElementById("show-max-displacement").onchange=()=>{state.annotations?.invalidate();markStudyViewModified();};
 installWorkspaceNavigation();
 installPaneResize();
 document.getElementById("btn-study-notes").onclick=()=>{activateWorkspaceTab("summary");document.getElementById("study-note").focus();document.getElementById("study-notes-panel").scrollIntoView({block:"nearest"});};

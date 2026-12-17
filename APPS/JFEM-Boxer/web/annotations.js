@@ -267,6 +267,7 @@
       const showForceValues=!!control("show-support-force-values")?.checked,showMomentValues=!!control("show-support-moment-values")?.checked;
       const showReactions=showForceValues||showMomentValues;
       const showPloads = !!state.pressureDisplay?.hasLabels?.();
+      const showPeak = !!control("show-max-displacement")?.checked;
       const ploadWorld = showPloads && state.root?.computeWorldMatrix?.();
       const showCoordinates=!!control('show-coordinate-labels')?.checked;
       const showGlobalAxes=!!control('show-global-axis-labels')?.checked;
@@ -280,7 +281,7 @@
       const occluders = opaqueOccluders(scene);
       const occluderKey = occluders.map((mesh) => mesh.uniqueId + ":" + Array.from(mesh.computeWorldMatrix().m).join(",")).join(";");
       const key = [width, height, showNodes, showElements, showRibs, showStringers, showPanels, showForceValues,showMomentValues,showCoordinates,showGlobalAxes,showRbe3Dofs,showSprings,showActuators,showMaterialAxes,state.selectedCoordinate, size, state.selectedElement,
-        showPloads, ploadWorld?.m, occluderKey, ...scene.getTransformMatrix().m, ...Array.from(state.layers, ([, layer]) => +layer.visible)].join("|");
+        showPeak, showPloads, ploadWorld?.m, occluderKey, ...scene.getTransformMatrix().m, ...Array.from(state.layers, ([, layer]) => +layer.visible)].join("|");
       const now = performance.now();
       if (!force && (!dirty && key === lastKey && state.data === lastData && positions === lastPositions || now - lastTime < 30)) return;
       lastTime = now; lastKey = key; lastData = state.data; lastPositions = positions; dirty = false;
@@ -327,6 +328,22 @@
         const w = Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width))) + 10, lineHeight=size+(picked?5:3),firstHeight=size+(picked?12:7),h=firstHeight+(lines.length-1)*lineHeight;
         const rectAt = (x, y) => ({ x: Math.max(2, Math.min(width - w - 2, x)), y: Math.max(2, Math.min(height - h - 2, y)), w, h });
         let rect = rectAt(point.x + 5, point.y - h - 3);
+        if (candidate?.kind === "peak") {
+          // Leave the actual GRID visible. Prefer the side with room for
+          // the full value, avoiding a coincident selection where possible.
+          const right=point.x+22, left=point.x-w-22, above=point.y-h-18, below=point.y+18;
+          const xs=right+w+2<=width?[right,left]:[left,right];
+          const ys=above>=2?[above,below]:[below,above];
+          const choices=xs.flatMap(x=>ys.map(y=>rectAt(x,y)));
+          rect=choices.find(box=>!occupied(box))||choices[0];
+          const endX=Math.max(rect.x,Math.min(rect.x+w,point.x));
+          const endY=Math.max(rect.y,Math.min(rect.y+h,point.y));
+          ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(endX,endY);
+          ctx.strokeStyle="#181409";ctx.lineWidth=4;ctx.stroke();
+          ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+          ctx.beginPath();ctx.arc(point.x,point.y,5,0,Math.PI*2);
+          ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#181409";ctx.stroke();
+        }
         if (!picked && occupied(rect)) {
           if (candidate?.kind !== "pload") return false;
           // With arrows off, pressure and force share a face centre, and the
@@ -344,7 +361,7 @@
           if (!rect) return false;
         }
         // Reference axes and load overlays can originate inside a closed shell.
-        if (candidate && !['coordinate','global-axis','pload'].includes(candidate.kind) && depthIndex().isOccluded(candidate, point)) { if (!picked) stats.occluded++; return false; }
+        if (candidate && !['coordinate','global-axis','pload','peak'].includes(candidate.kind) && depthIndex().isOccluded(candidate, point)) { if (!picked) stats.occluded++; return false; }
         occupied({ x: rect.x - 2, y: rect.y - 2, w: rect.w + 4, h: rect.h + 4 }, true);
         ctx.fillStyle = picked ? "#251d08" : "#08121ee8"; ctx.fillRect(rect.x, rect.y, w, h);
         ctx.strokeStyle = color; ctx.lineWidth = picked ? 2 : .65; ctx.strokeRect(rect.x, rect.y, w, h);
@@ -406,6 +423,15 @@
       let coordinateSelected=false;
       if(pickedCoordinate){const point=project(pickedCoordinate.point);if(point)coordinateSelected=badge(pickedCoordinate.text,point,COLORS.selected,true,pickedCoordinate);}
       const coordinateGroups=showCoordinates?WingModelEntities.coordinateLabelGroups(coordinateLabels):[];
+      const peak = showPeak && options.getDisplacementPeak?.();
+      if (peak) {
+        const i = 3 * peak.index;
+        const point = project([positions[i], positions[i+1], positions[i+2]]);
+        if (point && point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height) {
+          badge(peak.lines[0], point, "#ffdc62", true, {kind:"peak",lines:peak.lines});
+          stats.displacementPeak = { ...peak, ...point };
+        }
+      }
       // The load display supplies global quantities first. Reserve their space before
       // placing individual face values and ordinary depth-sorted annotations.
       if (showPloads) {

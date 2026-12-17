@@ -1061,21 +1061,58 @@ function open_browser(url::AbstractString)
     return nothing
 end
 
-function _start_app_server(router, port::Int)
-    for p in port:port+20
+# HTTP 2 can wrap a failed bind in ConnectError -> Reseau OpError ->
+# SystemError. Check the operation and numeric code, independent of OS locale.
+function _listener_port_failure(err)
+    if err isa HTTP.ConnectError
+        err = err.cause
+        hasproperty(err, :err) && (err = err.err)
+    end
+    err isa HTTP.AddressInUseError && return "already in use"
+    if err isa Base.SystemError && err.prefix in ("bind", "listen")
+        # Reseau translates Winsock errors to the platform's libc codes.
+        err.errnum == Base.Libc.EADDRINUSE && return "already in use"
+        err.errnum in (Base.Libc.EACCES, Base.Libc.EPERM) && return "blocked or reserved by the operating system"
+    elseif err isa Base.IOError && (startswith(err.msg, "bind") || startswith(err.msg, "listen"))
+        err.code == Base.UV_EADDRINUSE && return "already in use"
+        err.code in (Base.UV_EACCES, Base.UV_EPERM) && return "blocked or reserved by the operating system"
+    end
+    return nothing
+end
+
+function _start_app_server(router, port::Int; serve=HTTP.serve!)
+    0 <= port <= 65535 || throw(ArgumentError("--port must be between 0 and 65535. Use 0 for automatic selection."))
+    host = "127.0.0.1"
+    # Keep the preferred port and its 20 neighbours. An excluded range on
+    # Windows can cover all of them. Bind port zero directly to avoid a race
+    # between probing a free port and starting the real server.
+    last_port = min(port + 20, 65535)
+    candidates = port == 0 ? [0] : [port:last_port; 0]
+    for p in candidates
+        if p == 0
+            _startup_stage("Starting the local HTTP listener on an automatically selected port at $host")
+        elseif p == port
+            _startup_stage("Starting the local HTTP listener at http://$host:$p/")
+        end
         try
-            _startup_stage("Starting the local HTTP listener at http://127.0.0.1:$p/")
             # Embedded study results can exceed HTTP 2's default 64 MiB cap.
             # Keep local uploads and file-picker requests without size or
             # inactivity limits, as in the previous application server.
-            return HTTP.serve!(router, "127.0.0.1", p;
+            return serve(router, host, p;
                 max_body_bytes=0, read_timeout=0)
         catch e
-            (e isa Base.IOError || e isa HTTP.AddressInUseError) || rethrow()
-            @info "port busy, trying the next one" port = p
+            reason = _listener_port_failure(e)
+            reason === nothing && rethrow()
+            if p == 0
+                tried = port == 0 ? "automatic port selection" : "ports $port through $last_port and automatic port selection"
+                error("JFEM-Boxer could not listen on $host after trying $tried. " *
+                      "The last port was $reason. Check local network permissions for Julia or choose another port with --port. " *
+                      sprint(showerror, e))
+            elseif p == port
+                @info "Local port $port is $reason. Trying another loopback port."
+            end
         end
     end
-    error("no free port in the range $port to $(port+20)")
 end
 
 """

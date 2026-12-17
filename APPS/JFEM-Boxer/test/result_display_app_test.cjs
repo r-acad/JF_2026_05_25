@@ -44,6 +44,39 @@ try{
   window.choose=name=>{state.contourIdx=contourOptions().findIndex(c=>c.name===name);document.getElementById('contour-select').value=String(state.contourIdx);applyContour();};
   installResult();return{nodes:state.nodeIds.length,shell:shell.id,bar:bar.id,peaks:testPeakIndices.map(i=>state.nodeIds[i])};
  });
+ const peaks=await page.evaluate(()=>{
+  const toggle=document.getElementById('show-max-displacement');
+  const read=()=>{state.scene.render();state.annotations.render(true);return state.annotations.stats.displacementPeak||null;};
+  const install=(solution,index)=>{
+   const disp=new Float32Array(3*state.nodeIds.length);
+   disp.set([0,.003,-.004],index*3);
+   disp.set([-.0045,0,0],(index===0?1:0)*3);
+   const raw={...testRaw,analysis_type:'SOL'+solution,mode_kind:'none',modes:[],
+    static:{disp:new Uint8Array(disp.buffer),max_disp:.005},convergence:{converged:true,full_load:true}};
+   state.results=decodeResultCase(raw,raw,state.modelSignature);
+   state.resultCases=new Map([[state.activeCase,state.results]]);
+   showResults();return read();
+  };
+  const modal=read(),defaultOn=toggle.checked;
+  const first=install(101,testPeakIndices[0]);
+  toggle.click();const off=read();toggle.click();
+  setRealScale(true);const real=read();
+  const second=install(106,testPeakIndices[1]);
+  const basis=document.getElementById('result-basis');basis.value='ultimate';refreshResultBasis();
+  const ultimate=read(),factor=resultDisplayFactor();
+  basis.value='limit';refreshResultBasis();
+  state.results.matches=false;state.annotations.invalidate();const mismatch=read();
+  state.results.matches=true;applyDeformation();read();
+  return {modal,defaultOn,first,off,real,second,ultimate,factor,mismatch};
+ });
+ assert(peaks.defaultOn);assert.equal(peaks.modal,null);assert.equal(peaks.off,null);assert.equal(peaks.mismatch,null);
+ assert.equal(peaks.first.id,metadata.peaks[0]);assert.equal(peaks.second.id,metadata.peaks[1]);
+ assert(Math.abs(peaks.first.value-.005)<1e-8);assert.equal(peaks.real.value,peaks.first.value);
+ assert(Math.hypot(peaks.real.x-peaks.first.x,peaks.real.y-peaks.first.y)>1);
+ assert.equal(peaks.ultimate.value,peaks.second.value*peaks.factor);
+ await page.screenshot({path:path.join(out,'maximum-displacement.png')});
+ await page.evaluate(()=>{installResult();state.annotations.render(true);});
+ checks.push('Maximum displacement follows the active static GRID and basis, independent of magnification and hidden for modes or mismatches');
  for(const source of ['jfem','sensitivity_baseline']){
   assert(await page.evaluate(source=>installResult(source),source));const row=await page.locator('#mode-0').innerText(),title=await page.locator('#mode-0').getAttribute('title');
   assert.match(row,/6 × base case preload/);assert.match(title,/λ = 3; case load multiplier = 2/);assert.match(title,/inertial loads/);
