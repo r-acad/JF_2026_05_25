@@ -27,7 +27,7 @@
  function generated(doc){
   const row=key=>doc.getElementById('row-'+key),host=id=>doc.getElementById(id);
   const mesh=host('group-mesh');
-  group(doc,mesh,'mesh-structural-fields','Structural subdivisions',['mesh.elements_between_ribs','mesh.elements_between_stringers','mesh.elements_spar_height','mesh.elements_stringer_height','leading_edge.chord_elements'].map(row));
+  group(doc,mesh,'mesh-structural-fields','Structural subdivisions',['mesh.elements_between_ribs','mesh.span_refinement','mesh.elements_between_stringers','mesh.elements_spar_height','mesh.elements_stringer_height','leading_edge.chord_elements'].map(row));
   group(doc,mesh,'mesh-aero-fields','Aerodynamic loft sampling',[row('mesh.aero_chord_points')]);
   const fuel=host('group-fuel-tank'),density=row('fuel.density');
   if(fuel&&density){const parameters=fuel.querySelector('.drawing-parameters')||fuel;parameters.append(density);const weights=host('group-weights');if(weights&&!Array.from(weights.querySelectorAll('.row')).some(el=>!el.hidden))weights.classList.add('ui-empty-group');}

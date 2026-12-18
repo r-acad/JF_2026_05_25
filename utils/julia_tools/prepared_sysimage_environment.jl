@@ -89,13 +89,22 @@ function _check_compat(project,entries,label)
     end
 end
 
+function _local_package_paths(root)
+    sources=get(TOML.parsefile(_project_file(root)),"sources",Dict())
+    paths=[abspath(root)]
+    for source in values(sources)
+        haskey(source,"path") && push!(paths,abspath(root,source["path"]))
+    end
+    return paths
+end
+
 """Write an isolated Project/Manifest with locked packages and local application paths.
 
 Both original environments are read only. `preferences` and `preference_packages`
 are the effective name=>values and name=>UUID dictionaries from image provenance.
 """
 function prepare_environment(root,prepared,destination;preferences=Dict(),preference_packages=Dict(),
-        local_packages=[root,joinpath(root,"APPS","JFEM-Boxer")])
+        local_packages=_local_package_paths(root))
     root=realpath(root); prepared=isfile(prepared) ? dirname(abspath(prepared)) : realpath(prepared)
     destination=abspath(destination)
     if isdir(destination)

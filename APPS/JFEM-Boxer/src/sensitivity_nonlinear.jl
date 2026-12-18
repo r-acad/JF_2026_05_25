@@ -5,13 +5,103 @@
 # energy-consistent shell route uses its actual energy Hessian. Neither route
 # needs finite-difference samples or additional forward equilibrium solves.
 
-function sensitivity_nonlinear_supported_model(native,model,objective)
+# A zero prestress can hide a missing element in a matrix replay check.
+# Match the actual line-element inventory, including the two engine CBARs
+# and tube CRODs that Boxer writes separately from the design groups.
+function sensitivity_nonlinear_members(model,wing)
+    rods=Int[];beams=Int[]
+    if wing===nothing
+        isempty(get(model,"CRODs",Dict()))||throw(ArgumentError("SOL106 sensitivities require registered Boxer tube stays for CRODs"))
+        return (;rods,beams)
+    end
+    bars=Int[e for gr in wing.groups if gr.kind===:bar for e in gr.eids]
+    design=Set(g.pid for g in wing.groups)
+    function check_member(record,eid,ends,rod)
+        family=rod ? "CROD" : "CBAR"
+        el=get(get(model,family*"s",Dict()),string(eid),nothing)
+        pid=record["pid"];mid=record["mid"]
+        el!==nothing && el["ID"]==eid && el["PID"]==pid &&
+            (el["GA"],el["GB"])==(wing.node_ids[ends[1]],wing.node_ids[ends[2]]) ||
+            throw(ArgumentError("SOL106 $family $eid does not match the generated attachment"))
+        pid in design && throw(ArgumentError("Attachment $family $eid shares sizing property $pid"))
+        prop=get(get(model,rod ? "PRODs" : "PBARLs",Dict()),string(pid),nothing)
+        mat=get(get(model,"MATs",Dict()),string(mid),nothing)
+        matches(x,y)=isfinite(x)&&x>0&&isapprox(x,y;rtol=1e-10)
+        prop!==nothing && mat!==nothing && prop["MID"]==mid && matches(mat["E"],record["E"]) &&
+            iszero(get(prop,"NSM",0.)) || throw(ArgumentError("Invalid fixed material or property for $family $eid"))
+        if rod
+            get(prop,"TYPE","")=="PROD" && matches(prop["A"],record["area_m2"]) && iszero(prop["J"]) ||
+                throw(ArgumentError("SOL106 CROD $eid must be the fixed axial-only tube stay"))
+            push!(rods,eid)
+        else
+            get(prop,"TYPE","")=="PBAR" && !haskey(prop,"STATIONS") && matches(mat["G"],record["G"]) &&
+                all(k->matches(prop[k],record[k]),("A","I1","I2","J")) &&
+                all(k->iszero(get(prop,k,0.)),("I12","K1","K2")) &&
+                all(k->iszero(get(el,k,0)),("PA","PB","WA","WB")) ||
+                throw(ArgumentError("SOL106 engine CBAR $eid requires the generated unreleased, unoffset PBAR"))
+            push!(beams,eid)
+        end
+    end
+    if !is_imported_model(wing)
+        for stay in movable_tube_stays(wing)
+            check_member(stay,stay["eid"],stay["nodes"],true)
+        end
+        for engine in engine_records(wing)
+            nodes=engine["beam_nodes"]
+            for (i,eid) in enumerate(engine["beam_eids"])
+                check_member(engine,eid,(nodes[i],nodes[i+1]),false)
+            end
+        end
+    end
+    append!(bars,beams)
+    for (family,ids) in (("CBARs",bars),("CRODs",rods))
+        actual=get(model,family,Dict())
+        length(ids)==length(actual) && allunique(ids) && all(e->haskey(actual,string(e)),ids) ||
+            throw(ArgumentError("SOL106 sensitivity requires every native $family element to be registered exactly once"))
+    end
+    (;rods,beams)
+end
+
+# These sections have no design columns, but their preload varies with the
+# state. Return G and d(G(u)u)/du in physical analysis DOFs before MPC reduction.
+function sensitivity_nonlinear_stay(native,op,eid,state)
+    S=native.Solver;rod=op.model["CRODs"][string(eid)]
+    prop=op.model["PRODs"][string(rod["PID"])]
+    mat=op.model["MATs"][string(prop["MID"])]
+    a,b=rod["GA"],rod["GB"]
+    rd=S._rod_local_frame_and_transform(op.id_map[a],op.id_map[b],op.X,op.node_R)
+    rd===nothing&&throw(ArgumentError("Degenerate tube stay CROD $eid"))
+    T=rd.T12;ue=state[rd.dofs];ul=T*ue
+    EA_L=mat["E"]*prop["A"]/rd.L
+    P=EA_L*(ul[7]-ul[1]);dP=EA_L*(T[7,:]-T[1,:])
+    unit=T'*S.FEM.geometric_stiffness_rod(rd.L,1.)*T
+    G=P*unit
+    (;dofs=rd.dofs,G,J=G+(unit*ue)*dP')
+end
+
+function sensitivity_nonlinear_engine_beam(native,op,eid,state)
+    S=native.Solver
+    bd=S._get_beam_element_data(eid,op.model,op.id_map,op.X,op.node_R,Dict("active_load_id"=>op.load_id))
+    bd!==nothing && iszero(bd.fixed_end_load) || throw(ArgumentError("Missing or distributed-loaded engine CBAR $eid"))
+    T=bd.T12;ul=T*state[bd.dofs]
+    # For the registered prismatic PBAR the whole geometric kernel is linear
+    # in the six elastic section resultants, including bending and torsion.
+    radius2=(bd.Iy+bd.Iz)/bd.A
+    kg(force)=S.FEM.geometric_stiffness_frame3d(bd.L,force,radius2)
+    G=kg(bd.Ke_loc*ul);J=copy(G)
+    for j in 1:12
+        J[:,j].+=kg(view(bd.Ke_loc,:,j))*ul
+    end
+    (;dofs=bd.dofs,G=T'*G*T,J=T'*J*T)
+end
+
+function sensitivity_nonlinear_supported_model(native,model,objective,wing=nothing)
     objective["type"]=="displacement"||throw(ArgumentError("SOL106 analytic sensitivity currently supports final-load displacement only; nonlinear stress recovery is not differentiated"))
     method=lowercase(string(get(model,"PARAM_NLMETHOD","auto")))
     method in ("auto","legacy","legacy_geometric","","formal","green_lagrange","formal_shell_green_lagrange","formal_shell_von_karman","formal_von_karman","formal_shell_vk")||throw(ArgumentError("Unsupported SOL106 nonlinear formulation for analytic sensitivity: $method"))
     # Fixed linear CBUSH/PBUSH actuators contribute to K and its true residual
     # Jacobian. They have no geometric prestress term and are not sizing fields.
-    for family in ("CSOLIDs","CBEAMs","CRODs","CONRODs","CELAS1s","CELAS2s")
+    for family in ("CSOLIDs","CBEAMs","CTUBEs","CONRODs","CELAS1s","CELAS2s")
         isempty(get(model,family,Dict()))||throw(ArgumentError("SOL106 analytic residual replay does not support $family"))
     end
     any(!isempty(get(model,key,Any[])) for key in ("SPCDs",))&&throw(ArgumentError("SOL106 sensitivities require homogeneous supports"))
@@ -28,7 +118,7 @@ function sensitivity_nonlinear_supported_model(native,model,objective)
         any(uppercase(String(get(row,"FLLW","")))=="ROT"&&!iszero(get(scales,Int(row["SID"]),0.)) for row in get(model,"FORCEs",Any[]))&&
             throw(ArgumentError("SOL106 follower-load adjoints are not implemented; choose fixed-direction loads"))
     end
-    nothing
+    sensitivity_nonlinear_members(model,wing)
 end
 
 function sensitivity_nonlinear_convergence(sub)
@@ -56,7 +146,7 @@ end
 function sensitivity_nonlinear_context(native,forward,wing,objective;analytic=true,progress=(_)->nothing,cancelled=()->false,context_only=false)
     analytic||throw(ArgumentError("SOL106 sensitivity requires analytic derivatives; operator differences are not supported"))
     Int(forward["sol_type"])==106||error("Nonlinear adjoint requires actual SOL106 forward results")
-    sensitivity_nonlinear_supported_model(native,forward["model"],objective)
+    members=sensitivity_nonlinear_supported_model(native,forward["model"],objective,wing)
     sub=only(forward["subcases"]);info,coefficient=sensitivity_nonlinear_convergence(sub)
     op=sensitivity_assemble(native,deepcopy(forward["model"]);solution=106,analytic=true)
     expected_shells=Set(eid for gr in wing.groups if gr.kind!==:bar for eid in gr.eids)
@@ -111,6 +201,13 @@ function sensitivity_nonlinear_context(native,forward,wing,objective;analytic=tr
                 J .+= (unit*ue)*transpose(vec(bar.force_gradient[component,:]))
             end
             add!(bar.dofs,bar.Kg,J)
+        end
+    end
+    for (ids,replay) in ((members.rods,sensitivity_nonlinear_stay),(members.beams,sensitivity_nonlinear_engine_beam))
+        for eid in ids
+            cancelled()&&error("Sensitivity study cancelled")
+            member=replay(native,op,eid,expanded)
+            add!(member.dofs,member.G,member.J)
         end
     end
     Gphysical=sparse(ii,jj,gv,op.ndof,op.ndof)
@@ -240,6 +337,14 @@ function sensitivity_nonlinear_derivative(native,context,wing,d;cancelled=()->fa
     imported&&imported_derivative_coverage(wing,d)
     directions=imported ? d["directions"] : sensitivity_analytic_property_directions(wing,d)
     isempty(directions)&&error("Selected property controls no active element")
+    if !imported
+        active=Set(gr.pid for gr in wing.groups)
+        all(pid->pid in active,keys(directions)) && all(pid->pid in active,get(d,"pids",Int[])) ||
+            throw(ArgumentError("SOL106 sizing accepts only active wing properties. Tube stays and engine beams are fixed."))
+        for direction in values(directions)
+            isempty(get(direction,"unsupported_reason",""))||throw(ArgumentError(direction["unsupported_reason"]))
+        end
+    end
     if imported
         # Imported body-load derivatives need their own card-preserving tangent.
         any(!isempty(get(op.model,key,Any[])) for key in ("GRAVs","ACCELs","ACCEL1s","RFORCEs"))&&

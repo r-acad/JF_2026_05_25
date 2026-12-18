@@ -20,6 +20,39 @@
  const scope=(mode,key)=>['von_mises','principal_strain'].includes(mode)?'material:P'+key:mode+':'+key;
  const materialRegionScope=raw=>'material_region:'+raw.key+':P'+Number(raw.pid);
  const materialRegions=input=>Array.isArray(input?.materialRegions)?input.materialRegions:[];
+ const attachmentChecks=input=>Array.isArray(input?.attachmentChecks)?input.attachmentChecks:[];
+ const checkNames={stay_strength:'Axial strength',stay_buckling:'Euler buckling',mount_force:'Mount force',mount_moment:'Mount moment'};
+ const attachmentModes=a=>a.kind==='tube'?['stay_strength','stay_buckling']:['mount_force','mount_moment'];
+ // Hardware has its own recovery and limits. It must not be assigned to any
+ // adjacent shell or beam PID. Keep every selected physical case auditable.
+ function attachmentReport(input,cases,groups){
+  const checks=attachmentChecks(input);if(!checks.length)return null;
+  const rows=[];
+  for(const a of checks)for(const mode of attachmentModes(a)){
+   const byCase=new Map();
+   for(const r of groups.get(scope(mode,a.eid))||[]){
+    if(r.failure_mode!==mode)continue;
+    const key=String(r.case_key??(String(r.case_id)+':default'));
+    byCase.set(key,byCase.has(key)?null:r);
+   }
+   for(const c of cases.included){
+    const r=byCase.get(c.caseKey),details=r?.details,noDemand=r?.no_demand===true;
+    const complete=r?.status==='ok'&&finite(details?.demand)&&finite(details?.limit)&&details.limit>0&&
+     finite(r.assessment_factor)&&r.assessment_factor>0&&(noDemand||finite(r.raw_RF)&&r.raw_RF>0);
+    rows.push({eid:a.eid,label:a.label,mode,check:checkNames[mode],caseKey:c.caseKey,caseLabel:c.label,solution:c.solution,
+     complete,reason:complete?'':r===null?'Duplicate native results.':r?.reason||'Missing native attachment result. Rerun the analysis with the current solver.',
+     demand:details?.demand,limit:details?.limit,units:details?.units,factor:r?.assessment_factor,
+     noDemand:complete&&noDemand,reserveFactor:complete&&!noDemand?r.raw_RF:null});
+   }
+  }
+  // Keep failed checks and missing recoveries visible ahead of passing rows.
+  const rank=r=>!r.complete?1:r.reserveFactor!==null&&r.reserveFactor<1?0:2;
+  rows.sort((a,b)=>rank(a)-rank(b)||(a.reserveFactor??Infinity)-(b.reserveFactor??Infinity));
+  const count=rows.filter(r=>r.complete).length,failed=rows.filter(r=>rank(r)===0).length;
+  const total=2*checks.length*(cases.included.length+cases.missing.length+cases.excluded.filter(c=>c.relevant).length);
+  return{rows,complete:cases.complete&&count===total&&count>0,recovered:count,total,failed,
+   critical:rows.find(r=>finite(r.reserveFactor))||null};
+ }
  const rowScope=(mode,row)=>mode==='material_regions'?row.nativePhysicalScope:scope(mode,['von_mises','principal_strain'].includes(mode)?row.pid:row.panelKey);
  function metadata(input,mode){const d=component.MODES[mode];return d?(input.componentBuckling?.[d.collection]||[]).filter(r=>r.kind===d.kind):(input[collections[mode]]||[]);}
  function changedProperties(input,prior){
@@ -32,6 +65,7 @@
   const full={incremental:false,replaceScopes:null,response_ids:null};
   if(!previous?.nativeBackend||!prior||!input.estimated||input.meshIdentity!==prior.meshIdentity||input.studyEpoch!==prior.studyEpoch||input.failureMode!==prior.failureMode||['caseId','method','percentile'].some(k=>(input[k]??null)!==(prior[k]??null))||json(input.expectedCases)!==json(prior.expectedCases)||json(input.assessmentPolicy)!==json(prior.assessmentPolicy)||json(input.assessmentPolicyWarnings)!==json(prior.assessmentPolicyWarnings))return full;
   const oldReports=input.failureMode==='minimum_rf'?criteria:{[input.failureMode]:previous};if(!oldReports)return full;
+  if(input.failureMode==='minimum_rf'&&json(attachmentChecks(input))!==json(attachmentChecks(prior)))return full;
   const regional=materialRegions(input),oldRegional=materialRegions(prior),oldRegions=new Map(oldRegional.map(raw=>[materialRegionScope(raw),raw]));
   if(regional.length!==oldRegional.length||regional.some(raw=>!oldRegions.has(materialRegionScope(raw))||!incremental.equivalent(raw,oldRegions.get(materialRegionScope(raw)))))return full;
   if(regional.length&&!oldReports.material_regions){
@@ -48,6 +82,10 @@
    const globalChanged=mode==='euler_column'?input.eulerFixityCoefficient!==prior.eulerFixityCoefficient:mode==='skin_buckling'?input.skinFixityCoefficient!==prior.skinFixityCoefficient:input.componentFixities?.[mode]!==prior.componentFixities?.[mode];
    for(const row of rows)if(globalChanged||!incremental.equivalent(row,before.get(String(row.key)))||[...incremental.members(row,index)].some(pid=>changed.has(pid)))selected.add(scope(mode,row.key));
   }
+  // Re-evaluate the inexpensive attachment checks with each changed envelope.
+  // Their fixed-load recovery lives on connector EIDs outside property groups.
+  if(input.failureMode==='minimum_rf'&&selected.size)for(const a of attachmentChecks(input))
+   for(const mode of attachmentModes(a))selected.add(scope(mode,a.eid));
   const cases=data.caseList(input),response_ids=[...selected].flatMap(s=>cases.included.map(c=>s+':'+c.caseKey)),allScopes=new Set(Object.entries(oldReports).flatMap(([mode,r])=>(r.rows||[]).map(row=>rowScope(mode,row))));
   return{incremental:true,replaceScopes:[...selected],response_ids,reuse:!selected.size,changedPropertyIds:[...changed].filter(Number.isFinite).sort((a,b)=>a-b),counts:{affectedCriteria:selected.size,cachedCriteria:[...allScopes].filter(s=>!selected.has(s)).length,caseResponses:response_ids.length}};
  }
@@ -57,6 +95,7 @@
  function scopedInput(input,plan,{recoveryOnly=false}={}){
   if(!plan?.incremental)return input;
   const selected=new Set(plan.replaceScopes),index=minimum.modelIndex(input),needed=new Set();
+  for(const a of attachmentChecks(input))if(attachmentModes(a).some(mode=>selected.has(scope(mode,a.eid))))needed.add(Number(a.eid));
   for(const[pid,region]of index.properties)if(selected.has(scope('von_mises',pid)))for(const eid of region.elements)needed.add(eid);
   const selectedRegions=materialRegions(input).filter(raw=>selected.has(materialRegionScope(raw)));
   for(const raw of selectedRegions)for(const eid of raw.member_element_ids||[])needed.add(Number(eid));
@@ -177,6 +216,11 @@
    evaluatedRows+=freshRegions.length;reusedRows+=keptRegions.length;
   }
   const report=input.failureMode==='minimum_rf'?policy.annotate(minimum.build(input,reports),input):reports[input.failureMode||'von_mises'];
+  if(input.failureMode==='minimum_rf'&&attachmentChecks(input).length){
+   report.attachments=attachmentReport(input,cases,groups);
+   report.propertyComplete=report.complete;
+   report.complete=report.complete&&report.attachments.complete;
+  }
   report.materialRegions=reports.material_regions?.rows||[];
   report.nativeBackend=true;report.nativeRFVersion=packet.format||'jfem-native-rf-report-1';report.nativePostprocessingSeconds=packet.seconds??null;
   if(selected)report.incremental={properties:changedPropertyIds,evaluatedRows,reusedRows,modes:Object.fromEntries(Object.entries(reports).map(([mode,r])=>[mode,r.rows.length]))};

@@ -15,6 +15,15 @@ load cases, writes REFERENCE decks, launches the solver in this repository and
 displays structural results and property sensitivities.
 
 Open the [CASA C-212 course Study](examples/CASA_212/CASA_212.wingfem.json) through **Project > Open**. It contains the wing, structural properties and two maneuver cases used in the workshop. Create the FEM and run the analyses locally.
+
+The current example adds six lateral stays to the movable fittings of the
+flaps and aileron. Each rigid RBE2 constrains the three translations at a
+fitting relative to a cap on the same movable surface. The hinge axis remains
+free to rotate. These ideal ties add no mass or compliance. To reproduce
+the earlier workshop configuration, disable the six movable-side stays
+(`movable_lateral_stay`) in a separate Study and keep the box-side stays.
+Previously saved Studies retain their settings.
+
 The [Python sizing example](../../utils/python_client/README.md) demonstrates
 repeated property updates through a warm JFEM process.
 The solver log names the active numerical stage and reports elapsed time,
@@ -200,17 +209,40 @@ The front RBE3 connects the **beam midpoint / CG** directly to the
 one inboard and one outboard of the front attachment rib. Intermediate mesh
 nodes and the nominal cap node are excluded.
 The aft RBE3 connects the **aft beam end** to the corresponding two
-**lower front-spar-cap** nodes around the aft attachment rib, plus the
-existing lower-surface node on that rib nearest the specified x/c. Requested
-and actual x/c are available in Inspect. A target outside the box snaps to
-its nearest boundary node. Choose an interior attachment rib with an existing
-physical rib on either side; refining the mesh does not create extra mount nodes.
+**lower front-spar-cap** stations around the aft attachment rib, plus a
+patch of one, three or five lower nodes on that rib. The nearest node to the
+requested x/c is always included. Inspect shows the requested and actual x/c.
+A target outside the box snaps to the nearest boundary node.
+
+**Aft cap length (m)** sets the full length of each of the two lower cap
+contacts along BASIC Y. Zero retains point contact at the adjacent ribs.
+For example, 0.20 spans 100 mm inboard and outboard of each centre. Each
+contact must fit between the ribs on either side of its centre, so this
+option needs at least two physical ribs on each side of the aft attachment rib.
+It works with rigid and elastic mounts. Editing the length updates the engine
+preview on the existing mesh.
+
+Boxer integrates linear bar shape functions over the contact interval.
+The endpoints of any partially covered bar participate even when a GRID
+lies outside the interval. Each cap contact and the central lower rib patch
+contribute one unit of RBE3 weight. An RBE3 also transfers moments, so
+individual force fractions can differ from these interpolation weights.
+Use the actual fitting dimensions and compare several meshes when assessing
+local stresses. The contact length adds no fitting material or stiffness.
+
+Inspect the aft RBE3 for its **inboard and outboard pad variance ratios**.
+Each compares the spread of the supporting node weights along BASIC Y
+with the variance of a uniform contact of length L, equal to L²/12.
+A ratio of 1.15 means the nodal variance is 15% above the continuous
+value. Refine both sides of that contact and check how the stresses change.
+This ratio measures spatial resolution only.
 
 This is a **flexible beam with concentrated engine mass**: one CONM2 at the CG carries the mass
 and uniform slender-beam inertia, `Iyy = Izz = mass * length² / 12`, `Ixx = 0`.
 Two elastic CBAR segments join the CG to the beam ends. Their zero-density
-material avoids duplicating the CG mass. The CG and aft-end motions follow
-their wing RBE3 connections; the forward beam end is free. There are no
+material avoids duplicating the CG mass. The CG and aft end connect to the
+wing RBE3s directly for rigid mounts or through six-direction CBUSH elements
+for elastic mounts. The forward beam end is free. There are no
 intermediate rigid mounting arms. RBE3s use cap-node translations; collinear
 or nearly collinear patches also use the cap rotation needed to recover
 rotation about the cap line without adding other attachment nodes.
@@ -2060,6 +2092,32 @@ rear-spar point angles no longer define the schedule; review the master-segment
 angle table when opening an older study that used nonuniform rear-point angles.
 Creating the FEM and rerunning analysis is required after direction changes.
 
+### Refining the span mesh near a fitting
+
+In **Mesh**, set the global **Elements per rib bay** first. Then set **Local span subdivisions** to a comma-separated list such as `5-7=4,10=8`. With a global setting of 2, this requests four elements in bays 5, 6 and 7, eight in bay 10 and two elsewhere. Bay 1 starts at physical rib 1. Counts are totals, must be at least the global count and may reach 1,000. Clear the field to restore the uniform setting. A bay may occur only once. Mandatory geometry stations can add further rows.
+
+The structural subdivisions leave physical rib numbers and the requested VLM resolution unchanged. Check fitting locations, loads, member lengths and property assignments when comparing meshes. The first mesh edge in a stringer runout bay carries the short connector, so a change in that bay can change the physical model.
+
+The Julia catalogue option `spectral_budget` can now reach 2,048 for close plate checks. The extra dense matrix work runs only for plates still inconclusive at the previous level. Use the higher budgets selectively on machines with sufficient memory. An inconclusive result means the numerical bounds span the RF target.
+
+### T-stringers in the sizing catalogue
+
+The Julia catalogue API accepts the family `t_stringer` with `rule` set to `choose_one`. In addition to the common identification and material fields, provide `flange_width_mm`, `height_mm`, `flange_thickness_mm` and `web_thickness_mm`. Leave `side_mm` and `thickness_mm` empty on these rows. The height includes the flange. The flange must be wider than the web, and the total height must exceed the flange thickness.
+
+The catalogue selects the four dimensions together and orders neighboring sections by area. The area is flange width times flange thickness plus web thickness times the remaining height. The mass increment uses the full area change. Existing minimum gauges still apply. A lighter catalogue entry is eligible only when every dimension satisfies its bounds.
+
+### Control stays and engine mounting hardware
+
+The original rigid attachment settings remain the default. Choose tube stays in the movable structure editor or elastic mounts in the engine editor to examine compliance. Replace all example stiffnesses, dimensions, densities and allowables with data for your installation before using the results for sizing.
+
+- A lateral tube is a pin-ended axial CROD with the entered wall thickness and outer diameter. Its tension-positive force is `N = EA ΔL/L`. The two utilizations are `strength factor × |N| / (A × allowable)` and `buckling factor × max(−N, 0) L² / (π² EI)`. The latter assumes an effective length equal to the full pin spacing. A tensile stay has zero buckling demand.
+- Each elastic engine connection has three translational and three rotational springs in BASIC axes. Enter stiffness in N/m and N m/rad **per connection**. Each mount has separate force and moment checks. Multiply the norm of the three force or moment components by the strength factor and divide by its corresponding allowable. The aft attachment can spread the rib contribution over one, three or five nodes while retaining the same total interpolation weight.
+- Enter the **total** added mounting mass for one engine. Each wing-side attachment receives half of it. Engine mass and thrust continue to act at the engine CG. Tube mass is distributed along the member. Both hardware masses count once in dry mass and in inertia loads when enabled. The physical inertia report includes the tube cross-section, while CROD represents a line in the solver.
+
+The static result summary reports attachment loads and reserve factors. In the Stress Report, **Minimum RF** includes a separate attachment table. Hardware has no shell or beam property row and is excluded from the property exports and 3D RF contours. A missing endpoint displacement leaves that check unavailable.
+
+The minimum-mass search checks the hardware in every selected static case and differentiates the change in demand with wing properties. It holds the hardware properties fixed. These small-displacement checks omit connection failure, bearing, local tube buckling, force–moment interaction and nonlinear joint behavior.
+
 ### Variable pitch and internal spars
 
 In **Structure / Stringers**, set **Root stringer pitch** in metres.
@@ -3840,8 +3898,251 @@ For mass sizing, **Margin policy** is the required minimum RF, default **1.0**.
 For example, 1.15 requires an RF strictly above 1.15 in every selected case.
 This setting is independent of the strength and buckling factors under
 **Compute RFs**. Use SOL101 or an eligible full-load SOL106 case with
-fixed-direction loads. Each trial solves the structural model again. The
-aerodynamic loading stays fixed for each case during property sizing.
+fixed-direction loads. Each trial solves the structural model again.
+
+**Sizing algorithm** applies to minimum mass. The default **Augmented
+Lagrangian** combines RF sensitivities in weighted adjoints. **Sequential
+linear programming (SLP)** forms individual RF derivatives and solves a
+bounded linear problem at each accepted design. The two methods are also
+available in the RF sizing editor. No extra solver installation is needed.
+
+SLP uses the worst RF percentage to limit derivative work. It retains cutoff
+ties, binding and violated constraints and significant prices from the
+previous linear problem. Every trial checks the full selected response set.
+If a trial exposes a previously screened constraint, Boxer adds it and
+recalculates the step. The move limit shrinks when prediction and analysis
+disagree. A new conservative plate bound restarts the local model at the
+accepted design. Before a budget or stalled stop discards a better feasible
+incumbent, SLP returns to that wing and reassesses it.
+
+Check the limiting component and maneuver, the independently verified
+minimum RF and the convergence diagnostics. A feasible result can still
+have a large projected gradient or complementarity residual. A small
+stationarity residual cannot establish a global optimum. With SLP and
+all RF checks selected, a nominal final pass triggers an additional check
+of Ritz plates at or above 98% of the allowed utilization. Boxer increases
+each basis order by 50%, keeps the larger utilization and reports any
+new failures. Exact sine-mode solutions and conservative bounds retain
+their original treatment.
+
+In **Analysis → Optimization**, **Ritz repair limit** defaults to **3**
+for whole-model SLP sizing. Choose **0** for an audit only, or 1 to 6
+for automatic repairs. The iteration limit applies to each search round.
+If a larger basis exposes a failure or the change in utilization multiplied
+by the margin policy exceeds the tolerance, Boxer repeats the sizing
+with the enlarged basis for the affected checks. It adds a fixed allowance
+to each affected search inequality equal to the largest such increase
+seen for that check, capped at 0.05. Each round solves all selected cases
+again. The requested RF and the physical RFs shown in the results stay
+independent of this allowance. Stationarity refers to the tightened search.
+
+The results show each round's mass, minimum RF before and after refinement,
+and new failures. The overall mass change uses the original search baseline.
+Unresolved refinement, including a check requiring more than 2,500 modes,
+blocks **Apply**. Read `final_verification/ritz_repair.json` for the
+rounds and retained orders, and `final_verification/ritz_audit.json`
+for the last audit. Prior checks remain under `ritz_verification_0`,
+`ritz_verification_1` and so on. This test samples basis sensitivity and
+cannot certify mesh convergence or provide a physical safety margin.
+Sizing a selected subset in the RF editor does not run this whole-model check.
+
+For Julia requests, use `options["optimizer"]="slp"` or `"al"`.
+Set `options["ritz_max_repairs"]` for whole-model SLP. To resume, supply
+`sizing_checkpoint.json` as the request's `restart` object with the
+original model, variables, bounds and cases. Use a new output directory.
+The checkpoint carries the optimizer tag. Older untagged checkpoints use
+the augmented Lagrangian. Resume with the saved algorithm and parameters.
+
+**Aerodynamic loads during sizing** controls when the wing shape feeds back
+into the aerodynamic calculation. A is the default for new and existing
+Studies. B, C and D require generated wings with vortex-lattice loads in
+every selected case.
+
+| Strategy | When Boxer updates the loads | Gradient used for sizing |
+| --- | --- | --- |
+| A · Prescribed loads | Once per case on the original wing | Structural adjoint |
+| B · Periodic VLM updates | At the initial design, after a batch of accepted steps, before accepting convergence and at final verification | Structural adjoint with the current loads held fixed |
+| C · VLM at every design | At every new design, including line-search trials and final verification | Structural adjoint with the current loads held fixed |
+| D · Coupled VLM adjoint | As in C | Coupled adjoint including changes in the aerodynamic loads |
+
+For B, **Accepted steps between updates** defaults to 5. Rejected trials
+do not consume a step. An update discards the optimizer's curvature history.
+B and C give approximate gradients. Their stationarity checks apply to
+frozen aerodynamic loads. All three coupled strategies independently solve
+each case from the reference wing before reporting the final RFs.
+
+At each update, Boxer moves the VLM grid using FE translations and small
+rotations at the load references. It transfers the new panel forces and
+moments back to those references and repeats the structural solve. **Match
+lift to aircraft mass and load factor** solves for incidence at every new
+shape. Otherwise the specified angle of attack stays fixed. Lift matching
+uses the prescribed aircraft mass and does not trim aircraft pitching moment.
+The continuous wing sheet follows the structure. Engine aerodynamic surfaces
+retain their original geometry. The steady symmetric VLM assumes attached flow.
+
+**Aeroelastic equilibrium settings** defaults to 30 iterations per case and
+a relative search tolerance of 0.0001 for both motion and station loads.
+The independent final check uses 1e-8 with the same iteration limit to
+resolve small margins near the required RF. Boxer
+compares unrelaxed changes in both interface vectors, using root chord to
+scale rotations and moments. A failed trial can trigger a shorter step.
+An unconverged final case cannot be applied. Review **Final VLM equilibrium
+by case** for the residuals, lift, angle and warnings. The run directory
+stores the iteration histories in each refreshed design's `aeroelastic.json`.
+
+D uses [JFEMAeroAdjoint](../../packages/JFEMAeroAdjoint/README.md) to
+differentiate the VLM equations at the incidence and wing shape that supplied
+the accepted structural loads. The derivative includes the moving grid,
+circulation, compressibility correction, panel forces and changing moment
+arms. With lift matching enabled the angle of attack changes to maintain
+the prescribed lift. A trim limit or a vanishing lift slope stops the
+gradient calculation with a diagnostic.
+
+The coupled transpose solve accounts for the feedback of those loads through
+the SOL101 or SOL106 tangent. Each active case reuses one aerodynamic matrix
+factorization across the station derivatives. The structural work still
+includes one factored solve per active motion component. A fine aerodynamic
+mesh can be expensive. Check convergence with respect to both the mesh and
+the coupling tolerance before interpreting small differences in optimum mass.
+
+The optimization metadata records the Julia and VLM versions for B through D.
+For D, open **Aerodynamic derivatives** in the results to see the derivative
+package version, number of load Jacobians, number of aerodynamic
+factorizations used to form them, and largest relative error when
+reproducing the accepted station loads. These counts exclude the forward
+equilibrium and lift searches.
+
+#### Discrete RF sizing from Julia
+
+The programmatic catalogue search works on groups of physical properties.
+It supports direct neighborhood comparison and adjoint-guided selection.
+Use a generated single-material wing with local monolithic plates, square
+caps and rectangular blades. Provide one CSV row per stock item with
+`catalogue`, `entry_id`, `material_scope`, `family`, `rule` and the applicable
+dimensions in millimetres. Leave unrelated dimension cells blank.
+
+| Family | Dimensions | Rule |
+| --- | --- | --- |
+| `sheet_or_plate` | `thickness_mm` | `choose_one` |
+| `square_cap` | `side_mm` | `choose_one` |
+| `blade` | `height_mm` and `web_thickness_mm` together | `choose_one` |
+| `runout_connector` | `side_mm` | `fixed` |
+
+Start Julia at the repository root with `--project=.`. Use a new or empty
+run directory to keep old solver results out of the analysis. Given a generated
+model `m`, a matching catalogue, and the IDs of a group of similar plates,
+the following call searches that group with both load cases.
+
+```julia
+import WingFEGen as W, OpenJFEM as N
+b = W.rf_bind_catalogue(m, "stock.csv")
+zones = Dict("upper" => plate_ids)
+stock = W.rf_catalogue_choices(b, plate_ids)
+result = W.rf_catalogue_sizing(b, zones, "study_run";
+    native=N, solve=path -> N.solve_model(N.bdf_to_model(path)),
+    case_ids=[1, 2], minimum_rf=1.0, equilibrate=true,
+    allowed=Dict("upper" => stock), max_evaluations=100)
+```
+
+Every starting dimension must match an allowed entry. Groups must be
+disjoint. If a group's starting entries differ, supply an `initial` dictionary
+with one common entry per group. Unselected properties remain fixed.
+Use `equilibrate=true` for repeated VLM coupling and omit it for prescribed
+loads. The same physical checks must be available at every candidate.
+For a fixed conservative plate policy pass the relevant response IDs in
+`bound_ids`. An unresolved check elsewhere stops the search.
+
+The optional `strengthened_bounds=true` setting applies only to those fixed
+plate IDs. It compares two lower bounds on bending energy and keeps the
+stronger one. The second uses the integrated Hessian of a simply supported
+rectangular plate. It requires a constant equivalent bending matrix over
+that plate. The membrane loads may still vary between cells. This can
+reduce excess conservatism without changing the physical Ritz result.
+Leave the setting off to reproduce the original engineering-curvature
+bound. Both the individual checks and adjoint screens record the setting.
+Use the same IDs and setting throughout a comparison.
+
+Set `ritz_refinements=3` to check a fixed catalogue assignment on up to
+three larger plate bases during each evaluation, including the independent
+final replay. The default `0` keeps the original single-basis assessment.
+Boxer increases each order by 50% on near-limit Ritz plates and retains
+the largest observed utilization. If the change times the required RF
+still exceeds `ritz_tolerance` (default `1e-4`) or a basis exceeds
+2,500 modes, sizing stops with the evidence in `ritz_levels.json`.
+Unlike the continuous repair loop, this check holds the stock selection
+fixed. The discrete search chooses any replacement sections.
+
+Set `spectral_budget=1024` in the Julia catalogue API to require a separate
+all-mode check on every skin, spar and rib plate at final verification.
+The default is `0` (off). A positive budget limits the number of retained
+sine modes per plate. The check starts with up to eight, then increases
+the basis on undecided plates. The independently recovered fields and
+original RF policy are preserved. No proposal gradient changes.
+
+The audit saves `final_verification/spectral_plates.json`. A finite Ritz
+mode can demonstrate failure. An upper bound on utilization can establish
+a pass for every wavelength of the equivalent simply supported rectangle.
+The bound keeps signed membrane loads in each cell. It can use the fact
+that a plate slope is a gradient to tighten a decision near the target.
+The RF endpoints describe an interval. An endpoint close to the required
+RF may come from testing that particular threshold. A null endpoint means
+there is no finite reciprocal of the corresponding zero utilization.
+An unresolved interval blocks acceptance of an otherwise feasible design.
+Inspect its response ID and any available higher-fidelity geometry or
+support data. These tests use double precision and a constant equivalent
+bending law. They cannot establish the fidelity of the underlying model.
+
+For a single native plate response, use
+`WingFEGen.rf_spectral_plate_audit(row; budget=256, minimum_rf=1.0)`.
+For a complete set from the same equilibrium, use
+`WingFEGen.rf_spectral_plate_sweep(rows; budget=1024, minimum_rf=1.0)`.
+Both functions require the in-memory physical response data.
+
+The default direct search compares all single-zone moves and, unless
+`pairs=false`, two-zone moves. An infeasible start prioritizes lowering peak utilization.
+Feasible moves must satisfy the strict RF threshold on every selected case.
+For adjoint-guided proposals, add `guided=true, active_percentile=10.0`
+to the call. With `equilibrate=true` these use the coupled aerodynamic
+transpose. Each candidate replaces complete sections. Mass increments
+include changes in blade area and the square of the cap side. Predicted
+RF changes only rank proposals. A fresh FE evaluation decides acceptance.
+
+The guided search ranks one- and two-zone changes in order of mass.
+Bounds on the best attainable utilization and mass let it skip groups
+of pairs that cannot win the linearized comparison. It retains the
+original tie order without storing a list of all pairs. The worst-case
+pair count still grows quadratically. By default it can stop at
+`no_predicted_improvement`.
+Use `certify=true` to continue checking the remaining neighbors subject
+to the design budget. A full verification of the returned design and a
+complete neighborhood sweep answer different questions.
+
+Read `catalogue_search.json` for the evaluation history and the separate
+`feasible`, `complete` and `verified` flags. A completed search certifies
+only the specified neighborhood. The independent final analysis is outside
+the budget and compares every utilization against the original evaluation.
+Each design directory contains `catalogue_check.json` with the individual
+checks and, for coupled runs, `aeroelastic.json` with convergence histories.
+See [the executable example](test/rf_catalogue_sizing_test.jl).
+
+Boxer warns if an elastic span edge retains less than 10% of its original
+spanwise spacing. This is a mesh sensitivity warning. If two span rows
+cross, Boxer stops the load update and reports the row
+numbers, chord position, original spacing and relative spanwise motion.
+Check the lateral restraint of the affected component and the adjacent
+wing structure. A change in the requested span count can move a row very
+close to a fixed planform station. Compare several spacings and review the
+physical displacement before relying on a converged result.
+
+Internal full-precision decks include the OpenJFEM extension
+`PARAM,JFLOAD64,1`. It keeps FORCE and MOMENT magnitudes and components in
+double precision when the solver reads them back. This preserves the small
+load changes used for sensitivities. The usual reference-compatible rounding
+applies when this parameter is absent or zero.
+
+**Apply optimized properties** changes the Study dimensions only. A
+subsequent standalone **FE Analysis** uses the Study's prescribed loads.
+Use the optimization verification results for the coupled RF assessment.
 
 **Worst RFs for adjoints (%)** defaults to **10**. Boxer ranks physical checks
 across the selected cases from lowest RF up and rounds the requested count up.
@@ -3872,7 +4173,12 @@ as they become available. **Assessment** starts at **Minimum RF**.
 Under **Analysis / Sensitivity**, choose **Analysis** independently of the response,
 then select an eligible load case and the design variables. SOL101 offers
 displacement/shell/bar stress, SOL103 modal eigenvalues, SOL105 buckling factors,
-and SOL106 displacement at the converged full-load nonlinear state. The current
+and SOL106 displacement at the converged full-load nonlinear state. For
+Boxer-generated wings, the legacy geometric SOL106 derivative includes the
+change in prestress in the fixed engine CBARs and axial tube stays. These
+members retain their dimensions during differentiation. The preflight
+checks the attachment inventory and rejects unknown rod definitions.
+Use fixed-direction loads for these structural sensitivities. The current
 model catalogue controls availability and explains disabled analyses, responses
 and load cases. SOL106 stress derivatives are not supported. The sensitivity
 analysis choice does not change the ordinary FE Analysis choice or the source

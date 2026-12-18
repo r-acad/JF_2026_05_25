@@ -15,10 +15,14 @@ const checks=[],errors=[];
   const html=fs.readFileSync(path.join(web,'index.html'),'utf8');
   await page.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,''));
   for(const[,file]of html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g))await page.addStyleTag({path:path.join(web,file)});
-  for(const[,file]of html.matchAll(/<script\s+src="([^"]+)"/g))if(file!=='app.js')await page.addScriptTag({path:path.join(web,file)});
+  // Match browser loading order: synchronous dependencies precede deferred modules.
+  const scripts=[...html.matchAll(/<script\s+src="([^"]+)"([^>]*)>/g)].sort((a,b)=>a[2].includes('defer')-b[2].includes('defer'));
+  for(const[,file]of scripts)if(file!=='app.js'){
+   await page.addScriptTag({path:file.startsWith('shared/')?path.join(web,'../..',file.slice(7)):path.join(web,file)});
+  }
   const app=fs.readFileSync(path.join(web,'app.js'),'utf8');await page.addScriptTag({content:app.slice(0,app.indexOf('(async function start()'))});
   await page.evaluate(payload=>{
-   const keys=['mesh.elements_spar_height','mesh.elements_between_ribs','mesh.elements_between_stringers','mesh.aero_chord_points','leading_edge.enabled','leading_edge.chord_elements','output.solution','output.n_modes','output.buckling_max_factor'];
+   const keys=['mesh.elements_spar_height','mesh.elements_between_ribs','mesh.span_refinement','mesh.elements_between_stringers','mesh.aero_chord_points','leading_edge.enabled','leading_edge.chord_elements','output.solution','output.n_modes','output.buckling_max_factor'];
    state.schema=payload.schema.filter(spec=>keys.includes(spec.key));state.values=payload.values;
    document.getElementById('auto-mesh').checked=false;state.autoMeshEnabled=false;
    buildForm(state.schema,state.values);document.getElementById('splash').hidden=true;activateWorkspaceTab('mesh');
@@ -27,7 +31,13 @@ const checks=[],errors=[];
   assert(await vertical.isVisible());assert.equal(await vertical.inputValue(),'3');
   assert.equal(await vertical.getAttribute('min'),'1');assert.equal(await vertical.getAttribute('step'),'1');
   assert.match(await page.locator('[id="row-mesh.elements_spar_height"] label').textContent(),/spars, ribs and leading edge/);
-  await page.locator('#lock-mesh').click();assert(await vertical.isDisabled());await page.locator('#lock-mesh').click();
+  const local=page.locator('#mesh-structural-fields [id="p-mesh.span_refinement"]');
+  assert(await local.isVisible());assert.equal(await local.getAttribute('type'),'text');assert.equal(await local.inputValue(),'');
+  await local.fill('1-2=4,3=8');
+  assert.equal(await page.evaluate(()=>collectParams()['mesh.span_refinement']),'1-2=4,3=8');
+  await page.locator('#lock-mesh').click();assert(await vertical.isDisabled());assert(await local.isDisabled());await page.locator('#lock-mesh').click();
+  await local.fill('');assert.equal(await page.evaluate(()=>collectParams()['mesh.span_refinement']),'');
+  checks.push('Local span overrides are text under Structural subdivisions, preserve ranges and separators, clear cleanly and respect the mesh lock.');
   await vertical.fill('6');assert.equal(await page.evaluate(()=>collectParams()['mesh.elements_spar_height']),6);
   await page.screenshot({path:path.join(output,'vertical-mesh-form.png')});
   checks.push('Actual schema exposes shared vertical count in Structural Mesh, preserves default 3, accepts 6 and respects the Mesh lock.');

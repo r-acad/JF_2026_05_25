@@ -1771,6 +1771,7 @@ function jfem_case_results_payload(job::JfemJob, path::AbstractString, d::Abstra
         push!(summary, Any["Max displacement", eng(mx) * " m"])
         stresses = get(d, "stresses", Dict{String,Any}())
         contours, element_results = element_results_payload(m, d)
+        m isa Model && attachment_results!(element_results,summary,m,d)
         append!(contours,element_energy_contours(m,get(d,"element_energy",nothing)))
         vm = [c["max"] for c in contours if c["name"] in ("Von Mises stress", "Solid von Mises stress")]
         if !isempty(vm)

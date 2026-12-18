@@ -25,5 +25,17 @@ using Test, LinearAlgebra, OpenJFEM
         @test force["Mag"] === 0.25
         @test moment["Mag"] === Float64(Float32(0.3333333))
         @test moment["Dir"] == Float64.(Float32.([0.1, 0.2, 0.7]))
+        # Differentiable internal decks opt into unrounded inputs locally.
+        original=read(path,String)
+        function parse_with_precision(setting)
+            write(path,replace(original,"BEGIN BULK"=>"BEGIN BULK\nPARAM,JFLOAD64,$setting"))
+            OpenJFEM.bdf_to_model(path)
+        end
+        precise=parse_with_precision(1)
+        @test only(precise["FORCEs"])["Dir"]==typed
+        @test only(precise["MOMENTs"])["Mag"]===0.3333333
+        @test only(precise["MOMENTs"])["Dir"]==[0.1,0.2,0.7]
+        @test only(parse_with_precision(0)["FORCEs"])["Dir"]==single
+        @test_throws ArgumentError parse_with_precision(2)
     end
 end

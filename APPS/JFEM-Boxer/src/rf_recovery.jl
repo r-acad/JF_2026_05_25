@@ -16,7 +16,7 @@ end
 function rf_feature_descriptor(key)
     quantity=String(rfd_get(key,"quantity","stress"))
     quantity=get(Dict("stresses"=>"stress","strains"=>"strain","forces"=>"force"),quantity,quantity)
-    quantity in ("stress","strain","force")||throw(ArgumentError("Unsupported RF recovered quantity $quantity"))
+    quantity in ("stress","strain","force","attachment")||throw(ArgumentError("Unsupported RF recovered quantity $quantity"))
     path=collect(rfd_get(key,"path",Any[]))
     isempty(path)&&throw(ArgumentError("An RF feature requires a primitive recovery path"))
     any(x->String(string(x)) in ("von_mises","major","minor","reserve_factor","utilization"),path)&&
@@ -131,7 +131,12 @@ function rf_prepare_recovery!(native,context,keys)
     grouped=Dict{Tuple{Int,Bool},Vector{Any}}()
     for key in keys
         token=rf_feature_token(key);haskey(context.recovery_cache,token)&&continue
-        d=rf_feature_descriptor(key);group=get!(grouped,(d.eid,d.native_frame),Any[])
+        d=rf_feature_descriptor(key)
+        if d.quantity=="attachment"
+            rf_feature_influence(native,context,key)
+            continue
+        end
+        group=get!(grouped,(d.eid,d.native_frame),Any[])
         any(k->rf_feature_token(k)==token,group)||push!(group,key)
     end
     for ((eid,native_frame),selected) in grouped
@@ -172,7 +177,9 @@ state replay guard rejects any quantity that is not actually affine.
 function rf_feature_influence(native,context,key)
     token=rf_feature_token(key)
     get!(context.recovery_cache,token) do
-        d=rf_feature_descriptor(key);target=rf_recovery_target(native,context,d.eid)
+        d=rf_feature_descriptor(key)
+        d.quantity=="attachment" && return rf_attachment_influence(context,d)
+        target=rf_recovery_target(native,context,d.eid)
         recover(u)=rf_path_value(rf_recovery_record(native,context,target,u,d.quantity;native_frame=d.native_frame),d.path)
         zero_state=zeros(context.op.ndof);offset=recover(zero_state)
         influence=zeros(length(target.dofs))
@@ -203,6 +210,7 @@ end
 """Explicit primitive recovery derivative at fixed physical displacement."""
 function rf_feature_property_jvp(native,context,key,directions)
     q=rf_feature_influence(native,context,key);target=q.target;d=q.descriptor
+    target.kind==:attachment && return 0.
     pid=Int(target.el["PID"]);direction=get(directions,pid,nothing)
     direction===nothing&&return 0.
     if target.kind===:bar

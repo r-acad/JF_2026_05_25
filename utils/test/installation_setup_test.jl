@@ -17,6 +17,11 @@ const InstallationEnvironment=InstallationSetup.JFEMEnvironmentSetup
             write(joinpath(project,"Project.toml"),"[deps]\n")
             write(joinpath(project,"Manifest.toml"),"julia_version = \"$(VERSION)\"\n")
         end
+        @test_throws ErrorException InstallationSetup.setup_projects(root,options)
+        adjoint=joinpath(root,"packages","JFEMAeroAdjoint")
+        mkpath(joinpath(adjoint,"src"))
+        write(joinpath(adjoint,"Project.toml"),"[deps]\n")
+        write(joinpath(adjoint,"src","JFEMAeroAdjoint.jl"),"# derivative fixture")
         @test first.(InstallationSetup.setup_projects(root,options))==["JFEM"]
         @test first.(InstallationSetup.setup_projects(root,InstallationSetup.parse_options(["--solver-only"])))==["JFEM"]
         @test first.(InstallationSetup.setup_projects(root,InstallationSetup.parse_options(["--wingfegen-only"])))==["JFEM"]

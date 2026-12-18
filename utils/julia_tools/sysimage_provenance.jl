@@ -2,7 +2,8 @@ module JFEMSysimageProvenance
 using SHA, TOML
 
 const SCHEMA = 4
-const SOURCE_DIRS = ("src", "utils/julia_tools", "APPS/PANDEATOR_APP", "APPS/JFEM-Boxer/src")
+const LOCAL_PACKAGES = ("APPS/JFEM-Boxer", "packages/JFEMAeroAdjoint")
+const SOURCE_DIRS = ("src", "utils/julia_tools", "APPS/PANDEATOR_APP", (path*"/src" for path in LOCAL_PACKAGES)...)
 
 function fs_path(path::AbstractString)
     p = abspath(path)
@@ -153,8 +154,8 @@ function input_hashes(root::AbstractString;kind="solver")
             isfile(fs_path(joinpath(base,name))) && push!(paths,name)
         end
     end
-    # The application package contract and entry point also invalidate old code.
-    for folder in ("APPS/JFEM-Boxer",)
+    # Local package contracts and application entry points also invalidate old code.
+    for folder in LOCAL_PACKAGES
         dir=joinpath(base,folder);isdir(dir)||continue
         for name in readdir(fs_path(dir))
             if metadata_name(name) || name == "JFEM-Boxer.jl"

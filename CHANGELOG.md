@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+### Boxer minimum-mass optimization
+
+- Added optional aft engine cap contact lengths in metres. The editor previews the supporting nodes, and the exported RBE3 weights follow the physical contact interval through local mesh refinement. Zero retains point contact.
+- The aft RBE3 inspector now reports each contact's nodal variance relative to a uniform pad, making coarse load transfer visible even when the centroid is correct.
+- SOL106 legacy geometric sensitivities now include prestress changes in registered fixed tube stays and engine beams. The preflight checks the actual attachment elements against the generated wing before calculating the structural Jacobian.
+
+- The Julia sizing catalogue now accepts complete T-stringer sections. Section moves preserve the flange and web as one stock choice and use the exact change in cross-sectional area for mass.
+
+- Added local spanwise subdivisions to the structural mesh editor and the plan-view preview. Studies can refine selected bays while preserving the physical ribs and the requested aerodynamic panel counts.
+- Extended the optional spectral plate audit to 2,048 modes. Only checks still inconclusive after 1,024 modes can continue to the additional levels. Existing budgets and default settings are unchanged.
+
+- Added optional pin-ended tube stays and elastic engine mounts, including hardware mass, inertia loads, aft load distribution across one, three or five rib nodes, and live engine updates. Existing studies retain rigid connections by default.
+- Added four attachment reserve-factor checks to static assessment and wing sizing. Stay axial strength, stay Euler buckling, mount force and mount moment now contribute to the design checks and adjoint loads. Hardware dimensions and stiffness remain fixed during wing gauge changes.
+
+- Added an optional final plate audit to the Julia catalogue optimizer. It retains the spatial membrane loads, checks omitted wavelengths and distinguishes a proven violation from an inconclusive bound. Existing studies keep their current settings.
+
+- Added an optional nested Ritz check at each fixed catalogue selection. It saves the plate-by-plate history and stops the search when the requested resolution cannot be established.
+- Added an opt-in bending-energy bound for fixed conservative plate checks in the Julia catalogue API. The screened adjoint and the final RF checks use the same choice of bending bound. Existing studies retain the original behavior.
+- Added automatic Rayleigh–Ritz repair for whole-model SLP sizing. Boxer can repeat the search on enlarged plate bases without changing the RF target, preserve the original mass through restarts and block Apply when the verification remains unresolved. The default allows three repairs. Set the limit to zero to run the audit alone.
+- Accelerated guided one- and two-zone catalogue proposals with mass and utilization bounds. The search keeps deterministic tie handling and checks accepted designs with the FE solver.
+- Added sequential linear programming (SLP) alongside the default augmented Lagrangian in Analysis / Optimization and the RF sizing editor. Individual screened adjoints share structural and aerodynamic factorizations. Trial analyses check every selected RF and add newly critical rows to the linear model.
+- SLP now reports trust-region activity, stationarity, complementarity, rejected analyses and sizing work. A separate larger-basis check on near-limit Ritz plates can overturn a nominal all-RF pass. An infeasible result no longer auto-applies in the RF sizing editor.
+- The Julia catalogue API can use coupled adjoints and exact section mass changes to propose one- or two-zone replacements. It distinguishes a prediction-based stop, a search budget stop and an exhaustively checked neighborhood.
+
+### Boxer control-surface braces and discrete sizing
+
+- The CASA C-212 example now includes six rigid lateral stays on the movable side of the flap and aileron hinges. The hinge rotations and three actuators are retained. The ideal stays contribute no structural mass.
+- A Julia research interface binds a single-material stock catalogue to local sizing properties. It can search changes to one or two zones at a time, repeat all selected structural cases with optional aerodynamic equilibrium, and independently reanalyze the returned design. The output distinguishes a complete neighborhood search from a budget stop and records feasibility separately.
+
+### Boxer aeroelastic mass sizing
+
+- **Analysis / Optimization** offers prescribed loads (the default), periodic VLM updates, VLM equilibrium at each trial and an experimental coupled adjoint. The last three strategies recheck the final wing against every selected load case from the original geometry.
+- The log and result review show FE/VLM convergence, angle of attack, half-wing lift and aerodynamic warnings.
+- Strategy D uses the new AGPL-3.0 package `JFEMAeroAdjoint` alongside unmodified VortexLattice.jl 0.2.3. It differentiates circulation, lift matching and load transfer at the accepted wing shape, reusing one aerodynamic factorization per active design and load case. The package also exposes panel pressure and circulation derivatives for verification.
+- Directly transferred panel loads now use the case's configured method for routing if the solver summary omits that field.
+- Strategy D results show the derivative package versions, factorization counts and load reproduction error. Boxer warns if a span edge retains less than 10% of its original spanwise spacing. If rows cross, the diagnostic identifies their position, original spacing and relative motion.
+- Internal full-precision sensitivity and optimization decks opt into `PARAM,JFLOAD64,1` to preserve small FORCE and MOMENT changes. Ordinary BDF imports retain the reference solver's single-precision load convention.
+
 ### Boxer startup and maximum displacement
 
 - Boxer now retries when a loopback port is busy or Windows denies the bind, including errors wrapped by the HTTP library. If the nearby ports are unavailable, Boxer lets the operating system choose a local port and opens the actual URL.

@@ -17,6 +17,14 @@ for(const legacy of [true,false,null]){assert.equal('lateral_stay' in S.normaliz
 assert.equal('lateral_stay' in S.attachmentDefaults,false);checks++;
 assert.equal(S.attachmentDefaults.box_lateral_stay,true);checks++;
 assert.equal(S.attachmentDefaults.movable_lateral_stay,false);checks++;
+assert.equal(S.attachmentDefaults.stay_model,'rigid');checks++;
+const tube=S.normalize([row],[{...a,fitting:'shell_lugs',stay_model:'tube',stay_outer_diameter_m:' 0.024 ',stay_wall_m:'1.5e-3',
+ stay_E:'70e9',stay_density:'2700',stay_allowable_Pa:'185000000'}],geometry).attachments[0];
+assert.deepEqual([tube.stay_outer_diameter_m,tube.stay_wall_m,tube.stay_E,tube.stay_density,tube.stay_allowable_Pa],[.024,.0015,70e9,2700,185e6]);checks++;
+for(const delta of [{stay_model:'beam'},{stay_outer_diameter_m:0},{stay_wall_m:.012},{stay_wall_m:'0'},
+ {stay_E:NaN},{stay_E:'Infinity'},{stay_E:false},{stay_density:[]},{stay_density:'  '},{stay_allowable_Pa:-1},{stay_allowable_Pa:'185 MPa'}]){
+ assert.throws(()=>S.normalize([row],[{...tube,...delta}],geometry));checks++;
+}
 for(const key of ['box_lateral_stay','movable_lateral_stay'])for(const value of [1,null,'true']){assert.throws(()=>S.normalize([row],[{...a,[key]:value}],geometry));checks++;}
 for(const box of [false,true])for(const movable of [false,true]){const normalized=S.normalize([row],[{...a,box_lateral_stay:box,movable_lateral_stay:movable}],geometry).attachments[0];assert.equal(normalized.box_lateral_stay,box);assert.equal(normalized.movable_lateral_stay,movable);checks++;}
 assert.equal(S.normalize([row],[{...a,fitting:'shell_lugs',kind:'hinge',actuator:true,lateral_stay:false}],geometry).attachments[0].actuator_stiffness,1e7);checks++;

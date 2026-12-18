@@ -22,6 +22,7 @@ end
             build_fixture_toml(joinpath(cache,"Project.toml"),Dict("name"=>"CachedBuildFixture","uuid"=>string(cacheuuid),"version"=>"1.2.3"))
             mkpath(joinpath(cache,"src"));write(joinpath(cache,"src","CachedBuildFixture.jl"),"module CachedBuildFixture\nanswer()=42\nend\n")
             rootproject=Dict("name"=>"LocalSourceFixture","uuid"=>string(rootuuid),"version"=>"0.1.0",
+                "sources"=>Dict("LocalAppFixture"=>Dict("path"=>"APPS/JFEM-Boxer")),
                 "deps"=>Dict("CachedBuildFixture"=>string(cacheuuid),"Dates"=>"ade2ca70-3891-5945-98fb-dc099432e06a","LocalAppFixture"=>string(appuuid)),
                 "compat"=>Dict("CachedBuildFixture"=>"1.2","julia"=>"1.13"))
             build_fixture_toml(joinpath(repo,"Project.toml"),rootproject)

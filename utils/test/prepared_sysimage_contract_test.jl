@@ -21,7 +21,9 @@ end
         prepared=joinpath(work,"prepared records")
         project=Dict("deps"=>Dict(name=>sourceproject["deps"][name] for name in names))
         manifest=deepcopy(sourcemanifest)
-        pop!(manifest["deps"],"OpenJFEM",nothing);pop!(manifest["deps"],"WingFEGen",nothing)
+        for name in ("OpenJFEM","WingFEGen","JFEMAeroAdjoint")
+            pop!(manifest["deps"],name,nothing)
+        end
         write_contract_toml(joinpath(prepared,"Project.toml"),project)
         write_contract_toml(joinpath(prepared,"Manifest.toml"),manifest)
         originals=Dict(path=>bytes2hex(sha256(read(path))) for path in
@@ -37,6 +39,8 @@ end
         @test isnothing(PackageCompiler.check_packages_in_project(context,requested))
         @test context.env.project.deps["Pkg"]==Base.PkgId(Pkg).uuid
         resultmanifest=TOML.parsefile(joinpath(derived,"Manifest.toml"))
+        @test only(resultmanifest["deps"]["JFEMAeroAdjoint"])["path"]==realpath(joinpath(repo,"packages","JFEMAeroAdjoint"))
+        @test haskey(only(resultmanifest["deps"]["WingFEGen"])["deps"],"JFEMAeroAdjoint")
         @test all(resultmanifest["deps"][name]==entries for (name,entries) in manifest["deps"])
         @test all(bytes2hex(sha256(read(path)))==hash for (path,hash) in originals)
         # Reproduce the reported failure with only the direct Pkg entry removed.

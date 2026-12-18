@@ -3,11 +3,15 @@
 # Rib number 0 means "the rib in line with the engine": the interior physical rib whose
 # attachment point is nearest the engine's BASIC Y, the engine axis lying along BASIC X.
 const ENGINE_RIB_AUTOMATIC=0
+const ENGINE_MOUNT_DEFAULTS=Dict{String,Any}(
+    "aft_patch_nodes"=>1,"aft_cap_length_m"=>0.,"mount_model"=>"rigid","mount_k_translation"=>1e8,"mount_k_rotation"=>1e6,
+    "mount_mass_kg"=>0.,"mount_force_allowable_N"=>1e5,"mount_moment_allowable_Nm"=>2e4)
+const ENGINE_MOUNT_POSITIVE=("mount_k_translation","mount_k_rotation","mount_force_allowable_N","mount_moment_allowable_Nm")
 const ENGINE_DEFAULTS=Dict{String,Any}("name"=>"Engine 1","enabled"=>true,
     "x"=>0.,"y"=>1.,"z"=>-1.,"mass"=>1000.,"length"=>3.,"aerodynamic_diameter"=>0.,
     "front_rib"=>ENGINE_RIB_AUTOMATIC,"aft_rib"=>ENGINE_RIB_AUTOMATIC,"aft_xc"=>.55,
-    "E"=>70e9,"G"=>26e9,"A"=>.01,"I1"=>1e-4,"I2"=>1e-4,"J"=>2e-4)
-const ENGINE_MODEL_NOTE="Two elastic CBAR halves lie along BASIC X, centered at the entered CG, with editable E, G, A, I1, I2 and J. Example stiffness values must be replaced with engine data. The beam material has zero density and NSM: a single CONM2 carries the complete mass at the CG, with uniform slender-line inertia Iy=Iz=mL^2/12 and Ix=0. The CG is the front RBE3 reference, using the upper front-spar cap nodes at the physical ribs immediately inboard and outboard of the selected front rib. An attachment rib left at 0 (automatic, the default) is the interior physical rib in line with the engine: the one whose front-spar cap point is nearest the engine's BASIC Y, the engine axis lying along BASIC X. The aft beam end is the aft RBE3 reference, using the equivalent lower cap nodes at the adjacent physical ribs about its selected rib plus the nearest existing lower-rib node to the requested x/c. A collinear or nearly collinear patch also uses one cap-direction rotation to preserve every rigid motion and transfer moments. No intermediate mount nodes or RBE2 arms are added. The forward half remains an elastic overhang; pylon flexibility and distributed engine deformation inertia are not inferred from mass or length."
+    "E"=>70e9,"G"=>26e9,"A"=>.01,"I1"=>1e-4,"I2"=>1e-4,"J"=>2e-4,ENGINE_MOUNT_DEFAULTS...)
+const ENGINE_MODEL_NOTE="Two massless CBAR halves run along BASIC X. One CONM2 carries the bare engine mass at the CG with slender-line inertia Iy=Iz=mL^2/12 and Ix=0. The front and aft RBE3s distribute loads from the CG and aft beam end to the upper and lower front-spar caps at the two neighboring physical ribs. An automatic rib is the interior rib closest to the engine BASIC Y. The aft patch also includes one, three or five lower nodes on the selected rib sharing one unit of weight. A nonzero aft cap length in BASIC Y distributes each adjacent lower cap's unit weight over a centred pad. A near-collinear patch includes a cap rotation. Rigid mounts use direct interpolation. Elastic mounts add a six-direction BASIC CBUSH at each station and split any extra mount mass between the wing-side reference GRIDs. Replace example stiffnesses and allowables with verified engine and mount data."
 
 function normalize_engines(value)
     value isa AbstractVector&&length(value)<=100||throw(ArgumentError("engines.items must be a table of at most 100 engines"))
@@ -27,6 +31,23 @@ function normalize_engines(value)
         row["aerodynamic_diameter"]>=0||throw(ArgumentError("$name: aerodynamic diameter must be nonnegative"))
         0<=row["aft_xc"]<=1||throw(ArgumentError("$name: aft attachment x/c must be between 0 and 1"))
         for key in ("front_rib","aft_rib");row[key]=material_integer(row[key],"$name $key";minimum=ENGINE_RIB_AUTOMATIC);end
+        row["aft_patch_nodes"]=material_integer(row["aft_patch_nodes"],"$name aft_patch_nodes")
+        row["aft_patch_nodes"] in (1,3,5)||throw(ArgumentError("$name: choose 1, 3 or 5 aft rib nodes"))
+        pad=row["aft_cap_length_m"]
+        pad isa Real&&!(pad isa Bool)&&isfinite(pad)&&pad>=0&&isfinite(Float64(pad))||
+            throw(ArgumentError("$name: aft cap contact length must be finite and nonnegative"))
+        row["aft_cap_length_m"]=Float64(pad)
+        row["mount_model"] isa AbstractString&&row["mount_model"] in ("rigid","elastic")||
+            throw(ArgumentError("$name: select rigid or elastic engine mounts"))
+        for key in ENGINE_MOUNT_POSITIVE
+            row[key]=material_positive(row[key],"$name $key")
+        end
+        mass=row["mount_mass_kg"]
+        mass isa Real&&!(mass isa Bool)&&isfinite(mass)&&mass>=0||
+            throw(ArgumentError("$name: total mount mass must be finite and nonnegative"))
+        row["mount_model"]=="elastic"||iszero(mass)||
+            throw(ArgumentError("$name: select elastic mounts or enter zero additional mount mass"))
+        row["mount_mass_kg"]=Float64(mass)
         push!(result,row)
     end
     result
@@ -78,7 +99,8 @@ end
 
 engine_structure_data(m)=m.engine_structure
 engine_records(m)=get(engine_structure_data(m),"engines",Any[])
-engine_element_ids(m)=Int[eid for r in engine_records(m) for eid in vcat(r["rbe3_eids"],r["arm_eids"],r["beam_eids"],[r["mass_eid"]])]
+engine_element_ids(m)=Int[eid for r in engine_records(m) for eid in vcat(r["rbe3_eids"],r["arm_eids"],r["beam_eids"],
+    [r["mass_eid"]],r["bush_eids"],r["mount_mass_eids"])]
 
 function engine_free_node!(reg,point)
     n=add_free_node!(reg,point);delete!(reg.index,reg.keys[n])
@@ -93,15 +115,16 @@ The generated cap GRID displacement frames are BASIC (only separate movable
 hinge GRIDs receive a CD), so the largest BASIC component of the line direction
 completes its rank without adding other wing nodes or all three rotations.
 """
-function engine_patch_rotation(reg,nodes,label)
+function engine_patch_rotation(reg,nodes,label,weights=nothing)
     length(nodes)>=2||throw(ArgumentError("$label needs at least two distinct wing nodes"))
-    points=[reg.xyz[3n-2:3n] for n in nodes];center=sum(points)/length(points)
+    points=[reg.xyz[3n-2:3n] for n in nodes]
+    center=isnothing(weights) ? sum(points)/length(points) : sum(weights[i]*p for (i,p) in enumerate(points))/sum(weights)
     offsets=[p-center for p in points];scale=maximum(norm3(v) for v in offsets)
     scale>1e-12||throw(ArgumentError("$label collapses to one position"))
     covariance=zeros(3,3)
-    for v in offsets
+    for (i,v) in enumerate(offsets)
         q=v/scale
-        covariance.+=q*q'
+        covariance.+=(isnothing(weights) ? 1. : weights[i]).*(q*q')
     end
     axes=LinearAlgebra.eigen(LinearAlgebra.Symmetric(covariance))
     # Dimensionless spread avoids a units-dependent collinearity test. Very
@@ -150,16 +173,122 @@ function engine_cap_nodes(reg,g,row,kind,upper)
     nodes,rows
 end
 
-function engine_mount_interpolation!(mount,reg,row)
-    rotation,spread=engine_patch_rotation(reg,mount["nodes"],"$(row["name"]) $(mount["kind"]) attachment at R$(mount["rib"])")
-    groups=Any[Dict{String,Any}("weight"=>1.,"components"=>123,"nodes"=>copy(mount["nodes"]))]
+"""Project one uniform pad onto linear cap elements, conserving weight and first moment in BASIC Y."""
+function engine_pad_weights(ys,center,len,label)
+    half=len/2
+    tol=64eps(Float64)*max(1.,abs(first(ys)),abs(ys[center]),abs(last(ys)),half)
+    half>tol||throw(ArgumentError("$label: the pad is too short to resolve. Enter zero for point contact"))
+    sign_y=sign(last(ys)-first(ys))
+    y=sign_y.*(ys.-ys[center])
+    all(>(tol),diff(y))||throw(ArgumentError("$label: the cap must progress monotonically in BASIC Y"))
+    first(y)<=-half+tol && last(y)>=half-tol||throw(ArgumentError(
+        "$label: the full pad must fit between the two neighboring ribs. Reduce aft cap contact length or move the mount away from the wing boundary"))
+    w=zeros(length(y))
+    for i in 1:length(y)-1
+        a,b=y[i],y[i+1]
+        lo=max(a,-half);hi=min(b,half)
+        hi-lo>tol||continue
+        # Exact integrals of the two linear shape functions over the overlap.
+        frac=(hi-lo)/len
+        w[i]+=frac*((b-hi)+(b-lo))/(2*(b-a))
+        w[i+1]+=frac*((hi-a)+(lo-a))/(2*(b-a))
+    end
+    isapprox(sum(w),1.;atol=1.e-11,rtol=0.)||throw(ArgumentError("$label: cap grid cannot resolve the requested footprint"))
+    w./sum(w)
+end
+
+"""Follow the actual lower cap bars, including knots added after structured meshing."""
+function engine_cap_path(index,g,groups)
+    next=Dict{Int,Int}()
+    for gr in groups
+        gr.kind==:bar&&startswith(gr.name,"SPAR_CAPS")||continue
+        for i in eachindex(gr.eids)
+            a,b=gr.conn[2i-1],gr.conn[2i]
+            next[a]=b
+        end
+    end
+    ns=[index[(0,first(g.ribs),0)]]
+    stations=Int[1]
+    for j in Iterators.drop(g.ribs,1)
+        stop=index[(0,j,0)]
+        while last(ns)!=stop
+            n=get(next,last(ns),0)
+            n>0&&length(ns)<=length(next)||throw(ArgumentError("Cannot trace the lower front-spar cap through the physical ribs"))
+            push!(ns,n)
+        end
+        push!(stations,length(ns))
+    end
+    (;ns,stations)
+end
+engine_pad_range(path,r)=path.stations[max(1,r-1)]:path.stations[min(length(path.stations),r+1)]
+
+function engine_pad_groups!(mount,reg,path,row)
+    len=row["aft_cap_length_m"]
+    cap=Int[];rows=Int[];wt=Dict{Int,Float64}()
+    spread=Float64[]
+    for (r,side) in zip(mount["cap_ribs"],("inboard_cap_nodes","outboard_cap_nodes"))
+        js=engine_pad_range(path,r)
+        ns=path.ns[js]
+        y=[reg.xyz[3n-1] for n in ns]
+        center=path.stations[r]-first(js)+1
+        w=engine_pad_weights(y,center,len,"$(row["name"]) aft pad at R$r")
+        # A linear interpolant of a quadratic lies above the exact curve.
+        # Divide by L²/12 to expose coarse sampling even with exact centroids.
+        push!(spread,12sum(w[i]*((y[i]-y[center])/len)^2 for i in eachindex(w)))
+        support=Int[]
+        for i in eachindex(w)
+            w[i]>0||continue
+            n=ns[i]
+            push!(support,n)
+            if !haskey(wt,n)
+                push!(cap,n);push!(rows,reg.keys[n][2])
+            end
+            wt[n]=get(wt,n,0.)+w[i]
+        end
+        mount[side]=support
+    end
+    mount["cap_nodes"]=cap;mount["cap_span_indices"]=rows
+    mount["pad_variance_ratios"]=spread
+    # A supporting element can end on the central rib. Merge duplicate GRID
+    # translations, keeping cap rotations independent of the rib's unit weight.
+    capwt=[wt[n] for n in cap]
+    rib=mount["rib_nodes"]
+    for n in rib
+        wt[n]=get(wt,n,0.)+1/length(rib)
+    end
+    mount["nodes"]=unique(vcat(cap,rib))
+    mount["patch_note"]="Each aft cap contact spans $len m in BASIC Y, centred at its adjacent physical rib. Each pad and the selected lower rib patch contribute one unit of interpolation weight"
+    [wt[n] for n in mount["nodes"]],capwt
+end
+
+function engine_mount_interpolation!(mount,reg,row,pad=nothing)
+    weights=isnothing(pad) ? nothing : first(pad)
+    rotation,spread=engine_patch_rotation(reg,mount["nodes"],"$(row["name"]) $(mount["kind"]) attachment at R$(mount["rib"])",weights)
+    # Keep one unit of weight on each adjacent cap and one on the nominal
+    # rib as a whole. A wider patch must not give that rib a larger vote.
+    groups=Any[]
+    if !isnothing(pad)
+        for (n,w) in zip(mount["nodes"],weights)
+            push!(groups,Dict{String,Any}("weight"=>w,"components"=>123,"nodes"=>[n]))
+        end
+        if rotation>0
+            for (n,w) in zip(mount["cap_nodes"],last(pad))
+                push!(groups,Dict{String,Any}("weight"=>w,"components"=>rotation,"nodes"=>[n]))
+            end
+        end
+    elseif mount["kind"]=="aft"&&length(mount["rib_nodes"])>1
+        push!(groups,Dict{String,Any}("weight"=>1.,"components"=>123,"nodes"=>copy(mount["cap_nodes"])))
+        push!(groups,Dict{String,Any}("weight"=>1/length(mount["rib_nodes"]),"components"=>123,"nodes"=>copy(mount["rib_nodes"])))
+    else
+        push!(groups,Dict{String,Any}("weight"=>1.,"components"=>123,"nodes"=>copy(mount["nodes"])))
+    end
     # Only cap nodes supply the missing rotation, also when the aft rib point
     # lies on that cap. The added lower-rib point keeps its translation role.
-    rotation>0&&push!(groups,Dict{String,Any}("weight"=>1.,"components"=>rotation,"nodes"=>copy(mount["cap_nodes"])))
+    isnothing(pad)&&rotation>0&&push!(groups,Dict{String,Any}("weight"=>1.,"components"=>rotation,"nodes"=>copy(mount["cap_nodes"])))
     mount["components"]=123;mount["rotation_component"]=rotation
     mount["transverse_spread_ratio"]=spread;mount["weight_groups"]=groups
     get(mount,"rib_automatic",false)&&(mount["patch_note"]="R$(mount["rib"]) chosen automatically as the rib in line with the engine (nearest its BASIC Y). "*mount["patch_note"])
-    mount["patch_note"]*=rotation>0 ? "; translations plus BASIC rotation $(rotation-3) on the two adjacent-rib cap nodes to resolve a collinear/near-collinear cap line" : "; translations only"
+    mount["patch_note"]*=rotation>0 ? "; translations plus BASIC rotation $(rotation-3) on the adjacent-rib cap supports to resolve a collinear/near-collinear cap line" : "; translations only"
     mount
 end
 
@@ -187,37 +316,58 @@ function engine_lower_candidates(index,g,j)
     candidates
 end
 
-function engine_aft_mount!(reg,g,row)
+function engine_aft_mount!(reg,g,row,groups)
     automatic=engine_resolve_rib!(g,row,"aft",false)
     ri=row["aft_rib"];j=g.ribs[ri];xc=row["aft_xc"];cap_nodes,rows=engine_cap_nodes(reg,g,row,"aft",false)
     candidates=engine_lower_candidates(reg.index,g,j)
     isempty(candidates)&&throw(ArgumentError("$(row["name"]): aft attachment R$ri has no existing lower-surface rib nodes"))
-    chosen=candidates[argmin([abs(c[3]-xc) for c in candidates])]
-    node,column,actual_xc=chosen;nodes=unique(vcat(cap_nodes,node))
+    count=row["aft_patch_nodes"]
+    length(candidates)>=count||throw(ArgumentError("$(row["name"]): aft attachment R$ri needs $count distinct lower rib nodes. Only $(length(candidates)) exist. Reduce the patch width or refine the chordwise mesh."))
+    nearest=argmin([abs(c[3]-xc) for c in candidates])
+    node,column,actual_xc=candidates[nearest]
+    start=clamp(nearest-count÷2,1,length(candidates)-count+1)
+    rib_nodes=Int[candidates[i][1] for i in start:start+count-1]
+    nodes=vcat(cap_nodes,rib_nodes)
     mount=Dict{String,Any}("kind"=>"aft","rib"=>ri,"rib_automatic"=>automatic,"eta"=>g.etas[j+1],"xc"=>xc,"actual_xc"=>actual_xc,
         "position_m"=>reg.xyz[3node-2:3node],"nodes"=>nodes,"cap_nodes"=>copy(cap_nodes),
         "cap_span_indices"=>rows,"cap_ribs"=>[ri-1,ri+1],"inboard_cap_nodes"=>cap_nodes[1:1],"outboard_cap_nodes"=>cap_nodes[2:2],
-        "rib_node"=>node,"rib_column"=>column,
+        "rib_node"=>node,"rib_column"=>column,"rib_nodes"=>rib_nodes,
         "patch_note"=>"Lower front-spar cap nodes at the immediately adjacent physical ribs R$(ri-1) and R$(ri+1), plus the nominal rib's existing lower-surface node nearest the requested x/c; intermediate cap mesh nodes are excluded")
-    engine_mount_interpolation!(mount,reg,row)
+    if count>1
+        mount["patch_note"]="Lower front-spar cap nodes at physical ribs R$(ri-1) and R$(ri+1), plus $count consecutive lower nodes on R$ri including the node nearest the requested x/c. The lower nodes on R$ri share one unit of translation weight"
+    end
+    pad=row["aft_cap_length_m"]>0 ? engine_pad_groups!(mount,reg,engine_cap_path(reg.index,g,groups),row) : nothing
+    engine_mount_interpolation!(mount,reg,row,pad)
 end
 
-"""Wing-cap interpolation connects directly to the engine CG and aft end."""
-function add_engine_structure!(reg,g,p,eid)
+"""Connect the CG and aft end to wing interpolation references directly or through elastic mounts."""
+function add_engine_structure!(reg,g,p,eid,groups)
     data=Dict{String,Any}("engines"=>Any[],"note"=>ENGINE_MODEL_NOTE,
         "first_eid"=>eid,"prior_nodes"=>length(reg.keys))
     used_materials=Set(material["id"] for material in material_definitions(p));next_mid=90_000_001
     for (index,row) in enumerate(normalize_engines(get(p,"engines.items",Any[])))
         row["enabled"]||continue
-        front=engine_front_mount!(reg,g,row);aft=engine_aft_mount!(reg,g,row)
+        front=engine_front_mount!(reg,g,row);aft=engine_aft_mount!(reg,g,row,groups)
         center=[row["x"],row["y"],row["z"]];cg=engine_free_node!(reg,center)
         a=engine_free_node!(reg,center+[-row["length"]/2,0.,0.]);b=engine_free_node!(reg,center+[row["length"]/2,0.,0.])
-        for (mount,reference) in ((front,cg),(aft,b))
-            mount["ref"]=reference;mount["reference_position_m"]=reg.xyz[3reference-2:3reference]
+        elastic=row["mount_model"]=="elastic"
+        for (mount,node) in ((front,cg),(aft,b))
+            point=reg.xyz[3node-2:3node]
+            mount["engine_node"]=node
+            mount["ref"]=elastic ? engine_free_node!(reg,point) : node
+            mount["reference_position_m"]=point
             mount["eid"]=eid;eid+=1
         end
         arm_eids=Int[]
         beam_eids=[eid,eid+1];mass_eid=eid+2;eid+=3
+        bush_pid=elastic ? 39_100_000+index : nothing
+        bush_eids=elastic ? [eid,eid+1] : Int[];eid+=length(bush_eids)
+        mount_mass_eids=row["mount_mass_kg"]>0 ? [eid,eid+1] : Int[];eid+=length(mount_mass_eids)
+        for (i,mount) in enumerate((front,aft))
+            mount["bush_eid"]=elastic ? bush_eids[i] : nothing
+            mount["mass_eid"]=isempty(mount_mass_eids) ? nothing : mount_mass_eids[i]
+            mount["mass_kg"]=row["mount_mass_kg"]/2
+        end
         while next_mid in used_materials;next_mid+=1;end
         mid=next_mid;push!(used_materials,mid);next_mid+=1
         inertia=row["mass"]*row["length"]^2/12
@@ -228,6 +378,8 @@ function add_engine_structure!(reg,g,p,eid)
             "axis"=>[1.,0.,0.],"inertia_kg_m2"=>[[0.,0.,0.],[0.,inertia,0.],[0.,0.,inertia]],
             "conm2_inertia_kg_m2"=>[0.,0.,inertia,0.,0.,inertia],"mass_eid"=>mass_eid,
             "rbe3_eids"=>[front["eid"],aft["eid"]],"arm_eids"=>arm_eids,
+            (key=>row[key] for key in keys(ENGINE_MOUNT_DEFAULTS))...,
+            "bush_eids"=>bush_eids,"mount_mass_eids"=>mount_mass_eids,"bush_pid"=>bush_pid,
             "beam_eids"=>beam_eids,"beam_nodes"=>[a,cg,b],"mounts"=>[front,aft],
             "pid"=>39_000_000+index,"mid"=>mid,"E"=>row["E"],"G"=>row["G"],"A"=>row["A"],
             "I1"=>row["I1"],"I2"=>row["I2"],"J"=>row["J"],"orientation"=>[0.,1.,0.],
@@ -245,7 +397,15 @@ function write_engine_structure(io,m)
         for mount in r["mounts"]
             fields=Any[mount["eid"],nothing,m.node_ids[mount["ref"]],123456]
             for group in mount["weight_groups"]
-                append!(fields,Any[group["weight"],group["components"],m.node_ids[group["nodes"]]...])
+                wt=group["weight"]
+                if r["aft_cap_length_m"]>0 && mount["kind"]=="aft" &&
+                   !get(io,:large_field,false) && !get(io,:full_precision,false) && .001<=wt<1
+                    # Preserve a seventh decimal place in an eight-column
+                    # pad weight. Keep the decimal point to mark a real.
+                    s=Printf.@sprintf("%.7f",wt)
+                    startswith(s,"0.")&&(wt=s[2:end])
+                end
+                append!(fields,Any[wt,group["components"],m.node_ids[group["nodes"]]...])
             end
             card!(io,"RBE3",fields)
         end
@@ -255,21 +415,49 @@ function write_engine_structure(io,m)
             card!(io,"CBAR",(eid,r["pid"],m.node_ids[a],m.node_ids[b],0.,1.,0.))
         end
         card!(io,"CONM2",Any[r["mass_eid"],m.node_ids[r["cg_node"]],0,r["mass_kg"],0.,0.,0.,nothing,r["conm2_inertia_kg_m2"]...])
+        if r["mount_model"]=="elastic"
+            kt=r["mount_k_translation"];kr=r["mount_k_rotation"]
+            card!(io,"PBUSH",(r["bush_pid"],"K",kt,kt,kt,kr,kr,kr))
+            for mount in r["mounts"]
+                ref=m.node_ids[mount["ref"]]
+                # Coincident endpoints require an explicit coordinate system.
+                card!(io,"CBUSH",(mount["bush_eid"],r["bush_pid"],ref,m.node_ids[mount["engine_node"]],nothing,nothing,nothing,0))
+                isnothing(mount["mass_eid"])||card!(io,"CONM2",(mount["mass_eid"],ref,0,mount["mass_kg"],0.,0.,0.))
+            end
+        end
     end
     nothing
 end
 
 function engine_connection_payload(m)
     collections=[Dict{String,Any}("name"=>name,"card"=>card,"point_mass"=>card=="CONM2","elements"=>Any[])
-        for (name,card) in (("ENGINE_ATTACHMENTS","RBE3"),("ENGINE_BEAMS","CBAR"),("ENGINE_MASSES","CONM2"))]
+        for (name,card) in (("ENGINE_ATTACHMENTS","RBE3"),("ENGINE_BEAMS","CBAR"),("ENGINE_MASSES","CONM2"),("ENGINE_MOUNTS","CBUSH"))]
     add(i,eid,nodes,props)=push!(collections[i]["elements"],Dict("eid"=>eid,"type"=>collections[i]["card"],"nodes"=>nodes.-1,"properties"=>props))
     for r in engine_records(m)
         properties=Dict{String,Any}("Engine"=>r["name"],"Mass kg"=>r["mass_kg"],"Length m"=>r["length_m"],"Role"=>"Engine attachment")
         beam_properties=merge(properties,Dict("Role"=>"Elastic engine beam with concentrated CG mass",
             "PID"=>r["pid"],"MID"=>r["mid"],"E Pa"=>r["E"],"G Pa"=>r["G"],"Area m2"=>r["A"],"I1 m4"=>r["I1"],"I2 m4"=>r["I2"],"J m4"=>r["J"]))
         for mount in r["mounts"]
-            add(1,mount["eid"],vcat(mount["ref"],mount["nodes"]),merge(properties,Dict("Attachment"=>mount["kind"],"Rib"=>mount["rib"],
-                "Requested x/c"=>mount["xc"],"Actual x/c"=>mount["actual_xc"],"Reference"=>(mount["kind"]=="front" ? "Engine CG" : "Aft beam end"),"Adjacent cap ribs"=>mount["cap_ribs"],
+            ref_label=mount["kind"]=="front" ? "Engine CG" : "Aft beam end"
+            if !isnothing(mount["bush_eid"])
+                ref_label="Wing side at "*ref_label
+                add(4,mount["bush_eid"],[mount["ref"],mount["engine_node"]],Dict(
+                    "Engine"=>r["name"],"Role"=>"Elastic engine mount","Attachment"=>mount["kind"],"PID"=>r["bush_pid"],
+                    "axis_system"=>0,"Translation N/m"=>r["mount_k_translation"],"Rotation Nm/rad"=>r["mount_k_rotation"],
+                    "Force allowable N"=>r["mount_force_allowable_N"],"Moment allowable Nm"=>r["mount_moment_allowable_Nm"]))
+            end
+            if !isnothing(mount["mass_eid"])
+                add(3,mount["mass_eid"],[mount["ref"]],Dict("Engine"=>r["name"],"Role"=>"Wing-side mount mass",
+                    "Attachment"=>mount["kind"],"Mass kg"=>mount["mass_kg"]))
+            end
+            contact=Dict{String,Any}()
+            if haskey(mount,"pad_variance_ratios")
+                contact["Aft cap length (m)"]=r["aft_cap_length_m"]
+                contact["Inboard pad variance ratio"],contact["Outboard pad variance ratio"]=mount["pad_variance_ratios"]
+                contact["Pad resolution"]="Nodal variance divided by the uniform contact variance. Values close to 1 indicate finer spanwise sampling."
+            end
+            add(1,mount["eid"],vcat(mount["ref"],mount["nodes"]),merge(properties,contact,Dict("Attachment"=>mount["kind"],"Rib"=>mount["rib"],
+                "Requested x/c"=>mount["xc"],"Actual x/c"=>mount["actual_xc"],"Reference"=>ref_label,"Adjacent cap ribs"=>mount["cap_ribs"],
                 "Independent translation components"=>123,
                 "reference_grid"=>m.node_ids[mount["ref"]],"reference_components"=>123456,
                 "weight_groups"=>[Dict("wt"=>group["weight"],"comps"=>group["components"],"grids"=>m.node_ids[group["nodes"]]) for group in mount["weight_groups"]],
@@ -293,10 +481,12 @@ end
 
 function engine_mount_catalog(m)
     g=m.grid;index=engine_mount_index(m)
+    path=engine_cap_path(index,g,m.groups)
     [Dict{String,Any}("upper"=>index[(0,j,g.nh)]-1,"lower"=>index[(0,j,0)]-1,
         "upper_y"=>grid_point(g,0,j,g.nh)[2],"lower_y"=>grid_point(g,0,j,0)[2],
+        "lower_span"=>[(n-1,m.xyz[3n-1]) for n in path.ns[engine_pad_range(path,r)]],
         "candidates"=>[(node-1,xc) for (node,_,xc) in engine_lower_candidates(index,g,j)])
-        for j in g.ribs]
+        for (r,j) in enumerate(g.ribs)]
 end
 
 function engine_mesh_compatible(m,p)
@@ -329,7 +519,7 @@ function build_or_update_engines(previous,p;progress=stage->nothing,summaries=tr
     progress("Updating engine elements and attachments on the existing wing")
     g=m.grid;before=m.engine_structure["prior_nodes"];first_eid=m.engine_structure["first_eid"]
     reg=NodeRegistry(engine_mount_index(m),m.node_keys[1:before],m.xyz[1:3before])
-    next_eid,engines=add_engine_structure!(reg,g,p,first_eid)
+    next_eid,engines=add_engine_structure!(reg,g,p,first_eid,m.groups)
     # Analyze first synchronizes the viewport and then requests a solver deck.
     # Keep the second request on the same grid after deleting the last engine.
     isempty(p["engines.items"])&&(engines["after_removal"]=true)
@@ -368,8 +558,10 @@ function engine_structure_payload(m)
         r["cg_grid"]=m.node_ids[r["cg_node"]];r["cg_node"]-=1;r["beam_nodes"].-=1
         for mount in r["mounts"]
             mount["reference_grid"]=m.node_ids[mount["ref"]];mount["ref"]-=1
+            mount["engine_grid"]=m.node_ids[mount["engine_node"]];mount["engine_node"]-=1
             for key in ("nodes","cap_nodes","inboard_cap_nodes","outboard_cap_nodes");mount[key].-=1;end
             haskey(mount,"rib_node")&&(mount["rib_node"]-=1)
+            haskey(mount,"rib_nodes")&&(mount["rib_nodes"].-=1)
             for group in mount["weight_groups"];group["nodes"].-=1;end
         end
     end

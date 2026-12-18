@@ -41,6 +41,8 @@ end
     @test OpenJFEM.JSON === JSON
     @test OpenJFEM.ForwardDiff === ForwardDiff
     @test W.VortexLattice.CCBlade.ImplicitAD.ForwardDiff === ForwardDiff
+    @test W.JFEMAeroAdjoint.ForwardDiff === ForwardDiff
+    @test W.JFEMAeroAdjoint.VortexLattice === W.VortexLattice
     @test mktempdir(dir -> W.read_input(W.ensure_default_input(dir))) == W.default_params()
 
     p = merge(W.default_params(), Dict{String,Any}(

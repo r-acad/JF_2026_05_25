@@ -137,4 +137,78 @@ end
     @test only(positive.values)≈numerical rtol=2e-6
 end
 
+@testset "Screened physical rows with coupled and structural transposes" begin
+    x=[2.,3.]
+    f=fixture(x)
+    contexts=Dict("1"=>f.context,"2"=>fixture(x).context)
+    vars=[Dict("id"=>string(i)) for i=1:2]
+    coupled_rows=deepcopy(f.rows)
+    for (i,row) in enumerate(coupled_rows)
+        row["case_id"]=2
+        key=only(row["feature_keys"])
+        key["case_id"]=2
+        key["quantity"]="forces"
+        force=only(row["feature_values"])*x[i]
+        row["feature_values"]=[force]
+        row["feature_gradient"]=[1/(x[i]*300)]
+        row["capacity_keys"]=[Dict("pid"=>i)]
+        row["capacity_gradient"]=[-force/(x[i]^2*300)]
+    end
+    rows=[f.rows[1],coupled_rows[1],coupled_rows[2],f.rows[2]]
+    calls=Tuple{Int,Int}[]
+    function capacity(context,row,variable,directions)
+        pid=only(row["capacity_keys"])["pid"]
+        push!(calls,(pid,parse(Int,variable["id"])))
+        [Float64(haskey(directions,pid))]
+    end
+    # Feedback vanishes at the reference equilibrium. Its derivative is
+    # nonsymmetric, so this catches accidental direct/transpose interchange.
+    G=[0.1 0.8;-1.4 0.25]
+    workspace=zeros(2)
+    function coupled(id,context,rhs::Vector{Float64})
+        id=="1" && return nothing
+        workspace.=transpose(context.A-G)\rhs
+    end
+    opts=(;adjoint_solve=coupled,capacity_row_jvp=capacity)
+    events=Any[]
+    result=rf_response_jacobian(FixtureNative,contexts,rows,vars;opts...,progress=d->push!(events,d))
+    @test result["complete"] && isempty(result["reasons"])
+    @test result["method"]=="coupled_equilibrium_adjoint"
+    @test result["adjoint_rhs"]==4 && result["coupled_adjoint_rhs"]==2
+    @test only(events)["coupled_adjoint_rhs"]==2
+    @test sort(calls)==[(1,1),(2,2)] # explicit changes stay local
+    J=result["jacobian"]
+    @test !iszero(J[2,2]) # the indirect cross-property term is retained
+    function reanalyze(a)
+        base=fixture(a)
+        force=[.3a[1]+.7a[2],100+.2a[2]]
+        u=(base.context.A-G)\(force-G*f.context.u)
+        [base.rows[1]["utilization"],10u[1]/300,10(u[2]-u[1])/300,base.rows[2]["utilization"]]
+    end
+    h=1e-5
+    numerical=hcat([(reanalyze(x+h*d)-reanalyze(x-h*d))/(2h) for d in eachcol(Matrix{Float64}(I,2,2))]...)
+    @test J≈numerical rtol=2e-8 atol=1e-12
+    w=[.2,.3,-.4,.1]
+    product=rf_vjp(FixtureNative,contexts,rows,vars,w;opts...)
+    @test J'*w≈product.values rtol=1e-12
+    screened=rf_response_jacobian(FixtureNative,contexts,rows[[3,1]],vars;opts...,block_size=1)
+    @test screened["jacobian"]≈J[[3,1],:] rtol=1e-12
+    @test screened["coupled_adjoint_rhs"]==1
+    @test_throws "Invalid coupled" rf_response_jacobian(FixtureNative,contexts,f.rows,vars;
+        adjoint_solve=(id,context,rhs)->[NaN,0.])
+    @test_throws "Invalid coupled" rf_response_jacobian(FixtureNative,contexts,f.rows,vars;
+        adjoint_solve=(id,context,rhs)->zeros(1))
+    @test_throws InterruptException rf_response_jacobian(FixtureNative,contexts,coupled_rows,vars;
+        adjoint_solve=coupled,capacity_row_jvp=(args...)->throw(InterruptException()))
+
+    unavailable=merge(first(f.rows),Dict("complete"=>false))
+    missing=merge(first(f.rows),Dict("feature_keys"=>Any[],"feature_values"=>Float64[],"feature_gradient"=>Float64[]))
+    malformed=merge(first(f.rows),Dict("capacity_gradient"=>[.4]))
+    partial=rf_response_jacobian(FixtureNative,contexts,[missing,unavailable,malformed,f.rows[1]],vars)
+    @test !partial["complete"] && partial["adjoint_rhs"]==1
+    @test all(isnan,partial["jacobian"][1:3,:])
+    @test partial["jacobian"][4,:]≈J[1,:]
+    @test Set(keys(partial["reasons"]))==Set(["1","2","3"])
+end
+
 end # RFAdjointContractTests

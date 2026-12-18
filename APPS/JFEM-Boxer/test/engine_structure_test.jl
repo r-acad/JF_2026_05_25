@@ -91,7 +91,8 @@ tests=@testset "Elastic engine beam, attachment geometry and native constraints"
     @test_throws ArgumentError W.normalize_engines([Dict("unknown"=>1)])
     # The refusal names the fields that do not exist and those that do, so that an assistant can correct its request.
     refusal=try W.normalize_engines([Dict("name"=>"E","thrust"=>1.,"pylon"=>2)]);"" catch error;sprint(showerror,error) end
-    @test occursin("Engine definition contains unknown fields: pylon, thrust. An engine has only: A, aft_rib, aft_xc, E, enabled, front_rib, G, I1, I2, J, length, mass, name, x, y, z. Thrust is not an engine field",refusal)
+    allowed=join(sort!(collect(keys(W.ENGINE_DEFAULTS));by=lowercase),", ")
+    @test occursin("Engine definition contains unknown fields: pylon, thrust. An engine has only: $allowed. Thrust is not an engine field",refusal)
     @test_throws ArgumentError W.normalize_engines([Dict("I1"=>0.)])
     @test_throws ArgumentError W.normalize_engines([Dict("E"=>-1.)])
     @test_throws ArgumentError W.normalize_engines([Dict("name"=>"same"),Dict("name"=>"same")])
@@ -127,7 +128,9 @@ tests=@testset "Elastic engine beam, attachment geometry and native constraints"
     path,parsed=engine_deck(m,"engine_static")
     @test length(parsed["CONM2s"])==1
     @test isempty(parsed["RBE2s"])
-    @test length(parsed["RBE3s"])==length(m.rbe3)+2
+    # Massless bay references may exist even with fuel disabled.
+    expected_rbe3=vcat([s.eid for s in m.rbe3],[s.eid for s in m.fuel_rbe3],r["rbe3_eids"])
+    @test sort(parse.(Int,collect(keys(parsed["RBE3s"]))))==sort(expected_rbe3)
     @test parsed["PBARLs"][string(r["pid"])]["I1"]==r["I1"]
     @test parsed["PBARLs"][string(r["pid"])]["I2"]==r["I2"]
     @test parsed["MATs"][string(r["mid"])]["RHO"]==0.

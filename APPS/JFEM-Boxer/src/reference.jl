@@ -355,6 +355,9 @@ function write_deck(io::IO, m::Model; frozen_load_cases=nothing, comparison=fals
         end
     end
     println(io, "BEGIN BULK")
+    # Preserve the small force/moment increments differentiated by the
+    # structural and aeroelastic adjoints in internal full-precision decks.
+    get(io,:full_precision,false)&&println(io,"PARAM,JFLOAD64,1")
     card!(io, "PARAM", ("POST", -1))
     card!(io, "PARAM", ("GRDPNT", 0))
     card!(io, "PARAM", ("AUTOSPC", "YES"))

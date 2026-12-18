@@ -45,6 +45,8 @@ end
 function structural_mass_data(m::Model)::StructuralMassData
     register_shell_stringer_mass_geometry!(m.params,m.groups,m.xyz,m.grid)
     signature=hash(sort!([k=>v for (k,v) in m.params if k!="materials.allowables"&&(startswith(k,"properties.")||startswith(k,"material.")||startswith(k,"materials.")||startswith(k,"nonstructural.")||k in ("leading_edge.t_skin","leading_edge.t_rib","stringers.shell_offsets"))];by=first))
+    stays=movable_tube_stays(m)
+    signature=hash(stays,signature)
     lock(STRUCTURE_MASS_LOCK) do
         cached=STRUCTURE_MASS_CACHE[]
         cached!==nothing&&cached.groups===m.groups&&cached.xyz===m.xyz&&cached.signature==signature&&return cached.data
@@ -87,6 +89,13 @@ function structural_mass_data(m::Model)::StructuralMassData
                     end
                 end
             end
+        end
+        for stay in stays
+            nodes=Int.(stay["nodes"])
+            points=[Tuple(m.xyz[3n-2:3n]) for n in nodes]
+            center=(points[1].+points[2])./2
+            push!(sources,StructuralMassSource(:line,nodes,[.5,.5],points,stay["mass_kg"],
+                center,(0.,0.,0.),(0.,0.,0.),0.,(0.,0.,0.)))
         end
         nodal_mass=zeros(m.n_struct);offset_mass=zeros(3,m.n_struct)
         for source in sources,(node,fraction) in zip(source.nodes,source.fractions)

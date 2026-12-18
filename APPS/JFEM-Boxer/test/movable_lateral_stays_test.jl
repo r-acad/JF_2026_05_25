@@ -23,12 +23,14 @@ reports=Any[]
 suite=@testset "Optional same-body lateral stays preserve the relative hinge" begin
     @test W.MOVABLE_ATTACHMENT_DEFAULTS["box_lateral_stay"]
     @test !W.MOVABLE_ATTACHMENT_DEFAULTS["movable_lateral_stay"]
+    @test W.MOVABLE_ATTACHMENT_DEFAULTS["stay_model"]=="rigid"
     for key in ("box_lateral_stay","movable_lateral_stay")
         p=stay_parameters();p["movable_structure.attachments"][1][key]=1
         @test_throws ArgumentError W.normalize_params(p)
     end
     for (box,movable) in ((false,false),(true,false),(false,true),(true,true))
         p=stay_parameters(;box,movable);m=W.build_model(p);aa=m.movable_structure["attachments"]
+        @test isempty(W.movable_tube_stays(m))
         file=joinpath(out,"stays_$(Int(box))_$(Int(movable)).bdf");W.write_reference(m,file;large_field=true)
         parsed=OpenJFEM.bdf_to_model(file);rbes=Dict(Int(r["ID"])=>r for r in values(parsed["RBE2s"]))
         @test length(rbes)==length(aa)*(1+Int(box)+Int(movable))
@@ -63,6 +65,58 @@ suite=@testset "Optional same-body lateral stays preserve the relative hinge" be
         connections=W.movable_connection_payload(m)
         @test count(c->occursin("LATERAL_STAYS",c["name"]),connections)==Int(box)+Int(movable)
         push!(reports,Dict("box"=>box,"movable"=>movable,"rbe2_count"=>length(rbes),"deck"=>basename(file)))
+    end
+    @testset "Pin-jointed tubes have independent hardware and no extra kinematic constraint" begin
+        key="movable_structure.attachments"
+        for (k,v) in (("stay_model","beam"),("stay_outer_diameter_m",.004),("stay_wall_m",0.),
+                ("stay_E","NaN"),("stay_density",true),("stay_allowable_Pa","-2"))
+            p=stay_parameters();p[key][1]["stay_model"]="tube";p[key][1][k]=v
+            @test_throws ArgumentError W.normalize_params(p)
+        end
+        for (box,movable) in ((false,false),(true,false),(false,true),(true,true))
+            p=stay_parameters(;box,movable)
+            for a in p[key]
+                merge!(a,Dict("stay_model"=>"tube","stay_outer_diameter_m"=>"0.024","stay_wall_m"=>"1.5e-3",
+                    "stay_E"=>"70e9","stay_density"=>" 2700 ","stay_allowable_Pa"=>"185e6"))
+            end
+            push!(p["materials.library"],Dict("id"=>88_000_001,"name"=>"Reserved","E"=>10e9,"nu"=>.3,"rho"=>1000.))
+            p=first(W.normalize_params(p))
+            m=W.build_model(p);aa=m.movable_structure["attachments"];tubes=W.movable_tube_stays(m)
+            @test length(tubes)==length(aa)*(Int(box)+Int(movable))
+            @test all(length(unique(s[k] for s in tubes))==length(tubes) for k in ("eid","pid","mid"))
+            @test all(s["mid"]!=88_000_001&&all(g->g.pid!=s["pid"]&&!(s["eid"] in g.eids),m.groups) for s in tubes)
+            @test all(!haskey(s,"dependent")&&!haskey(s,"independent") for s in tubes)
+            connections=W.movable_connection_payload(m)
+            byid=Dict(e["eid"]=>e for c in connections if c["card"]=="CROD" for e in c["elements"])
+            @test length(byid)==length(tubes)
+            file=joinpath(out,"tubes_$(Int(box))_$(Int(movable)).bdf");W.write_reference(m,file;large_field=true)
+            parsed=OpenJFEM.bdf_to_model(file)
+            @test all(parsed["RBE2s"][string(a["joint_eid"])]["CM"]==12356 for a in aa)
+            @test length(parsed["RBE2s"])==length(aa)
+            @test length(parsed["CBUSHs"])==length(aa)
+            for s in tubes
+                @test byid[s["eid"]]["nodes"]==s["nodes"].-1
+                @test s["nodes"]==[s["hinge_node"],s["cap_node"]]
+                @test norm(s["axis"])≈1.
+                @test s["allowable_Pa"]==185e6
+                @test s["area_m2"]≈pi*(.024^2-.021^2)/4
+                @test s["I_m4"]≈pi*(.024^4-.021^4)/64
+                @test s["mass_kg"]≈s["length_m"]*s["area_m2"]*2700
+                rod=parsed["CRODs"][string(s["eid"])]
+                @test [rod["GA"],rod["GB"]]==m.node_ids[s["nodes"]]
+                @test rod["PID"]==s["pid"]
+                prop=parsed["PRODs"][string(s["pid"])]
+                @test prop["MID"]==s["mid"]&&prop["J"]==0&&prop["NSM"]==0
+                @test prop["A"]≈s["area_m2"]
+                mat=parsed["MATs"][string(s["mid"])]
+                @test mat["E"]==70e9&&mat["NU"]==.33&&mat["RHO"]==2700.
+            end
+            push!(reports,Dict("box"=>box,"movable"=>movable,"tubes"=>length(tubes),"deck"=>basename(file)))
+        end
+        p=stay_parameters(;box=true,movable=true);p[key][1]["stay_model"]="tube"
+        m=W.build_model(p)
+        @test length(W.movable_tube_stays(m))==2
+        @test count(c->occursin("LATERAL_",c["name"]),W.movable_connection_payload(m))==4
     end
     # At the structural end there is no valid outboard target: do not silently
     # switch to a different rib or create a reversed stay.

@@ -16,9 +16,15 @@
 #opt-result.opt-caution {border-color:#e3a850}
 #opt-result.opt-caution strong {color:#ffd590}
 #opt-summary p {margin:4px 0}
+#opt-summary .opt-metrics {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin:6px 0}
+#opt-summary .opt-metrics dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #opt-summary div,#opt-diff div {padding:5px 0;border-top:1px solid #304658}
 #opt-apply {margin:8px 0}
 #opt-editor details {margin-top:8px}
+#opt-editor .opt-aero {padding-top:8px;border-top:1px solid #35516b}
+#opt-editor .opt-aero .pick-note {margin:6px 0}
+#opt-editor .opt-aero.is-expensive #opt-aero-note {color:#ffd590}
+#opt-editor #opt-batch-row {display:grid;grid-template-columns:1fr 5em;align-items:center;gap:8px}
 #opt-editor summary {cursor:pointer;color:#a8d7ff}
 #opt-editor h3 {margin:0 auto 0 0;font-size:13px;font-weight:600}
 #opt-count,#opt-editor small {font-size:11px;color:#a5d7ff;font-variant-numeric:tabular-nums}

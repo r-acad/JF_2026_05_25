@@ -71,7 +71,7 @@
       }
       meshes.push(...actuatorMeshes(globalThis.BABYLON,{state,positions,collection,glyphs:actuators,diag}));
       meshes.push(...engineBeamMeshes(globalThis.BABYLON,{state,positions,collection,diag}));
-      const label=({ENGINE_BEAMS:'Engine beams',ENGINE_ATTACHMENTS:'Engine RBE3 attachments',ENGINE_MOUNT_ARMS:'Engine rigid mounting arms',ENGINE_MASSES:'Engine masses / CG'})[collection.name];
+      const label=({ENGINE_BEAMS:'Engine beams',ENGINE_ATTACHMENTS:'Engine RBE3 attachments',ENGINE_MOUNTS:'Elastic engine mounts',ENGINE_MOUNT_ARMS:'Engine rigid mounting arms',ENGINE_MASSES:'Engine masses / CG'})[collection.name];
       addLayer(collection.name,label||collection.card+(collection.point_mass?' mass attachment nodes':' connections'),hex,collection.elements.length+' elements',meshes);
     }
     const radius=globalThis.document?.getElementById('celas-radius')?.value??.01;

@@ -58,6 +58,13 @@ const block=(a,b)=>app.slice(app.indexOf('function '+a+'('),app.indexOf('\nfunct
     assert.deepEqual(rendered.legs.slice(-3),[2,-.25,0]);
     assert.equal(rendered.visible,4);assert.equal(rendered.hidden,2);assert(!rendered.original);
     assert.equal(rendered.oldY,1);assert(rendered.stale&&!rendered.pending);
+    await page.locator('[data-engine-field=mount_model]').selectOption('elastic');
+    await edit('mount_mass_kg',12);
+    assert.deepEqual(await page.evaluate(()=>['ENGINE_MOUNTS','ENGINE_MASSES'].map(layer=>
+      state.enginePreview.meshes.filter(record=>record.layer===layer&&record.mesh.isEnabled()).length)),[2,3]);
+    await edit('mount_mass_kg',0);
+    await page.locator('[data-engine-field=mount_model]').selectOption('rigid');
+    assert.equal(await page.evaluate(()=>state.enginePreview.meshes.length),4);
     await page.locator('[data-engine-rib=front_rib]').selectOption('2');
     assert.deepEqual(await page.evaluate(()=>state.enginePreview.engines[0].mounts[0].nodes),[0,6]);
     await edit('mass',0);

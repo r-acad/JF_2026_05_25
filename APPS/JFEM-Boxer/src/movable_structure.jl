@@ -7,7 +7,9 @@ const MOVABLE_STRUCTURE_DEFAULTS=Dict{String,Any}("surface"=>"","enabled"=>true,
 const MOVABLE_ATTACHMENT_DEFAULTS=Dict{String,Any}("surface"=>"","eta"=>.5,"rib"=>1,"spar"=>"rear",
     "kind"=>"hinge","translation_stiffness"=>1e9,"tilt_stiffness"=>1e6,"hinge_stiffness"=>1e4,
     "fitting"=>"idealized","lug_material"=>1,"lug_thickness"=>.0015,"actuator"=>false,"actuator_stiffness"=>1e7,
-    "box_lateral_stay"=>true,"movable_lateral_stay"=>false)
+    "box_lateral_stay"=>true,"movable_lateral_stay"=>false,
+    "stay_model"=>"rigid","stay_outer_diameter_m"=>.030,"stay_wall_m"=>.002,
+    "stay_E"=>73.1e9,"stay_density"=>2780.,"stay_allowable_Pa"=>200e6)
 is_movable_pid(pid)=31<=pid÷1_000_000<=35 || pid÷1_000_000==37
 movable_structural_end(row,s)=get(row,"end_eta",0.)==0 ? s["eta_end"] : row["end_eta"]
 movable_structural_end(row,s,w)=min(movable_structural_end(row,s),last(movable_material_interval(w,s)))
@@ -56,6 +58,13 @@ function normalize_movable_structure(value,key)
             end
             row["lug_material"]=material_integer(row["lug_material"],"$name lug material")
             row["lug_thickness"]=material_positive(row["lug_thickness"],"$name TE rib thickness")
+            row["stay_model"] in ("rigid","tube")||throw(ArgumentError("$name: choose rigid or tube for the lateral stays"))
+            for key in ("stay_outer_diameter_m","stay_wall_m","stay_E","stay_density","stay_allowable_Pa")
+                v=row[key]
+                v isa AbstractString&&(v=tryparse(Float64,strip(v)))
+                row[key]=material_positive(v,"$name $key")
+            end
+            2*row["stay_wall_m"]<row["stay_outer_diameter_m"]||throw(ArgumentError("$name: the lateral stay wall must be thinner than half the outer diameter"))
             row["spar"] in ("front","rear")||throw(ArgumentError("$name: choose front or rear main-box spar"))
             eta=row["eta"];eta isa Real&&!(eta isa Bool)&&isfinite(eta)&&0<=eta<=1||throw(ArgumentError("$name: attachment eta must be between 0 and 1"))
             row["eta"]=Float64(eta);row["rib"]=material_integer(row["rib"],"$name attachment main-box rib")
@@ -254,9 +263,42 @@ end
 
 include("movable_rib_layout.jl")
 
+"""Finite lateral stays are axial members only. They never assign dependent DOFs."""
+function movable_lateral_stay(a,side,eid,hinge,cap,ri,reg,index,used_materials)
+    stay=Dict{String,Any}("side"=>side,"eid"=>eid,"hinge_node"=>hinge,"cap_node"=>cap,"target_rib"=>ri)
+    if get(a,"stay_model","rigid")=="rigid"
+        # The movable hinge translations already depend on the main-box tip.
+        gn,gm=side=="main box" ? (cap,hinge) : (hinge,cap)
+        return merge!(stay,Dict("independent"=>gn,"dependent"=>gm,"components"=>123))
+    end
+    delta=reg.xyz[3cap-2:3cap].-reg.xyz[3hinge-2:3hinge]
+    len=sqrt(sum(abs2,delta))
+    len>1e-10||throw(ArgumentError("$(a["surface"]): the $side lateral tube needs distinct hinge and cap endpoints"))
+    d,t=a["stay_outer_diameter_m"],a["stay_wall_m"]
+    area=pi*t*(d-t)
+    inertia=area*(d^2+(d-2*t)^2)/16
+    mass=area*len*a["stay_density"]
+    all(v->isfinite(v)&&v>0,(area,inertia,mass))||throw(ArgumentError("$(a["surface"]): invalid $side lateral tube dimensions or mass"))
+    # One stable slot per attachment side. Keep generated MIDs below engine
+    # hardware and skip occupied IDs in the user's material library.
+    slot=2*(index-1)+(side=="main box" ? 1 : 2)
+    mid=88_000_000+slot
+    while mid in used_materials;mid+=1;end
+    mid<90_000_001||throw(ArgumentError("No free material ID for the $side lateral tube"))
+    push!(used_materials,mid)
+    merge!(stay,Dict{String,Any}("model"=>"tube","nodes"=>[hinge,cap],"pid"=>40_000_000+slot,"mid"=>mid,
+        "outer_diameter_m"=>d,"wall_m"=>t,"E"=>a["stay_E"],"nu"=>.33,"density"=>a["stay_density"],
+        "allowable_Pa"=>a["stay_allowable_Pa"],"area_m2"=>area,"I_m4"=>inertia,"length_m"=>len,
+        "mass_kg"=>mass,"axis"=>delta./len))
+end
+
+movable_tube_stays(m)=[s for a in movable_structure_data(m)["attachments"]
+    for s in get(a,"lateral_stays",Any[]) if get(s,"model","rigid")=="tube"]
+
 """Add movable shells, physical/idealized fittings and separate aerodynamic load references."""
 function add_movable_structure!(reg,g,p,groups,eid)
     metadata=Dict{String,Any}("surfaces"=>Any[],"attachments"=>Any[],"load_references"=>Any[],"node_etas"=>Dict{Int,Float64}())
+    used_materials=Set{Int}(mat["id"] for mat in material_definitions(p))
     # Local spar-kink recovery may replace a structured cell by triangles.
     # Fit to those actual FE faces, never the old unsplit corner quadrilateral,
     # which shortcuts the physical spar and omits its new load-carrying GRIDs.
@@ -429,24 +471,18 @@ function add_movable_structure!(reg,g,p,groups,eid)
             rec["cid"]=80_000_000+si;rec["frame_origin"]=collect(rot.h0)
             rec["lateral_stays"]=Any[]
             if attachment["fitting"]=="shell_lugs"
+                index=length(metadata["attachments"])+1
                 if get(attachment,"box_lateral_stay",true)
                     ri=attachment["rib"]+1
                     ri<=length(g.ribs)||throw(ArgumentError("$(s["name"]), main-box rib $(attachment["rib"]): the main-box lateral stay needs an outboard rib. Move this attachment inboard or turn off Main-box lateral stay."))
                     cap=node!(reg,g,ni(g),g.ribs[ri],g.nh)
-                    # Keep the cap independent. Multiple same-body fittings
-                    # can use it without assigning its translations twice.
-                    push!(rec["lateral_stays"],Dict("side"=>"main box","eid"=>eid,"independent"=>cap,"dependent"=>boxref,
-                        "hinge_node"=>boxref,"cap_node"=>cap,"target_rib"=>ri,"components"=>123));eid+=1
+                    push!(rec["lateral_stays"],movable_lateral_stay(attachment,"main box",eid,boxref,cap,ri,reg,index,used_materials));eid+=1
                 end
                 if get(attachment,"movable_lateral_stay",false)
                     ri=rec["master_rib_index"]+1
                     ri<=length(rib_sections)||throw(ArgumentError("$(s["name"]), movable rib $(rec["master_rib_index"]): the movable lateral stay needs an outboard rib. Move this attachment inboard, extend the movable structure, or turn off Movable lateral stay."))
                     cap=rib_sections[ri]["front_upper"]
-                    # The movable hinge translations already depend on the
-                    # main-box tip. Use the outboard cap as GM to avoid a
-                    # duplicate 123 assignment on that relative hinge.
-                    push!(rec["lateral_stays"],Dict("side"=>"movable surface","eid"=>eid,"independent"=>moveref,"dependent"=>cap,
-                        "hinge_node"=>moveref,"cap_node"=>cap,"target_rib"=>ri,"components"=>123));eid+=1
+                    push!(rec["lateral_stays"],movable_lateral_stay(attachment,"movable surface",eid,moveref,cap,ri,reg,index,used_materials));eid+=1
                 end
             end
             eid=add_movable_actuator!(reg,rec,node!(reg,g,ni(g),jr,g.nh),node(0,j,nh),length(metadata["attachments"])+1,eid)
@@ -467,6 +503,7 @@ function add_movable_structure!(reg,g,p,groups,eid)
         for link in get(a,"interpolation_links",Any[]);dependent[link["ref"]]="lug interpolation MPC";end
     end
     for a in metadata["attachments"],stay in a["lateral_stays"]
+        get(stay,"model","rigid")=="tube"&&continue
         n=stay["dependent"]
         haskey(dependent,n)&&throw(ArgumentError("$(a["surface"]), attachment at main-box rib $(a["rib"]): the $(stay["side"]) lateral stay would reuse translations already assigned by $(dependent[n]). Move the attachment or turn off that lateral stay; no duplicate rigid/MPC constraint has been generated."))
         dependent[n]="$(a["surface"]) $(stay["side"]) lateral stay"
@@ -479,7 +516,8 @@ function movable_connection_payload(m)
     definitions=(("MOVABLE_BOX_FITTINGS","RBE3"),("MOVABLE_SURFACE_FITTINGS","RBE2"),
         ("MOVABLE_HINGES","CBUSH"),("MOVABLE_RIGID_ATTACHMENTS","RBE2"),
         ("MOVABLE_AERO_LOADS","RBE3"),("MOVABLE_REVOLUTE_JOINTS","RBE2"),
-        ("MOVABLE_LUG_INTERPOLATION","MPC"),("MOVABLE_BOX_LATERAL_STAYS","RBE2"),("MOVABLE_SURFACE_LATERAL_STAYS","RBE2"))
+        ("MOVABLE_LUG_INTERPOLATION","MPC"),("MOVABLE_BOX_LATERAL_STAYS","RBE2"),("MOVABLE_SURFACE_LATERAL_STAYS","RBE2"),
+        ("MOVABLE_BOX_LATERAL_TUBES","CROD"),("MOVABLE_SURFACE_LATERAL_TUBES","CROD"))
     collections=[Dict{String,Any}("name"=>name,"card"=>card,"point_mass"=>false,"elements"=>Any[]) for (name,card) in definitions]
     add(i,eid,nodes,properties)=push!(collections[i]["elements"],Dict("eid"=>eid,"type"=>definitions[i][2],"nodes"=>nodes.-1,"properties"=>properties))
     for a in movable_structure_data(m)["attachments"]
@@ -499,6 +537,11 @@ function movable_connection_payload(m)
             add(7,link["eid"],vcat(link["ref"],link["nodes"]),merge(properties,link,Dict("Role"=>"Spar-edge interpolation for planar hinge lug")))
         end
         for stay in get(a,"lateral_stays",Any[])
+            if get(stay,"model","rigid")=="tube"
+                add(stay["side"]=="main box" ? 10 : 11,stay["eid"],stay["nodes"],merge(stay,
+                    Dict("surface"=>a["surface"],"Role"=>"$(stay["side"]) lateral tube, pin-jointed axial load only")))
+                continue
+            end
             add(stay["side"]=="main box" ? 8 : 9,stay["eid"],[stay["independent"],stay["dependent"]],merge(properties,stay,
                 Dict("Role"=>"$(stay["side"]) lateral stay to outboard upper spar cap","Dependent components"=>"123","Relative hinge rotation"=>"unchanged")))
         end
@@ -565,6 +608,13 @@ function write_movable_attachments(io,m)
             card!(io,"CBUSH",(a["joint_eid"],a["pid"],m.node_ids[a["box_ref"]],m.node_ids[a["surface_ref"]],nothing,nothing,nothing,a["cid"]))
         end
         for stay in get(a,"lateral_stays",Any[])
+            if get(stay,"model","rigid")=="tube"
+                comment!(io,stay["side"]*" lateral tube, pin-jointed axial load only")
+                card!(io,"MAT1",(stay["mid"],stay["E"],nothing,stay["nu"],stay["density"]))
+                card!(io,"PROD",(stay["pid"],stay["mid"],stay["area_m2"],0.,0.,0.))
+                card!(io,"CROD",(stay["eid"],stay["pid"],m.node_ids[stay["hinge_node"]],m.node_ids[stay["cap_node"]]))
+                continue
+            end
             comment!(io,stay["side"]*" lateral stay: dependent translations 123 only; relative hinge rotation remains free")
             card!(io,"RBE2",(stay["eid"],m.node_ids[stay["independent"]],123,m.node_ids[stay["dependent"]]))
         end

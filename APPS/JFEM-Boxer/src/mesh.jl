@@ -519,6 +519,32 @@ function refine_stringer_bays(g::BoxGrid, subdivisions::Int)
     return BoxGrid(grid.wing,grid.xcs,grid.etas,grid.nh,grid.ribs,grid.lower_xcs,grid.upper_xcs,grid.collapsed,grid.stringer_indices,grid.lower_etas,grid.upper_etas,g.rib_layout)
 end
 
+"""Requested structural element count for each physical bay, numbered from one."""
+function span_bay_counts(p,nbays)
+    base=p["mesh.elements_between_ribs"]
+    counts=fill(base,nbays)
+    spec=strip(get(p,"mesh.span_refinement",""))
+    isempty(spec)&&return counts
+    seen=falses(nbays)
+    for token in split(spec,',';keepempty=true)
+        m=match(r"^\s*([0-9]+)\s*(?:-\s*([0-9]+)\s*)?=\s*([0-9]+)\s*$",token)
+        isnothing(m)&&throw(ArgumentError("Invalid local span subdivisions '$token'. Use bay=count or first-last=count, for example 5-8=4,10=8."))
+        lo=tryparse(Int,m[1])
+        hi=isnothing(m[2]) ? lo : tryparse(Int,m[2])
+        count=tryparse(Int,m[3])
+        (lo!==nothing && hi!==nothing && 1<=lo<=hi<=nbays)||
+            throw(ArgumentError("Local span range '$token' must use ascending physical bay numbers from 1 through $nbays."))
+        (count!==nothing && base<=count<=1000)||
+            throw(ArgumentError("Local span count in '$token' must be between $base and 1000."))
+        for bay in lo:hi
+            seen[bay]&&throw(ArgumentError("Physical bay $bay has more than one local span subdivision count."))
+            seen[bay]=true
+            counts[bay]=count
+        end
+    end
+    counts
+end
+
 """
     span_stations(w, p) -> (etas, ribs, n_rib_bays)
 
@@ -528,9 +554,9 @@ the root and on the final box rib at `box.end_eta`. Each bay is then subdivided 
 `mesh.elements_between_ribs` elements, which keeps every rib on a node line.
 """
 function span_stations(w::Wing, p::AbstractDict)
-    m = p["mesh.elements_between_ribs"]
     end_eta = Float64(p["box.end_eta"])
     layout=physical_rib_layout(w,p);rib_etas=[row.eta for row in layout.physical]
+    requested=span_bay_counts(p,length(rib_etas)-1)
     scalar_anchors(es,vs,method)=method===:linear ? first(physical_polyline(es,vs)) : es
     anchors=vcat(planform_breakpoints(w),w.airfoil_etas,
         scalar_anchors(w.thickness_etas,w.thickness_values,w.thickness_interpolation),
@@ -550,7 +576,7 @@ function span_stations(w::Wing, p::AbstractDict)
         lengths=diff(metric.(cuts))
         # Closely spaced physical anchors are retained exactly. Their actual
         # faces are assessed below: poor aspect/angles warn, invalid faces stop.
-        counts=ones(Int,length(lengths));total=max(m,length(counts))
+        counts=ones(Int,length(lengths));total=max(requested[bay],length(counts))
         # Reallocate the available cells around exact anchors; never union
         # a mandatory row with a nearly coincident optional subdivision.
         for _ in length(counts)+1:total
@@ -908,7 +934,7 @@ function build_model(p::AbstractDict; progress = stage -> nothing, summaries::Bo
 
     eid,movable_structure=add_movable_structure!(reg,g,p,groups,eid)
     eid=add_unboxed_control_references!(reg,g,p,movable_structure,eid)
-    eid,engine_structure=add_engine_structure!(reg,g,p,eid)
+    eid,engine_structure=add_engine_structure!(reg,g,p,eid,groups)
     mesh_quality=validate_main_mesh_quality(reg,g,p,groups;movable_structure)
     n_struct=length(reg.keys)
 

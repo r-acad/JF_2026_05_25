@@ -9,6 +9,11 @@ function rf_report_response_ids(input)
     ids=String[];allmodes=mode=="minimum_rf"
     for item in cases
         suffix=item["case_key"]
+        if allmodes
+            for a in rf_get(input,"attachmentChecks",Any[]), failure in attachment_modes(a)
+                push!(ids,"$failure:$(a["eid"]):$suffix")
+            end
+        end
         if allmodes||mode in ("von_mises","principal_strain")
             for (pid,elements) in rf_region_elements(input)
                 mode=="principal_strain"&&!any(rf_get(e.property,"type","")=="PCOMP" for e in elements)&&continue

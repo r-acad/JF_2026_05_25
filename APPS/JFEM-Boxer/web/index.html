@@ -463,6 +463,13 @@
                 </select>
               </label>
               <p class="pick-note" id="opt-explanation"></p>
+              <label data-goals="mass">Sizing algorithm
+                <select id="opt-optimizer" aria-describedby="opt-optimizer-note">
+                  <option value="al">Augmented Lagrangian</option>
+                  <option value="slp">Sequential linear programming (SLP)</option>
+                </select>
+              </label>
+              <p class="pick-note" data-goals="mass" id="opt-optimizer-note" aria-live="polite"></p>
               <div class="opt-grid">
                 <label data-goals="mass">Margin policy
                   <input id="opt-margin" type="number" step="any" min="0" value="1.0" title="Minimum required reserve factor for every physical check in every selected case">
@@ -476,6 +483,9 @@
                 <label data-goals="mass tip node">Static solution
                   <select id="opt-static"><option value="101">SOL101 · Linear</option><option value="106">SOL106 · Nonlinear</option></select>
                 </label>
+                <label id="opt-ritz-row" hidden>Ritz repair limit
+                  <input id="opt-ritz-max-repairs" type="number" step="1" min="0" max="6" value="3" aria-describedby="opt-optimizer-note">
+                </label>
                 <label data-goals="tip node" hidden>Translation
                   <select id="opt-direction"><option value="magnitude">Magnitude</option><option value="x">Absolute X</option><option value="y">Absolute Y</option><option value="z">Absolute Z</option></select>
                 </label>
@@ -485,6 +495,31 @@
                 <button type="button" data-goals="node shell bar" id="opt-picked" hidden>Use inspected ID</button>
               </div>
               <p class="pick-note" data-goals="mass">Every RF must exceed the margin policy. The percentage limits gradient work. Tied, binding and violated checks stay in the calculation.</p>
+              <div data-goals="mass" class="opt-aero">
+                <label>Aerodynamic loads during sizing
+                  <select id="opt-aero-strategy" aria-describedby="opt-aero-note">
+                    <option value="A">A · Prescribed loads</option>
+                    <option value="B">B · Periodic VLM updates</option>
+                    <option value="C">C · VLM at every design</option>
+                    <option value="D">D · Coupled VLM adjoint</option>
+                  </select>
+                </label>
+                <p class="pick-note" id="opt-aero-note" aria-live="polite"></p>
+                <div id="opt-aero-controls" hidden>
+                  <label id="opt-batch-row" hidden>Accepted steps between updates
+                    <input id="opt-aero-batch-size" type="number" step="1" min="1" max="100" value="5">
+                  </label>
+                  <details>
+                    <summary>Aeroelastic equilibrium settings</summary>
+                    <div class="opt-grid">
+                      <label>Iteration limit per solve<input id="opt-aero-max-iterations" type="number" step="1" min="2" max="200" value="30"></label>
+                      <label>Relative tolerance<input id="opt-aero-tolerance" type="number" step="any" min="1e-8" max="1e-2" value="0.0001"></label>
+                    </div>
+                    <p class="pick-note">Both motion and loads must meet this relative tolerance. Final RF verification uses 1e-8 with the same iteration limit.</p>
+                  </details>
+                  <p class="pick-note">Use generated, fixed-direction VLM cases. Applying a design updates dimensions only. Standalone FE Analysis still uses prescribed loads.</p>
+                </div>
+              </div>
               <details><summary>Search settings</summary><div class="opt-grid">
                 <label>Iteration limit<input id="opt-iterations" type="number" step="1" min="1" max="1000" value="60"></label>
                 <label>Move per step (%)<input id="opt-move" type="number" step="any" min="0" max="100" value="15"></label>

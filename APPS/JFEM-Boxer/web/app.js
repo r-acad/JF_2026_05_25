@@ -2659,6 +2659,7 @@ function stressReportContext({regions=true}={}){
     stringerBlades:state.data?.stiffened_panels?.blade_columns,
     skinBucklingPanels:state.data?.stiffened_panels?.skin_buckling_panels,
     componentBuckling:state.data?.component_buckling,
+    attachmentChecks:state.data?.attachment_checks||emptyRFMetadata,
     componentFixities:Object.fromEntries(Object.entries({spar_web_buckling:'properties.spar_web_buckling_fixity',rib_web_buckling:'properties.rib_web_buckling_fixity',spar_cap_buckling:'properties.spar_cap_euler_fixity',rib_stiffener_buckling:'properties.rib_stiffener_euler_fixity'}).map(([mode,key])=>[mode,readBucklingFixity(key)])),
     eulerFixityCoefficient:readBucklingFixity('stringers.euler_fixity_coefficient'),
     skinFixityCoefficient:readBucklingFixity('stringers.skin_fixity_coefficient'),
@@ -3183,7 +3184,7 @@ function collectParams({includeView = false, allowReserveFactorDraft = false} = 
       const airfoilField = /^airfoil\.(root|tip)(_profile)?$/.exec(spec.key);
       const airfoilSource = airfoilField && document.getElementById("p-airfoil." + airfoilField[1] + "_source")?.value;
       const inactiveAirfoilField = airfoilField && (airfoilField[2] ? airfoilSource === "naca" : ["uiuc","file"].includes(airfoilSource));
-      if (v === "" && !["jfem.repo", "box.internal_spars", "leading_edge.disabled_bays", "fuel.disabled_bays"].includes(spec.key) && !inactiveAirfoilField) {
+      if (v === "" && !["jfem.repo", "box.internal_spars", "mesh.span_refinement", "leading_edge.disabled_bays", "fuel.disabled_bays"].includes(spec.key) && !inactiveAirfoilField) {
         row.classList.add("invalid");
         bad.push(spec.label);
         continue;

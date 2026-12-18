@@ -123,10 +123,13 @@
   const percentile=numericField('Retained stress percentile (%)',95,'Average only element stresses at or below this percentile. Changes in membership are piecewise differentiable; no sorting derivative is assumed.');percentile.wrapper.hidden=true;
   const vector=make('textarea');vector.rows=3;vector.placeholder='[1, 0, …] or {"catalog-id": 1}';const vectorField=field('Direction / response weights',vector,'Jv: one entry per selected dimension. Jᵀw: one entry per selected RF. Catalog order is used for lists; keyed JSON objects can omit zero entries.');vectorField.hidden=true;
   function numericField(label,value,help){const node=make('input');node.type='text';node.inputMode='decimal';node.value=String(value);const wrapper=field(label,node,help);return{node,wrapper};}
+  const optimizer=select([['al','Augmented Lagrangian'],['slp','Sequential linear programming (SLP)']]);
+  const optimizerField=field('Sizing algorithm',optimizer,'Augmented Lagrangian combines active gradients. SLP uses individual RF gradients to propose a change and checks the resulting design with the FE solver.');
+  optimizerField.hidden=true;
   const iterations=numericField('Maximum sizing iterations',30,'Maximum accepted/trial iteration budget for this sizing request.'),inner=numericField('Inner iterations',5,'Number of sizing iterations between scheduled constraint multiplier updates. Try a larger value if the design oscillates near an active reserve factor.'),move=numericField('Relative move limit',.15,'Bound each trial dimension change relative to the current dimension. A smaller value can improve robustness near changing active failure modes.'),tolerance=numericField('Sizing tolerance',.001,'Positive convergence tolerance interpreted by the native sizing service.');
   for(const item of[iterations,inner,move,tolerance])item.wrapper.hidden=true;details.append(settings);
   const action=make('div',undefined,'rf-sensitivity-tools'),run=make('button','Run RF sensitivities','primary'),cancel=make('button','Cancel run','danger'),exportButton=make('button','Export result JSON','mini'),openTable=make('button','Open RF sensitivity table ↗','mini panel-table-open'),apply=make('button','Apply optimized dimensions','mini');
-  for(const button of[run,cancel,exportButton,openTable,apply])button.type='button';run.disabled=true;cancel.hidden=true;exportButton.disabled=openTable.disabled=true;apply.hidden=true;apply.title='Apply the independently assessed final dimensions and regenerate the model. Completed sizing applies them automatically; use this button to retry an interrupted model update.';action.append(run,cancel,openTable,exportButton,apply);details.append(action);
+  for(const button of[run,cancel,exportButton,openTable,apply])button.type='button';run.disabled=true;cancel.hidden=true;exportButton.disabled=openTable.disabled=true;apply.hidden=true;apply.title='Verified feasible dimensions are applied automatically. Use this button to retry an interrupted model update.';action.append(run,cancel,openTable,exportButton,apply);details.append(action);
   const status=make('p','No RF sensitivity run started.','rf-sensitivity-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');const progress=make('progress');progress.hidden=true;progress.max=1;progress.value=0;
   const stale=make('p','The Study or assessment definition changed after this run. These derivatives describe the recorded design; compute a new run before using them for the current design.','rf-sensitivity-stale');stale.hidden=true;
   const error=make('p',undefined,'rf-sensitivity-error');error.setAttribute('role','alert');error.hidden=true;
@@ -134,7 +137,7 @@
   const statusActivity=root.WingActivity?.inline?.(status);
   const matrix=table(document,resultHost,{download});
   let catalog=null,result=null,busy=false,loading=false,destroyed=false,jobId=null,cancelPending=false,timer=null,requestStamp=null,resultStamp=null,requestAssessmentStamp=null,resultAssessmentStamp=null,catalogStamp=null,epoch=0,resultsWindow=null,windowToken=null,publishedResult=null,publishedStale=null;
-  let applyingDesign=false,appliedResult=null,lastLogSequence=0,activityEpoch=0;
+  let applyingDesign=false,appliedResult=null,lastLogSequence=0,activityEpoch=0,requestedOptimizer=null;
   const liveIterations=new Map();
   const selectedResponses=new Set(),selectedVariables=new Set(),bounds=new Map();
   let responsePage=0,variablePage=0;const selectionPage=80;
@@ -164,11 +167,11 @@
    run.title=why||(!catalogCurrent?'The catalog is stale. Read the current RFs and design variables again.':'Run the selected native RF calculation.');catalogButton.disabled=locked||loading;
    for(const button of[allResponses,allVariables,clear])button.disabled=locked||loading||!catalog;
    operation.disabled=locked;quantity.disabled=locked||operation.value==='optimize';
-   for(const input of[envelope,percentile.node,vector,iterations.node,inner.node,move.node,tolerance.node])input.disabled=locked;
+   for(const input of[envelope,percentile.node,vector,optimizer,iterations.node,inner.node,move.node,tolerance.node])input.disabled=locked;
    responseFilter.disabled=variableFilter.disabled=locked||loading;
    cancel.hidden=!busy;cancel.disabled=!busy;progress.hidden=!busy;
    stale.hidden=!result||resultCurrent();
-   apply.disabled=busy||applyingDesign||appliedResult===result||!stale.hidden||result?.final_verification?.complete!==true;
+   apply.disabled=busy||applyingDesign||appliedResult===result||!stale.hidden||!sizingVerified(result);
    apply.hidden=typeof onApplyDesign!=='function'||!(result?.optimized_params||result?.parameters||result?.design?.parameters);
    apply.textContent=applyingDesign?'Updating optimized model…':appliedResult===result?'Optimized dimensions applied':'Apply optimized dimensions';
   }
@@ -204,7 +207,15 @@
    const payload={params,parameters:params,case_ids:[...new Set(responses.map(row=>row.case_id).filter(value=>value!==undefined&&value!==null))],response_ids:responses.map(idOf),variables:variables.map(idOf),quantity:quantity.value,operation:operation.value,options};
    if(['jvp','directional'].includes(operation.value))payload.direction=parseVector(vector.value,variables,'Direction');
    if(operation.value==='vjp')payload.weights=parseVector(vector.value,responses,'Response weights');
-   if(operation.value==='optimize'){options.max_iterations=parseNumber(iterations.node.value,'Maximum iterations',{positive:true,integer:true});options.inner_iterations=parseNumber(inner.node.value,'Inner iterations',{positive:true,integer:true});options.move_limit=parseNumber(move.node.value,'Relative move limit',{positive:true});if(options.move_limit>1)throw Error('Relative move limit must be at most 1.');options.tolerance=parseNumber(tolerance.node.value,'Sizing tolerance',{positive:true});payload.quantity='utilization';}
+   if(operation.value==='optimize'){
+    options.optimizer=optimizer.value;
+    options.max_iterations=parseNumber(iterations.node.value,'Maximum iterations',{positive:true,integer:true});
+    if(options.optimizer==='al')options.inner_iterations=parseNumber(inner.node.value,'Inner iterations',{positive:true,integer:true});
+    options.move_limit=parseNumber(move.node.value,'Relative move limit',{positive:true});
+    if(options.move_limit>1)throw Error('Relative move limit must be at most 1.');
+    options.tolerance=parseNumber(tolerance.node.value,'Sizing tolerance',{positive:true});
+    payload.quantity='utilization';
+   }
    return payload;
   }
   function busyState(value){busy=value;if(value)activityEpoch=epoch;onBusy?.(value);renderSelection();}
@@ -311,10 +322,12 @@
   }
   function showHistory(data,{running=false}={}){
    history.replaceChildren();const items=data.history||data.optimization?.history;if(!Array.isArray(items)||!items.length)return;
-   const mass=data.objective_mass??data.mass,verified=data.final_verified??(data.final_verification?.complete===true?data.final_verification.feasible:undefined);
-   const reason=data.termination_reason??data.reason;
+   const mass=data.objective_mass??data.mass;
    const summary=make('p',running?'Sizing in progress.':'','pick-note');
-   if(!running)summary.textContent=(data.converged?'Sizing converged. ':reason?'Sizing stopped: '+reason+'. ':'Sizing iteration history. ')+(finite(mass)?'Structural mass '+format(mass)+' kg. ':'')+'Final RF verification: '+(verified===true?'passed':verified===false?'not passed':'see native status')+'.';
+   if(!running){
+    const algorithm=[...optimizer.options].find(option=>option.value===data.metadata?.optimizer);
+    summary.textContent=(algorithm?algorithm.textContent+'. ':'')+(finite(mass)?'Structural mass '+format(mass)+' kg. ':'')+sizingCompletionMessage(data);
+   }
    const certified=data.final_verification?.certified_bound_response_ids;
    if(!running&&Array.isArray(certified)&&certified.length)summary.textContent+=' '+certified.length+' plate check(s) use certified conservative sizing bounds. Physical plate RFs and sizing bounds are recorded separately in exported results.';
    history.append(summary);
@@ -351,16 +364,23 @@
    publishedResult=result;publishedStale=stale;
   }
   function acceptResult(data){result={...(data.result||data),download_job_id:data.id??jobId??data.result?.download_job_id??data.download_job_id};resultStamp=requestStamp;resultAssessmentStamp=requestAssessmentStamp;const sizingWithoutMatrix=result.operation==='optimize'&&!result.jacobian&&!result.matrix&&!result.derivatives;resultHost.hidden=sizingWithoutMatrix;if(!sizingWithoutMatrix)matrix.update(result);showHistory(result);showDimensionUpdates(result);exportButton.disabled=false;openTable.disabled=sizingWithoutMatrix;publish();sync();}
+  function sizingVerified(data){
+   const check=data?.final_verification;
+   return data?.operation==='optimize'&&(data.metadata?.optimizer??'al')===requestedOptimizer&&
+    check?.complete===true&&check.independent_forward_solve===true&&check.feasible===true;
+  }
   function sizingCompletionMessage(data){
-   if(data.converged)return 'Sizing converged and the final selected RF constraints passed independent verification.';
-   const reason=data.termination_reason||data.reason||'see iteration history';
+   const reason=String(data.termination_reason||data.reason||'See the iteration history').replaceAll('_',' ');
    const verification=data.final_verification;
-   if(verification?.complete!==true)return 'Sizing stopped. '+reason+'. Final RF verification is incomplete.';
-   return 'Sizing stopped. '+reason+'. '+(verification.feasible?'The final selected RF constraints passed independent verification.':'Some final selected RF constraints exceed their limits.');
+   if((data.metadata?.optimizer??'al')!==requestedOptimizer)return 'The solver did not confirm the requested sizing algorithm. The Study is unchanged.';
+   if(verification?.complete!==true||verification.independent_forward_solve!==true)return 'Independent RF verification is incomplete. The Study is unchanged.';
+   if(verification.feasible!==true)return 'Some final selected RF constraints exceed their limits. The Study is unchanged. Review the candidate dimensions and iteration history.';
+   if(data.converged&&verification.feasible===true)return 'Sizing converged and the final selected RF constraints passed independent verification.';
+   return 'Sizing stopped. '+reason+'. The final selected RF constraints passed independent verification.';
   }
   async function applyOptimizedResult(current){
    const accepted=result;
-   if(!accepted||accepted.operation!=='optimize'||accepted.final_verification?.complete!==true||typeof onApplyDesign!=='function')return false;
+   if(!sizingVerified(accepted)||typeof onApplyDesign!=='function')return false;
    if(!resultCurrent()){
     writeLog('Optimized dimensions require a new run because the Study or assessment changed.');
     return false;
@@ -454,7 +474,7 @@
    try{
     await onAnalysisStart?.({operation:payload.operation,request:payload});
     if(destroyed||current!==epoch)return;
-    requestStamp=stamp();requestAssessmentStamp=assessmentStamp();busyState(true);
+    requestStamp=stamp();requestAssessmentStamp=assessmentStamp();requestedOptimizer=payload.options.optimizer;busyState(true);
     status.textContent='Preparing the native RF analysis and derivative contexts…';progress.removeAttribute('value');
     writeLog(payload.operation==='optimize'?'Starting weight minimization for '+payload.case_ids.length+' load case(s), '+payload.response_ids.length+' RF constraints and '+payload.variables.length+' design dimensions.':'Starting a new RF sensitivity analysis.');
     const data=await request('/api/rf_sensitivity/start',payload),startedId=String(data.id??data.job_id??data.job??'');
@@ -478,8 +498,19 @@
   cancel.onclick=async()=>{if(!busy)return;cancelPending=true;cancel.disabled=true;showError('');if(!jobId){status.textContent='Cancellation requested during preparation. The native job will be cancelled as soon as its ID is returned.';return;}try{await request('/api/rf_sensitivity/cancel',{id:jobId});status.textContent='Cancellation requested. Waiting for the current numerical block to stop…';}catch(failure){showError(failure.message||String(failure));cancel.disabled=false;}};
   allResponses.onclick=()=>{for(const row of descriptors().responses)if(enabled(row)&&matches(row,responseFilter))selectedResponses.add(idOf(row));renderSelection();};allVariables.onclick=()=>{for(const row of descriptors().variables)if(enabled(row)&&matches(row,variableFilter))selectedVariables.add(idOf(row));renderSelection();};clear.onclick=()=>{selectedResponses.clear();selectedVariables.clear();renderSelection();};
   responseFilter.oninput=()=>{responsePage=0;selector('response');};variableFilter.oninput=()=>{variablePage=0;selector('variable');};
-  function operationChanged(){const op=operation.value;vectorField.hidden=!['jvp','directional','vjp'].includes(op);vectorField.firstChild.textContent=['jvp','directional'].includes(op)?'Design direction v':'Response weights w';for(const item of[iterations,inner,move,tolerance])item.wrapper.hidden=op!=='optimize';quantity.disabled=op==='optimize';if(op==='optimize')quantity.value='utilization';run.textContent=op==='optimize'?'Run minimum-mass sizing':'Run RF sensitivities';sync();}
-  operation.onchange=operationChanged;
+  function operationChanged(){
+   const op=operation.value,sizing=op==='optimize';
+   vectorField.hidden=!['jvp','directional','vjp'].includes(op);
+   vectorField.firstChild.textContent=['jvp','directional'].includes(op)?'Design direction v':'Response weights w';
+   optimizerField.hidden=!sizing;
+   for(const item of[iterations,move,tolerance])item.wrapper.hidden=!sizing;
+   inner.wrapper.hidden=!sizing||optimizer.value!=='al';
+   quantity.disabled=sizing;
+   if(sizing)quantity.value='utilization';
+   run.textContent=sizing?'Run minimum-mass sizing':'Run RF sensitivities';
+   sync();
+  }
+  operation.onchange=optimizer.onchange=operationChanged;
   envelope.onchange=()=>{percentile.wrapper.hidden=envelope.value!=='trimmed_mean';sync();publish();};percentile.node.oninput=()=>{sync();publish();};
   exportButton.onclick=()=>{if(result)download?.(JSON.stringify(result,null,2),'rf-sensitivity-result.json','application/json');};
   openTable.onclick=()=>{if(!result)return;windowToken=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);resultsWindow=root.open('rf_sensitivity_table.html#'+windowToken,'jfem-rf-sensitivity-table','width=1400,height=850');if(!resultsWindow)showError('The table window was blocked. Allow pop-ups for this local app, or use the table below.');else resultsWindow.focus();};

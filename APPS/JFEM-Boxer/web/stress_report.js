@@ -95,13 +95,14 @@
   const legend=el('div',undefined,'stress-report-legend');
   const viewport=el('div',undefined,'stress-report-table-scroll');viewport.tabIndex=0;viewport.setAttribute('role','region');viewport.setAttribute('aria-label','Property results table');
   const grid=el('table');grid.id='stress-report-table';viewport.append(grid);
+  const hardware=el('details');hardware.id='stress-report-hardware';hardware.hidden=true;
   const paging=el('div',undefined,'stress-report-actions'),previous=el('button','Previous','mini'),next=el('button','Next','mini'),pageNote=el('span');previous.type=next.type='button';paging.append(previous,pageNote,next);
   const details=el('details'),detailsTitle=el('summary','Load cases and recovery coverage');details.append(detailsTitle);const coverage=el('div');details.append(coverage);
   const help=el('details'),helpTitle=el('summary','How the envelope and reserve factor are calculated'),helpText=el('p');help.append(helpTitle,helpText);
   const presentation=el('div',undefined,'stress-report-presentation');presentation.append(field('Color scale',palette),field('Find in table',search));
   const assessment=el('fieldset',undefined,'stress-report-assessment');assessment.append(el('legend','Assessment and load cases'),controls);
   const tableSection=el('section',undefined,'stress-report-table-section');tableSection.setAttribute('aria-label','Assessment table');tableSection.append(switcher,presentation,actions,legend,viewport,paging);
-  host.replaceChildren(loadPolicy,assessment,staleNotice,status,fields3D,tableSection,details,help);
+  host.replaceChildren(loadPolicy,assessment,staleNotice,status,hardware,fields3D,tableSection,details,help);
   help.insertBefore(introduction,helpText);
   function displayStressFactor(){return report.stressFactor*(table==='stress'&&stressBasis==='ULTIMATE'?report.assessmentPolicy.strengthSafetyFactor:1);}
   function filteredReport(){const term=search.value.trim().toLowerCase();return{...report,stressBasis:table==='stress'?stressBasis:'LIMIT',stressFactor:displayStressFactor(),palette:palettes[table],rows:report.rows.filter(row=>(!onlyFailing.checked||tableData.isBelowOne(tableData.reserveValue(row).value))&&(!term||[row.label,row.pid,...(row.propertyIds||[]),...(row.names||[]),...(row.materialIds||[]).map(mid=>'MID '+mid)].join(' ').toLowerCase().includes(term)))};}
@@ -127,8 +128,59 @@
    }
   }
   const millimeters=value=>finite(value)?data.format(value*1000):'Unavailable';
+  function clearHardware(){hardware.hidden=true;hardware.replaceChildren();}
+  function showHardware(){
+   const active=report.failureMode==='minimum_rf'&&lastContext?.attachmentChecks?.length;
+   if(!active)return clearHardware();
+   hardware.hidden=false;
+   const result=report.attachments,critical=result?.critical;
+   const formatRF=n=>data.format(n)==='1'&&n!==1?String(n):data.format(n);
+   const lowest=critical?' · Lowest '+(result.complete?'':'available ')+'RF '+formatRF(critical.reserveFactor)+' at '+critical.label+' · '+critical.check+' · '+critical.caseLabel:'';
+   const message=!result?'Attachment checks unavailable. Use the current native solver to recover the attachment results.':
+    'Attachments · '+result.recovered+' / '+result.total+' checks'+(result.complete?'':' · Incomplete recovery')+
+    (result.failed?' · '+result.failed+' below RF 1':'');
+   status.textContent+=' · '+message;
+   const warning=!result?.complete||result.failed>0;
+   if(warning){status.dataset.complete='false';hardware.open=true;}
+   hardware.replaceChildren(el('summary',message+lowest));
+   if(!result)return;
+   hardware.append(el('p','Tube force is positive in tension. Only compression contributes to Euler buckling. Mount forces and moments are magnitudes. Demand is shown before the assessment factor. SOL106 checks use estimated demand. Property exports and model contours exclude these connections.'));
+   const term=search.value.trim().toLowerCase();
+   const rows=result.rows.filter(r=>(!onlyFailing.checked||finite(r.reserveFactor)&&r.reserveFactor<1)&&
+    (!term||[r.label,r.eid,r.check,r.caseLabel].join(' ').toLowerCase().includes(term)));
+   if(!rows.length){hardware.append(el('p',result.rows.length?'No attachment checks match the filters.':'No eligible physical solutions. See load-case coverage below.'));return;}
+   const scroll=el('div',undefined,'stress-report-table-scroll'),table=el('table'),head=el('thead'),headers=el('tr'),body=el('tbody');
+   scroll.tabIndex=0;table.id='stress-report-attachments';
+   for(const name of ['Attachment','Check','Case','Demand','Factor','Capacity','RF'])headers.append(el('th',name));
+   head.append(headers);table.append(el('caption','Attachment checks by load case'),head,body);scroll.append(table);hardware.append(scroll);
+   const controls=el('div',undefined,'stress-report-actions'),prev=el('button','Previous','mini'),next=el('button','Next','mini'),label=el('span');
+   let start=0;
+   function showPage(){
+    body.replaceChildren();scroll.scrollTop=0;
+    for(const r of rows.slice(start,start+pageSize)){
+     const tr=el('tr'),title=el('th',r.label),value=el('td');
+     title.scope='row';title.append(el('small','EID '+r.eid));
+     const quantity=n=>finite(n)?data.format(n)+' '+r.units:'—';
+     if(!r.complete)value.textContent='Unavailable. '+r.reason;
+     else if(r.noDemand)value.textContent=r.mode==='stay_buckling'?'No compression':'No demand';
+     else{
+      const badge=el('span',formatRF(r.reserveFactor),'stress-report-value');
+      badge.dataset.reserve=r.reserveFactor<1?'below':'within';badge.title=String(r.reserveFactor);value.append(badge);
+     }
+     tr.append(title,el('td',r.check),el('td',r.caseLabel),el('td',quantity(r.demand)),el('td',finite(r.factor)?data.format(r.factor):'—'),el('td',quantity(r.limit)),value);body.append(tr);
+    }
+    label.textContent=(start+1)+'–'+Math.min(start+pageSize,rows.length)+' of '+rows.length;
+    prev.disabled=!start;next.disabled=start+pageSize>=rows.length;
+   }
+   if(rows.length>pageSize){
+    prev.type=next.type='button';prev.onclick=()=>{start-=pageSize;showPage();};next.onclick=()=>{start+=pageSize;showPage();};
+    controls.append(prev,label,next);hardware.append(controls);
+   }
+   showPage();
+  }
   function stress(value){return finite(value)?data.format(value*displayStressFactor()):'Unavailable';}
   function withholdReport(message){
+   clearHardware();
    report=null;minimumReport=null;validationError=message;page=0;staleNotice.hidden=true;
    introduction.textContent=message;status.textContent=message;status.dataset.complete='false';legend.replaceChildren();coverage.replaceChildren();helpText.textContent=message;paging.hidden=true;pageNote.textContent='';
    const body=el('tbody'),row=el('tr');row.append(el('td',message));body.append(row);grid.replaceChildren(el('caption','Stress Report unavailable'),body);
@@ -144,7 +196,7 @@
    stressButton.setAttribute('aria-pressed',String(!isReserve&&stressBasis==='LIMIT'));ultimateButton.setAttribute('aria-pressed',String(!isReserve&&stressBasis==='ULTIMATE'));reserveButton.setAttribute('aria-pressed',String(isReserve));
    const pending=report.missingCases.length+report.excludedCases.filter(c=>c.relevant).length;
    status.dataset.complete=String(report.complete);
-   status.textContent=rows.length+' / '+report.rows.length+(' '+info.plural+' · ')+report.includedCases.length+' physical solutions · Model-wide coverage '+report.coverage.recovered+' / '+report.coverage.total+(minimum?' assessed applicable failure checks':euler?' recovered section-cut/case samples':blade?' recovered bar-element/case samples':' recovered element/case samples')+(report.complete?'':pending?' · Missing or incomplete cases: '+pending+'. Reserve factors withheld.':rows.length&&rows.every(row=>row.complete)?' · Displayed regions are assessed; other model regions remain unassessed.':' · Incomplete recovery or unsupported assessment; affected regions are not assessed.');
+   status.textContent=rows.length+' / '+report.rows.length+(' '+info.plural+' · ')+report.includedCases.length+' physical solutions · '+(report.propertyComplete===undefined?'Model-wide':'Property')+' coverage '+report.coverage.recovered+' / '+report.coverage.total+(minimum?' assessed applicable failure checks':euler?' recovered section-cut/case samples':blade?' recovered bar-element/case samples':' recovered element/case samples')+((report.propertyComplete??report.complete)?'':pending?' · Missing or incomplete cases: '+pending+'. Reserve factors withheld.':rows.length&&rows.every(row=>row.complete)?' · Displayed regions are assessed; other model regions remain unassessed.':' · Incomplete recovery or unsupported assessment; affected regions are not assessed.');
    if(!report.includedCases.length)status.textContent='No eligible current SOL101 or full-load SOL106 results. Run an analysis with '+(euler?'axial force-resultant recovery.':blade?'signed axial bar-stress recovery.':skin?'complete signed shell membrane-force recovery.':'element stress recovery.')+' See coverage below for exclusions.';
    const rf=root.WingReserveFactorTableData,scale=isReserve?rf.scale(rows.map(row=>({pid:row.pid,rowKey:row.rowKey,value:row.reserveFactor}))):data.colorScales(shown,table);legend.replaceChildren();
    if(isReserve){const bar=el('span',undefined,'stress-report-colorbar'),stops=rf.colorStops(scale,palettes.reserve);bar.style.background='linear-gradient(90deg,'+stops.map(s=>s.color+' '+s.position*100+'%').join(',')+')';legend.append(bar,el('span','RF: 0 — 1 — 2 · fixed color limits; > 2 saturates and has dark-orange numbers. '+(['signed','coolwarm'].includes(palettes.reserve)?'Red below 1; blue above 1; neutral at 1. ':'')+'Gray: unassessed. Yellow: RF > 1 and all relevant dimensions at minimum gauge.'));}
@@ -175,6 +227,7 @@
    for(const button of actions.querySelectorAll('[id^="stress-report-export-"]'))button.disabled=!report.includedCases.length||!rows.length;
    const recoveryNotes=[...new Set(report.rows.flatMap(row=>recoveryMethods(row).map(item=>item.description)))];
    helpText.textContent=report.note+(instability?'':' Reserve Factor is available only for isotropic properties with a positive stress allowable. Select Laminate principal strain in Assessment for laminate checks in the table and 3D RF field; FE Results also offers Material allowable utilization.')+' Exports contain every filtered row, not just this page.'+(recoveryNotes.length?' '+recoveryNotes.join(' '):'');
+   showHardware();
    if(details.open)showCoverage();else coverage.replaceChildren();
    detached?.refresh();
    syncFieldState();
@@ -238,6 +291,8 @@
       combined=scoped;
      }
      const criteria=data.criteria(combined);
+     if(input.attachmentChecks?.length&&!combined.attachments)
+      combined={...combined,propertyComplete:combined.complete,complete:false};
      const selectedReport=input.failureMode==='minimum_rf'?combined:criteria?.[input.failureMode];
      if(!selectedReport)throw Error('The selected failure check is unavailable.');
      const built={...selectedReport,nativeBackend:combined.nativeBackend,browserCompatibility:combined.browserCompatibility,
@@ -262,7 +317,7 @@
   }
   const sameRequest=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
   function requestStamp(){
-   const c=readContext({regions:false}),stamp=[c.studyEpoch,c.analysisEpoch,c.signature,c.definitionSignature,c.meshIdentity,c.sectionUpdateCertificate,c.elements,c.cases,c.panels,c.eulerColumns,c.stringerBlades,c.skinBucklingPanels,c.componentBuckling,
+   const c=readContext({regions:false}),stamp=[c.studyEpoch,c.analysisEpoch,c.signature,c.definitionSignature,c.meshIdentity,c.sectionUpdateCertificate,c.elements,c.cases,c.panels,c.eulerColumns,c.stringerBlades,c.skinBucklingPanels,c.componentBuckling,c.attachmentChecks,
     c.modelDirty,c.pendingDrafts,c.running,JSON.stringify([c.assessmentPolicy,c.assessmentPolicyWarnings,c.allowables,c.componentFixities,c.eulerFixityCoefficient,c.skinFixityCoefficient,c.expectedCases]),failureMode.value,scope.value,method.value,percentile.value];
    for(const[id,r]of c.cases||[])stamp.push(id,r,r.elementResults,r.matches,r.available,r.status,r.signature,r.meshIdentity,r.variants,JSON.stringify(r.convergence));
    return stamp;
@@ -312,6 +367,7 @@
   failureMode.onchange=()=>{alignFieldToAssessment();if(failureMode.value!=='von_mises')table='reserve';notifyFieldRequest();refresh();};palette.onchange=()=>{palettes[table]=palette.value;notifyFieldRequest();render();if(table==='reserve')requestField(true);};
   stressButton.onclick=()=>{table='stress';stressBasis='LIMIT';render();};ultimateButton.onclick=()=>{table='stress';stressBasis='ULTIMATE';render();};reserveButton.onclick=()=>{table='reserve';render();};previous.onclick=()=>{page--;render();};next.onclick=()=>{page++;render();};
   function clearResults({reason='A new analysis is running. Current reserve factors will appear when its results are available.'}={}){
+   clearHardware();
    if(assessmentActivity)root.WingActivity?.end(assessmentActivity);assessmentActivity=null;
    reportEpoch++;evaluator?.cancel();fieldEpoch++;fieldPending=false;fieldActionError='';
    pending=null;refreshAgain=false;report=null;minimumReport=null;lastRequest=null;requested=null;lastSource=null;lastBuildInput=null;lastAssessment=null;

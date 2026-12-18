@@ -278,6 +278,7 @@ function weight_mass_properties(m::Model, components, fuel_state, engines)
             end
         end
     end
+    attachment_mass_properties!(accumulators,m,origin)
     # Controls and leading-edge groups are already included once in structure.
     # Add the separate engine/fuel masses only when forming the loaded total.
     loaded=weight_moment_accumulator()
@@ -315,10 +316,11 @@ function weights_payload(m::Model;include_mass_properties=true)
         any(gr->weight_base_group(gr.name) in names,m.groups) && push!(rows,weight_component(m,id,label,names))
     end
     all(gr->weight_base_group(gr.name) in recognized,m.groups) || throw(ArgumentError("unclassified structural element group in mass accounting"))
+    attachment_mass_rows!(rows,m)
     structure=sum(row["mass_kg"] for row in rows)
     nonstructural=sum(row["nonstructural_mass_kg"] for row in rows)
     leading_edge=sum((row["mass_kg"] for row in rows if row["id"] in ("leading_edge_skins","leading_edge_ribs"));init=0.)
-    controls=sum((row["mass_kg"] for row in rows if row["id"]=="movable_surfaces");init=0.)
+    controls=sum((row["mass_kg"] for row in rows if row["id"] in ("movable_surfaces","lateral_stays"));init=0.)
     engines=engine_structure_data(m)["engines"]
     engine_mass=sum((Float64(engine["mass_kg"]) for engine in engines);init=0.)
     for (index,engine) in enumerate(engines)
@@ -376,7 +378,7 @@ function weights_payload(m::Model;include_mass_properties=true)
     all(value->isfinite(value)&&value>=0,values(totals)) || throw(ArgumentError("mass calculation overflowed or produced an invalid total"))
     return Dict{String,Any}("components"=>rows,"totals"=>totals,"fuel"=>fuel,
         "mass_properties"=>include_mass_properties ? weight_mass_properties(m,rows,fuel_state,engines) : Any[],
-        "mass_properties_basis"=>"BASIC coordinates in metres. Inertia tensors are about each listed centre of gravity in kg m2, including shell-layer and beam-section inertia. Off-diagonal entries use the inertia-tensor sign convention. Structural totals include the leading edge, controls and their generated hinge fittings once. Loaded totals add engine CG masses and fuel at the selected case fill.",
+        "mass_properties_basis"=>"BASIC coordinates in metres. Inertia tensors are about each listed centre of gravity in kg m2, including shell-layer, beam-section and hollow-tube inertia. Off-diagonal entries use the inertia-tensor sign convention. Structural totals include the leading edge, controls, generated hinge fittings, finite stays and mount hardware once. Loaded totals add engine CG masses and fuel at the selected case fill.",
         "gravity_m_s2"=>WEIGHT_GRAVITY,"material_density_kg_m3"=>p["material.rho"],
         "materials"=>[material_payload(material) for material in model_material_definitions(m)],
         "scope"=>"Modeled half lifting surface and its defined engines",

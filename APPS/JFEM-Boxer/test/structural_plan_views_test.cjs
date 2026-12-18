@@ -20,6 +20,19 @@ checks.push('Reference paths follow sweep, dihedral and translated FE coordinate
 const angle=Stringers.derive({...base,'box.stringer_angle':10});assert(angle.valid,angle.error);assert(angle.paths.at(-1).runout);near(angle.paths.at(-1).runout.triggerEta,.1/(6*Math.tan(Math.PI/18)));near(angle.paths.at(-1).runout.eta,0);assert.equal(angle.paths.at(-1).runout.rib,1);near(angle.paths.at(-1).runout.points[0][0],2.8);near(angle.paths.at(-1).runout.points[1][0],3.2);near(angle.paths.at(-1).runout.points[1][1],1/3);
 const inner=angle.paths[3].runout;assert.equal(inner.rib,3);near(inner.eta,1/3);near(inner.points[0][0],2.4+2*Math.tan(Math.PI/18));near(inner.points[1][1],2+1/3);
 const refined=Stringers.derive({...base,'box.stringer_angle':10,'mesh.elements_between_ribs':15});near(refined.paths[3].runout.eta,inner.eta);near(refined.paths[3].runout.triggerEta,inner.triggerEta);near(refined.paths[3].runout.points[1][1],2+1/15);
+assert(Stringers.PARAM_KEYS.includes('mesh.span_refinement'));
+const localMesh=spec=>Stringers.derive({...base,'box.stringer_angle':10,'mesh.span_refinement':spec});
+const local=localMesh(' 2 - 3 = 15 , 6=8 ');
+assert(local.valid,local.error);assert.deepEqual(local.ribs,angle.ribs);
+assert.deepEqual(local.paths[3].runout,refined.paths[3].runout);
+assert.deepEqual(local.paths.at(-1).runout,angle.paths.at(-1).runout);
+for(const spec of ['','  ','1-6=3'])assert.deepEqual(localMesh(spec).paths,angle.paths);
+near(localMesh('6=1000,1-5=3').paths[2].runout.points[1][1],5.001);
+for(const spec of ['1','1=','1-3=3,','1=4,,3=5','1=3.0','1=2','3=1001','0=8','2-1=4','1-7=4','7=4','1=4,1=4','2-4=5,4-6=8','2-5=3,1-6=4','2=1e2','1=+4','1=-8']){
+ const invalid=localMesh(spec);assert.equal(invalid.valid,false,spec);assert.match(invalid.error,/bay|span refinement/i);
+}
+assert(!Stringers.derive({...base,'mesh.span_refinement':'1=5,1=8'}).valid);
+checks.push('Local span refinement keeps physical ribs and run-out origins, changes only the requested connectors, and rejects invalid or overlapping bay assignments');
 const front=Stringers.derive({...base,'box.stringer_angle':-10}).paths[0].runout;assert.equal(front.edge,0);near(front.points[0][0],1.2);near(front.points[1][0],.8);near(front.points[1][1],1/3);
 checks.push('Run-outs end on the preceding physical rib; only the 5 mm² connector spans to the first outboard mesh station, on either spar');
 const equalAtRib=Stringers.derive({...base,'box.stringer_angle':Math.atan(.1)*180/Math.PI}).paths.at(-1).runout;assert.equal(equalAtRib.rib,2);near(equalAtRib.eta,1/6);near(equalAtRib.points[0][1],1);near(equalAtRib.points[1][1],1+1/3);

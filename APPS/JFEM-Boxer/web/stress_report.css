@@ -41,13 +41,13 @@
 .stress-report-colorbar{display:inline-block;min-width:130px;width:180px;height:12px;border:1px solid #6e879b;border-radius:2px}
 .stress-report-table-scroll{overflow:auto;max-height:65vh;border:1px solid #38546b;border-radius:6px;background:#102231}
 .stress-report-table-scroll:focus-visible{outline:2px solid #53adee;outline-offset:2px}
-#stress-report-table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:13px;line-height:1.45;min-width:780px}
-#stress-report-table caption{text-align:left;padding:12px;font-weight:600;background:#142c40;color:#e4f3ff}
-#stress-report-table th,#stress-report-table td{padding:11px 13px;text-align:left;border-bottom:1px solid #304b60;vertical-align:top;max-width:300px;overflow-wrap:anywhere}
-#stress-report-table thead th{position:sticky;top:0;background:#243f54;color:#e1f1fc;z-index:1}
-#stress-report-table tbody tr:nth-child(even){background:#162d3f}
-#stress-report-table tbody th{min-width:115px}
-#stress-report-table small{display:block;color:#9fb8c9;font-size:11px;font-weight:400;margin-top:4px}
+:is(#stress-report-table,#stress-report-attachments){width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:13px;line-height:1.45;min-width:780px}
+:is(#stress-report-table,#stress-report-attachments) caption{text-align:left;padding:12px;font-weight:600;background:#142c40;color:#e4f3ff}
+:is(#stress-report-table,#stress-report-attachments) th,:is(#stress-report-table,#stress-report-attachments) td{padding:11px 13px;text-align:left;border-bottom:1px solid #304b60;vertical-align:top;max-width:300px;overflow-wrap:anywhere}
+:is(#stress-report-table,#stress-report-attachments) thead th{position:sticky;top:0;background:#243f54;color:#e1f1fc;z-index:1}
+:is(#stress-report-table,#stress-report-attachments) tbody tr:nth-child(even){background:#162d3f}
+:is(#stress-report-table,#stress-report-attachments) tbody th{min-width:115px}
+:is(#stress-report-table,#stress-report-attachments) small{display:block;color:#9fb8c9;font-size:11px;font-weight:400;margin-top:4px}
 .stress-report-value{display:inline-block;padding:5px 9px;border-radius:4px;font-weight:600;white-space:nowrap}
 .stress-report-value[data-reserve="below"]{background:#752b37;color:#ffdde2}
 .stress-report-value[data-reserve="within"]{background:#15577b;color:#dcf3ff}

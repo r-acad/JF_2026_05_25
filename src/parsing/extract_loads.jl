@@ -10,14 +10,15 @@ function load_single_precision(x)
     return Float64(Float32(value))
 end
 
-function extract_loads(cards)
+function extract_loads(cards;full_precision=false)
+    component=full_precision ? Float64 : load_single_precision
     f = []
     for c in cards
         sid = to_id(parse_reference_number(safe_get(c, 3)))
         gid = to_id(parse_reference_number(safe_get(c, 4)))
         cid = to_id(parse_reference_number(safe_get(c, 5), 0))
-        mag = load_single_precision(parse_reference_number(safe_get(c, 6), 0.0))
-        dir = [load_single_precision(parse_reference_number(safe_get(c, k), 0.0)) for k in 7:9]
+        mag = component(parse_reference_number(safe_get(c, 6), 0.0))
+        dir = [component(parse_reference_number(safe_get(c, k), 0.0)) for k in 7:9]
         record=Dict{String,Any}("TYPE"=>"FORCE", "SID"=>sid, "GID"=>gid, "CID"=>cid, "Mag"=>mag, "Dir"=>dir)
         follower=uppercase(strip(string(safe_get(c,10,""))))
         follower in ("","ROT") || throw(ArgumentError("FORCE follower flag must be blank or ROT"))
@@ -50,14 +51,15 @@ function extract_unsupported_directional_loads(cards,kind::AbstractString)
         for c in cards]
 end
 
-function extract_moments(cards)
+function extract_moments(cards;full_precision=false)
+    component=full_precision ? Float64 : load_single_precision
     m = []
     for c in cards
         sid = to_id(parse_reference_number(safe_get(c, 3)))
         gid = to_id(parse_reference_number(safe_get(c, 4)))
         cid = to_id(parse_reference_number(safe_get(c, 5), 0))
-        mag = load_single_precision(parse_reference_number(safe_get(c, 6), 0.0))
-        dir = [load_single_precision(parse_reference_number(safe_get(c, k), 0.0)) for k in 7:9]
+        mag = component(parse_reference_number(safe_get(c, 6), 0.0))
+        dir = [component(parse_reference_number(safe_get(c, k), 0.0)) for k in 7:9]
         push!(m, Dict("TYPE"=>"MOMENT", "SID"=>sid, "GID"=>gid, "CID"=>cid, "Mag"=>mag, "Dir"=>dir))
     end
     return m

@@ -14,10 +14,13 @@
   ...['stringer','rib_stiffener'].flatMap(family=>['flange_width','height','flange_thickness','web_thickness'].map(field=>'properties.'+family+'_'+field)),
   'leading_edge.t_skin','leading_edge.t_rib',
   ...['upper_thickness','lower_thickness','web_thickness','rib_thickness'].map(field=>'movable_structure.surfaces#'+field),
-  'movable_structure.attachments#lug_thickness'
+  'movable_structure.attachments#lug_thickness',
+  'movable_structure.attachments#stay_outer_diameter_m','movable_structure.attachments#stay_wall_m'
  ]),dimensions=new Set(DIMENSION_KEYS),loaded=new WeakMap(),installed=new WeakSet();
- const isMillimetreKey=key=>dimensions.has(key),factor=key=>isMillimetreKey(key)?1000:key==='material.E'?1e-9:1;
- const displayUnit=(key,unit='')=>isMillimetreKey(key)?'mm':key==='material.E'?'GPa':unit;
+ const isMillimetreKey=key=>dimensions.has(key),isGPa=key=>key==='material.E'||key==='movable_structure.attachments#stay_E';
+ const isMPa=key=>key==='movable_structure.attachments#stay_allowable_Pa';
+ const factor=key=>isMillimetreKey(key)?1000:isGPa(key)?1e-9:isMPa(key)?1e-6:1;
+ const displayUnit=(key,unit='')=>isMillimetreKey(key)?'mm':isGPa(key)?'GPa':isMPa(key)?'MPa':unit;
  const toDisplay=(key,value)=>typeof value==='number'?value*factor(key):value;
  const toModel=(key,value)=>Number(value)/factor(key);
  function displayHelp(key,text=''){

@@ -66,7 +66,7 @@ relative to local edge lengths, so tiny cosine panels are not rejected merely
 because the rest of the wing is large. The warp measure is the maximum angle
 between corner normals, not an angle relative to the global z axis.
 """
-function validate_vlm_grid(grid; spanwise=true)
+function validate_vlm_grid(grid; spanwise=true, reference=nothing)
     size(grid, 1) == 3 && size(grid, 2) >= 2 && size(grid, 3) >= 2 ||
         throw(ArgumentError("VLM grid must contain at least one four-corner panel"))
     all(isfinite, grid) || throw(ArgumentError("VLM grid contains non-finite coordinates"))
@@ -82,7 +82,16 @@ function validate_vlm_grid(grid; spanwise=true)
         scale = maximum(edge_lengths)
         scale > 0 && minimum(edge_lengths) > 1e-12 * scale || fail("collapsed edge")
         # Root-to-tip row order is required by the package's mirror convention.
-        !spanwise || min(d[2]-a[2], c[2]-b[2]) > 0 || fail("span rows are reversed or coincident")
+        if spanwise && min(d[2]-a[2], c[2]-b[2]) <= 0
+            reference===nothing && fail("span rows are reversed or coincident")
+            k=d[2]-a[2] <= c[2]-b[2] ? i : i+1
+            original=reference.grid[2,k,j+1]-reference.grid[2,k,j]
+            deformed=grid[2,k,j+1]-grid[2,k,j]
+            throw(ArgumentError(@sprintf(
+                "The deformed VLM mesh has reversed or coincident span rows %d and %d at %.2f%% chord (eta %.6f to %.6f). The original spacing was %.3f mm. Relative spanwise motion of %.3f mm left a signed spacing of %.3f mm. Check lateral supports and control-surface attachments, then review the grid spacing near this station.",
+                j,j+1,100*reference.xcs[k],reference.etas[j],reference.etas[j+1],
+                1000*original,1000*(deformed-original),1000*deformed)))
+        end
         na = cross3(b .- a, c .- a)
         nb = cross3(c .- a, d .- a)
         area = (norm3(na) + norm3(nb)) / 2
@@ -189,21 +198,7 @@ applying a two-dimensional 1/beta multiplier indiscriminately to a finite
 wing or to induced drag. See MIT AVL User Primer, Compressibility:
 https://web.mit.edu/drela/Public/web/avl/avl_doc.txt
 """
-function vlm_pg_map(alpha, mach)
-    beta=sqrt(1-mach^2)
-    s,c=sincos(alpha)
-    to_wind(v)=(c*v[1]+s*v[3],v[2],-s*v[1]+c*v[3])
-    to_body(v)=(c*v[1]-s*v[3],v[2],s*v[1]+c*v[3])
-    point(v)=to_body((v[1],v[2]/beta,v[3]/beta))
-    normal(v)=begin
-        n=to_body((v[1],beta*v[2],beta*v[3]));n./norm3(n)
-    end
-    velocity(v,speed)=to_body((speed+(v[1]-speed)/beta^2,v[2]/beta,v[3]/beta))
-    forward(v)=begin
-        q=to_wind(v);(q[1],beta*q[2],beta*q[3])
-    end
-    return (;beta,to_wind,to_body,point,normal,velocity,forward)
-end
+vlm_pg_map(alpha,mach)=JFEMAeroAdjoint.vlm_pg_map(alpha,mach)
 
 """Inviscid span efficiency from full-wing lift and Trefftz-plane induced drag.
 
@@ -290,31 +285,10 @@ function solve_vlm(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing, match_lif
         engine_force = engine_moment = AERO_ZERO
         for (k, (panel, prop)) in enumerate(zip(surface,properties))
             i, j = mod1(k, size(surface,1)), cld(k, size(surface,1))
-            unmap(v)=compressible ? pg.point(v) : Tuple(v)
-            local_center = unmap(VortexLattice.top_center(panel))
-            center = local_center .+ origin
-            force, moment = AERO_ZERO, AERO_ZERO
-            coefficients=(prop.cfb,prop.cfl,prop.cfr)
-            if compressible
-                gamma=prop.gamma*speed/pg.beta^2
-                gamma_bound=(i==1 ? prop.gamma : prop.gamma-properties[i-1,j].gamma)*speed/pg.beta^2
-                velocity=pg.velocity(prop.velocity.*speed,speed)
-                freestream=pg.to_body((speed,0.0,0.0))
-                # Match VortexLattice's near-field convention: bound segments see
-                # the induced velocity, side segments see the freestream only.
-                coefficients=(
-                    gamma_bound.*cross3(velocity,unmap(VortexLattice.top_vector(panel)))./(0.5speed^2*w.area),
-                    gamma.*cross3(freestream,unmap(VortexLattice.left_vector(panel)))./(0.5speed^2*w.area),
-                    gamma.*cross3(freestream,unmap(VortexLattice.right_vector(panel)))./(0.5speed^2*w.area))
-            end
-            for (point, coefficient) in (
-                (VortexLattice.top_center(panel), coefficients[1]),
-                (VortexLattice.left_center(panel), coefficients[2]),
-                (VortexLattice.right_center(panel), coefficients[3]))
-                f = Tuple(coefficient .* scale)
-                coefficient_total=coefficient_total.+Tuple(coefficient)
-                force = force .+ f
-                moment = moment .+ cross3(unmap(point) .- local_center, f)
+            (;center,local_center,force,moment,coeffs)=
+                JFEMAeroAdjoint.panel_wrench(panel,properties,i,j,pg,origin,speed,w.area,scale)
+            for coefficient in coeffs
+                coefficient_total=coefficient_total.+coefficient
             end
             metric = patch.metrics[i,j]
             corners, area, normal = metric.corners, metric.area, metric.normal
@@ -406,12 +380,13 @@ multiplier so zero or negative multipliers cannot affect the aerodynamic trim.
 The finite +/-30 degree bracket prevents unbounded incidence searches; the
 normal attached-flow warning still applies above 12 degrees local incidence.
 """
-function solve_vlm_aircraft_lift(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing)
+function solve_vlm_aircraft_lift(w::Wing, p::AbstractDict; aerodynamic_mesh=nothing,
+                                 lift_rtol=1e-8, lift_atol=1e-6)
     mesh = aerodynamic_mesh === nothing ? vlm_mesh(w, Int(p["aero.chord_panels"]), Int(p["aero.span_panels"])) : aerodynamic_mesh
     trial = copy(p)
     trial["loads.load_factor"] = 1.0
     target = aircraft_half_lift(p)
-    tolerance = max(1e-6, abs(target)*1e-8)
+    tolerance = max(lift_atol, abs(target)*lift_rtol)
     evaluations = 0
     function evaluate(alpha)
         trial["aero.alpha"] = alpha

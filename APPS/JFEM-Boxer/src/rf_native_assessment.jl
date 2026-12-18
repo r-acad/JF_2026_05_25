@@ -707,6 +707,11 @@ function rf_assessment_values(input;derivatives=true,frozen_bases=Dict(),progres
     end
     for item in cases
         active_case[]=item
+        for a in rf_get(input,"attachmentChecks",Any[]), mode in attachment_modes(a)
+            scope="$mode:$(a["eid"])"
+            requested("$scope:$(item["case_key"])")||continue
+            record!(() -> rf_attachment_response(input,item,a,mode;derivatives),scope)
+        end
         for pid in sort!(collect(keys(regions)))
             requested("material:P$pid:$(item["case_key"])")||continue
             record!(() -> rf_material_response(input,item,pid,regions[pid];derivatives),"material:P$pid")

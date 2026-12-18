@@ -512,6 +512,7 @@ function mesh_payload(m::Model; progress = stage -> nothing)
         "coordinate_systems" => coordinates,
         "movable_structure" => Dict("surfaces"=>movable_structure_data(m)["surfaces"],"attachments"=>movable_structure_data(m)["attachments"],"load_references"=>get(movable_structure_data(m),"load_references",Any[])),
         "engine_structure" => engine_structure_payload(m),
+        "attachment_checks" => attachment_checks(m),
         "imported_connections" => vcat(movable_connection_payload(m),engine_connection_payload(m)),
         "rbe3" => Dict{String,Any}(
             "count" => length(m.rbe3),

@@ -82,7 +82,7 @@ end
 function bare_process!()
     # Building on top of a previously baked solver could retain stale code.
     for id in keys(Base.loaded_modules)
-        id.name in ("OpenJFEM","WingFEGen") && error("Start this builder with bare Julia, without -J/--sysimage; $(id.name) is already loaded.")
+        id.name in ("OpenJFEM","WingFEGen","JFEMAeroAdjoint") && error("Start this builder with bare Julia, without -J/--sysimage; $(id.name) is already loaded.")
     end
 end
 

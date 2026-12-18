@@ -4,7 +4,8 @@ function optimization_catalog(m)
     catalog=rf_design_catalog(m)
     variables=filter(v->v["sizing_variable"],catalog["variables"])
     tip=find_node(m,0,nj(m.grid),m.grid.nh)
-    cases=[Dict("id"=>c.id,"label"=>c.label,"fixed_direction"=>!get(c.params,"loads.follower_forces",false))
+    cases=[Dict("id"=>c.id,"label"=>c.label,"fixed_direction"=>!get(c.params,"loads.follower_forces",false),
+        "vlm"=>get(c.params,"loads.method","")=="vortex_lattice")
         for c in load_case_specs(m.params)]
     Dict("variables"=>variables,"cases"=>cases,"solutions"=>catalog["solutions"],
          "tip_grid"=>tip)
@@ -49,6 +50,18 @@ function optimization_request(m,raw)
         0<b["min"]<b["max"],bounds)&&allunique(b["id"] for b in bounds)||
         throw(ArgumentError("Supply one pair of positive, ordered bounds for each edited dimension."))
     if get(objective,"type","")=="mass"
+        merge!(settings,aeroelastic_options(options))
+        settings["optimizer"]=get(options,"optimizer","al")
+        if settings["optimizer"]=="slp"&&haskey(options,"ritz_max_repairs")
+            settings["ritz_max_repairs"]=options["ritz_max_repairs"]
+        end
+        restart=get(raw,"restart",nothing)
+        if restart!==nothing
+            restart isa AbstractDict||throw(ArgumentError("Supply the saved sizing checkpoint as an object."))
+            get(restart,"optimizer","al")==settings["optimizer"]||
+                throw(ArgumentError("Resume with the saved sizing algorithm or start a new optimization."))
+            config["restart"]=restart
+        end
         settings["minimum_rf"]=positive("minimum_rf","Margin policy",1.,Inf)
         settings["active_percentile"]=positive("active_percentile","Worst RF percentage",10.,100)
         settings["all_rf_constraints"]=true
@@ -60,6 +73,8 @@ function optimization_request(m,raw)
             throw(ArgumentError("Select physical dimensions for mass sizing."))
         return config
     end
+    get(options,"optimizer","al")=="al"||throw(ArgumentError("The sizing algorithm applies only to minimum-mass RF optimization."))
+    get(options,"aero_strategy","A")=="A"||throw(ArgumentError("Aeroelastic updates are available for minimum-mass RF sizing only."))
     config["solution"]=sensitivity_solution(raw)
     response_optimization_request(m,config)
 end
@@ -93,8 +108,12 @@ function optimization_review(result)
         delete!(review,key)
     end
     if haskey(review,"final_verification")
-        review["final_verification"]=copy(review["final_verification"])
-        delete!(review["final_verification"],"certified_bound_response_ids")
+        final=review["final_verification"]=copy(review["final_verification"])
+        delete!(final,"certified_bound_response_ids")
+        for (report,detail) in (("ritz_audit","checks"),("ritz_repair","policy"))
+            get(final,report,nothing) isa AbstractDict||continue
+            final[report]=delete!(copy(final[report]),detail)
+        end
     end
     review
 end

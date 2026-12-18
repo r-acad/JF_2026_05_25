@@ -1,7 +1,7 @@
 /* Stringer directions and their live structural plan view. */
 (function(root,factory){const api=factory(root,typeof module==='object'&&module.exports?require('./spar_view.js'):root.WingSparView,typeof module==='object'&&module.exports?require('./planform_view.js'):root.WingPlanformView);if(typeof module==='object'&&module.exports)module.exports=api;else root.WingStringerLayout=api;})(globalThis,function(root,Spar,Planform){
  'use strict';
- const PARAM_KEYS=[...new Set([...Spar.PARAM_KEYS,'box.stringer_pitch','box.stringer_pitch_end','box.internal_spars','mesh.stringer_runout_ratio','box.rib_pitch','ribs.masters','mesh.elements_between_ribs'])];
+ const PARAM_KEYS=[...new Set([...Spar.PARAM_KEYS,'box.stringer_pitch','box.stringer_pitch_end','box.internal_spars','mesh.stringer_runout_ratio','box.rib_pitch','ribs.masters','mesh.elements_between_ribs','mesh.span_refinement'])];
  const number=v=>root.WingNumbers?.coordinate(v)??Number(v.toPrecision(4)).toString();
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function ribAPI(){return root.WingRibLayout||(typeof require==='function'?require('./rib_layout.js'):null);}
@@ -30,6 +30,26 @@
   }
   return ids;
  }
+ // Bay i runs from physical rib i to rib i+1. Keep the physical run-out
+ // location fixed while its connector follows the first outboard FE row.
+ function spanRefinement(value,bayCount,minimum){
+  const overrides=new Map();
+  if(value===undefined||value==='')return overrides;
+  if(typeof value!=='string')throw Error('Use bay=count or first-last=count, for example 5-8=4,10=8.');
+  if(!value.trim())return overrides;
+  for(const token of value.split(',')){
+   const m=token.match(/^\s*(\d+)\s*(?:-\s*(\d+)\s*)?=\s*(\d+)\s*$/);
+   if(!m)throw Error('Use bay=count or first-last=count, for example 5-8=4,10=8.');
+   const first=Number(m[1]),last=Number(m[2]??m[1]),count=Number(m[3]);
+   if(first<1||last<first||last>bayCount)throw Error('Choose increasing physical bay numbers from 1 to '+bayCount+'.');
+   if(count<minimum||count>1000)throw Error('Span refinement needs '+minimum+' to 1000 elements per selected bay.');
+   for(let bay=first;bay<=last;bay++){
+    if(overrides.has(bay))throw Error('Physical bay '+bay+' is listed more than once for span refinement.');
+    overrides.set(bay,count);
+   }
+  }
+  return overrides;
+ }
  function referencePaths(params,geometry,maxPaths){
   const pitch=params['box.stringer_pitch'],ratio=params['mesh.stringer_runout_ratio']??.75,tolerance=1e-10*Math.max(geometry.rootChord,pitch);
   if(!Number.isFinite(pitch)||pitch<=0)throw Error('Stringer pitch must be a positive number.');
@@ -47,6 +67,7 @@
   const Rib=ribAPI(),ribs=Rib?.physical(params),subdivisions=params['mesh.elements_between_ribs']??3;
   if(!ribs?.valid)throw Error(ribs?.error||'Define valid physical ribs before previewing stringer run-outs.');
   if(!Number.isSafeInteger(subdivisions)||subdivisions<1)throw Error('Elements per rib bay must be a positive whole number.');
+  const overrides=spanRefinement(params['mesh.span_refinement'],ribs.bayCount,subdivisions);
   function snapRunout(rootX,hit){
    const trigger=point(rootX,hit.eta),vertices=stations.map(eta=>({eta,position:point(rootX,eta)}));
    // Ribs may be inclined: find the actual reference-line intersection,
@@ -54,7 +75,8 @@
    let lo=1,hi=ribs.ribCount;while(lo<hi){const mid=Math.ceil((lo+hi)/2),rib=ribs.at(mid),rear=Spar.sample(geometry,1,rib.eta).position,side=(trigger[0]-rear[0])*rib.direction[1]-(trigger[1]-rear[1])*rib.direction[0];if(side>=-1e-10)lo=mid;else hi=mid-1;}
    const rib=ribs.at(Math.min(lo,ribs.ribCount-1)),next=ribs.at(rib.number+1),rear=Spar.sample(geometry,1,rib.eta).position,hits=Rib.intersection(rear,rib.direction,vertices,endEta);
    if(hits.length!==1)throw Error('A stringer must intersect its preceding rib datum once. Adjust the rib or stringer angles.');
-   const end=hits[0],arc=Rib.arc(geometry,rib.eta,next.eta),nominal=ribs.rows.length?arc.etaAt(1/subdivisions):rib.eta+(next.eta-rib.eta)/subdivisions;
+   const count=overrides.get(rib.number)??subdivisions;
+   const end=hits[0],arc=Rib.arc(geometry,rib.eta,next.eta),nominal=ribs.rows.length?arc.etaAt(1/count):rib.eta+(next.eta-rib.eta)/count;
    // The generated mesh can add rows at geometry kinks. Inclined master-rib
    // meshes resolve spar/stringer kinks locally instead of inserting rows.
    const inclined=rib.delta!==0||next.delta!==0,breaks=[...Object.values(geometry.surfaceVertices||{}).flat().map(p=>p.eta),...(!inclined?stations:[])],connectorEta=Math.min(nominal,...breaks.filter(eta=>eta>rib.eta+1e-12&&eta<nominal)),f=(connectorEta-rib.eta)/(next.eta-rib.eta),delta=rib.delta+(next.delta-rib.delta)*f,direction=[-Math.cos(delta),Math.sin(delta),0],connectorRear=Spar.sample(geometry,1,connectorEta).position;

@@ -64,7 +64,7 @@ const WORKER_TIMINGS=Dict{String,Any}()
 const WORKER_LOG_EVENTS=Dict{String,Any}[]
 const WORKER_LOG_SEQUENCE=Ref(0)
 worker_stage_category(phase)=phase in ("forward","baseline_analysis","gradient","adjoint","operators","analytic_derivatives",
-    "rf_assessment","rf_derivatives","optimization","final_verification") ?
+    "rf_assessment","rf_derivatives","optimization","aeroelastic","aeroelastic_adjoint","final_verification") ?
     "numerical" : phase in ("baseline_export","result_export") ? "export" : "preparation"
 function record_worker_log_event!(state,phase,message)
     WORKER_LOG_SEQUENCE[]+=1
@@ -73,7 +73,9 @@ function record_worker_log_event!(state,phase,message)
                 "maximum_utilization","critical_case_id","critical_case_label","critical_failure_mode",
                 "critical_property_ids","step","rejected_trials","evaluations","design_variable_count",
                 "physical_dimension_count","constraint_count","case_count","active_constraint_count","adjoint_rhs",
-                "violated_constraint_count","required_rf","objective_value","objective_unit","active_bound_count","weight_n")
+                "violated_constraint_count","required_rf","objective_value","objective_unit","active_bound_count","weight_n",
+                "iterations","displacement_residual","load_residual","alpha_deg","lift_N","relaxation",
+                "converged","accepted_steps","trigger")
         haskey(state,key)&&(event[key]=state[key])
     end
     push!(WORKER_LOG_EVENTS,event)

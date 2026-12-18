@@ -9,7 +9,7 @@
 # Master-plane intersections and matched-case body forces changed in v18.
 # Prior recovery must be rerun even if the editable scalar values are identical.
 const APPLIED_LOAD_VERSION = "rib_aero_bay_mass_wrenches_pg_runout5mm2_ribdatum_combinedflanges_tiprbe3_controlpaths_axialactuators_engineflexible_movablequality_adjacentribmounts_localwingkinks_subsparfittings_thrust_qualityguard_bladebeam_teribs_masterplanes_matchedinertia_v18"
-const APPLIED_MOMENT_ROUTING_NOTE = "Wing aerodynamic forces and moments retain their assigned main-box or movable-surface RBE3 centers, including massless references beyond each structural tip. Fuel and structural shell/bar inertia forces and moments act at fuel/mass bay RBE3 centers. Engine aerodynamic loads, inertia and thrust act directly at each engine CG and pass through its own attachments; they are never transferred to wing mass bays. Positive thrust is forward, BASIC -X, independent of the structural-inertia switch and scaled once by the load multiplier. Bracketing span weights preserve force and global moment; moved forces add (source position - target position) cross force. Massless bay references add no fuel capacity or CONM2 mass. Inertia loads, engine thrust and all applied couples remain fixed in global axes."
+const APPLIED_MOMENT_ROUTING_NOTE = "Wing aerodynamic forces and moments retain their assigned main-box or movable-surface RBE3 centers, including massless references beyond each structural tip. Fuel, wing and lateral tube inertia loads act at the mass bay RBE3 centers. Added mount hardware inertia acts at the wing-side attachment grids. Engine aerodynamic loads, inertia and thrust act directly at each engine CG and pass through its own attachments; they are never transferred to wing mass bays. Positive thrust is forward, BASIC -X, independent of the structural-inertia switch and scaled once by the load multiplier. Bracketing span weights preserve force and global moment; moved forces add (source position - target position) cross force. Massless bay references add no fuel capacity or CONM2 mass. Inertia loads, engine thrust and all applied couples remain fixed in global axes."
 
 """Engine dead inertia and thrust loads at their actual CGs, preserving the mount load path.
 
@@ -22,6 +22,14 @@ function engine_applied_loads(m::Model;params=m.params)
     thrusts=engine_thrust_inputs(params);factor=Float64(params["loads.load_factor"])
     result=NamedTuple[]
     for engine in engine_records(m)
+        for link in get(engine,"mounts",())
+            (link["mass_kg"]>0 && !all(iszero,acceleration)) || continue
+            n=link["ref"]
+            f=link["mass_kg"].*acceleration
+            push!(result,(node=n-1,gid=m.node_ids[n],name="$(engine["name"]) $(link["kind"]) mount",
+                force=f,moment=AERO_ZERO,inertia_force=f,thrust_force=AERO_ZERO,thrust_input_n=0.,
+                load_factor=factor,target_rbe3_eid=link["eid"]))
+        end
         inertia=Float64(engine["mass_kg"]).*acceleration
         unscaled=get(thrusts,engine["name"],0.);thrust=(-unscaled*factor,0.,0.)
         force=inertia.+thrust
@@ -30,7 +38,7 @@ function engine_applied_loads(m::Model;params=m.params)
         push!(result,(node=Int(engine["cg_node"])-1,gid=m.node_ids[Int(engine["cg_node"])],
             name=engine["name"],force=force,moment=AERO_ZERO,inertia_force=inertia,
             thrust_force=thrust,thrust_input_n=unscaled,load_factor=factor,
-            target_rbe3_eid=first(engine["rbe3_eids"])))
+            target_rbe3_eid=get(engine,"mount_model","rigid")=="elastic" ? nothing : first(engine["rbe3_eids"])))
     end
     result
 end
@@ -127,7 +135,12 @@ end
 function routed_applied_loads(m::Model, loads; params=m.params)
     fuel=fuel_applied_loads(m;params);structure=structure_applied_loads(m;params);engines=engine_applied_loads(m;params)
     positions(spiders)=[Tuple(m.xyz[3sp.ref-2:3sp.ref]) for sp in spiders]
-    aero_refs=aerodynamic_references(m;include_engines=loads.summary["method"]=="vortex_lattice");aero_positions=positions(aero_refs);fuel_positions=positions(m.fuel_rbe3)
+    # Directly transferred panel loads can lack a solver summary. Prefer
+    # the actual case method whenever the aerodynamic solution supplies it.
+    method=get(()->params["loads.method"],loads.summary,"method")
+    vlm=method=="vortex_lattice"
+    aero_refs=aerodynamic_references(m;include_engines=vlm)
+    aero_positions=positions(aero_refs);fuel_positions=positions(m.fuel_rbe3)
     located(s)=(position=Tuple(m.xyz[3s.node+1:3s.node+3]),force=s.force,moment=s.moment)
     rawfuel=located.(fuel);rawstructure=located.(structure);rawengines=located.(engines)
     sources=(aerodynamic=assigned_aerodynamic_wrenches(m,loads.stations,aero_refs),
@@ -135,9 +148,11 @@ function routed_applied_loads(m::Model, loads; params=m.params)
         structure=transfer_load_wrenches(fuel_positions,rawstructure;target_label="Structural inertia"))
     targets=NamedTuple[]
     for (i,sp) in enumerate(aero_refs)
+        on_beam=sp.target_kind=="engine_aero" && any(e->e["cg_node"]==sp.ref&&
+            get(e,"mount_model","rigid")=="elastic",engine_records(m))
         push!(targets,(node_index=sp.ref,gid=m.node_ids[sp.ref],eta=sp.eta,position=aero_positions[i],
             force=sources.aerodynamic.force[i],moment=sources.aerodynamic.moment[i],target_kind=sp.target_kind,
-            target_rbe3_eid=sp.eid,fuel_bay=nothing,massless=sp.massless,
+            target_rbe3_eid=on_beam ? nothing : sp.eid,fuel_bay=nothing,massless=sp.massless,
             source_forces=(aerodynamic=sources.aerodynamic.force[i],fuel=AERO_ZERO,structure=AERO_ZERO,engine=AERO_ZERO),
             source_moments=(aerodynamic=sources.aerodynamic.moment[i],fuel=AERO_ZERO,structure=AERO_ZERO,engine=AERO_ZERO),
             source_force_arm_moments=(aerodynamic=sources.aerodynamic.force_arm_moment[i],fuel=AERO_ZERO,structure=AERO_ZERO,engine=AERO_ZERO)))
@@ -175,7 +190,6 @@ function routed_applied_loads(m::Model, loads; params=m.params)
         # whereas the root shear diagram and support reactions use BASIC Z.
         source_forces=diagnostics["sources"]
         aero=source_forces["aerodynamic"]["applied_force_N"]
-        vlm=loads.summary["method"]=="vortex_lattice"
         alpha=vlm ? Float64(loads.summary["alpha_deg"]) : 0.0
         half_lift=cosd(alpha)*aero[3]-sind(alpha)*aero[1]
         diagnostics["vertical_balance"]=Dict(
@@ -200,8 +214,12 @@ function routed_applied_loads(m::Model, loads; params=m.params)
         "thrust_input_N"=>load.thrust_input_n,"load_multiplier"=>load.load_factor,
         "thrust_force_N"=>collect(load.thrust_force),"inertia_force_N"=>collect(load.inertia_force),
         "combined_force_N"=>collect(load.force)) for load in engines]
-    lines=String["Load routing: aerodynamic resultants retain their assigned main/control RBE3s; fuel/structural resultants use bay RBE3s, including force-transfer lever arms; engine aerodynamic loads, inertia and thrust act directly at each engine CG."]
+    lines=String["Load routing: aerodynamic resultants retain their assigned main/control RBE3s; fuel/structural resultants use bay RBE3s, including force-transfer lever arms; engine aerodynamic loads, engine inertia and thrust act directly at each engine CG. Elastic mount mass is loaded at its wing-side grids."]
     for load in engines
+        if !any(e->load.gid==m.node_ids[e["cg_node"]],engine_records(m))
+            push!(lines,"$(load.name) hardware inertia at wing-side GRID $(load.gid), force $(load.inertia_force) N in BASIC.")
+            continue
+        end
         push!(lines,@sprintf("%s: CG GRID %d; signed thrust %.9g N x load multiplier %.9g = %.9g N forward (BASIC -X); structural inertia added separately.",
             load.name,load.gid,load.thrust_input_n,load.load_factor,-load.thrust_force[1]))
     end

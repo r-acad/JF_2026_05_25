@@ -2,7 +2,7 @@
 
 julia_version = "1.13.1"
 manifest_format = "2.1"
-project_hash = "258b62dacfeee12b78edc2cd01f2bd54f99379d6"
+project_hash = "44a41498a34b9c40fb11d991ed28fdd864d5586b"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "f7304359109c768cf32dc5fa2d371565bb63b68a"
@@ -500,6 +500,12 @@ registries = "General"
 uuid = "82899510-4779-5014-852e-03e436cf321d"
 version = "1.0.0"
 
+[[deps.JFEMAeroAdjoint]]
+deps = ["ForwardDiff", "LinearAlgebra", "StaticArrays", "VortexLattice"]
+path = "packages/JFEMAeroAdjoint"
+uuid = "4de18d92-f4c8-48f8-b036-db13729ffd6f"
+version = "0.1.0"
+
 [[deps.JLD2]]
 deps = ["FileIO", "MacroTools", "Mmap", "OrderedCollections", "PrecompileTools", "ScopedValues", "TranscodingStreams"]
 git-tree-sha1 = "d97791feefda45729613fafeccc4fbef3f539151"
@@ -817,7 +823,7 @@ uuid = "4536629a-c528-5b80-bd46-f80d51c5b363"
 version = "0.3.30+0"
 
 [[deps.OpenJFEM]]
-deps = ["AlgebraicMultigrid", "Base64", "CodecZlib", "Dates", "ForwardDiff", "HDF5", "HTTP", "IterativeSolvers", "JSON", "KrylovKit", "LinearAlgebra", "MsgPack", "NPZ", "PackageCompiler", "Pkg", "PrecompileTools", "Printf", "Random", "SHA", "Sockets", "SparseArrays", "StaticArrays", "Statistics", "VortexLattice", "WingFEGen", "WriteVTK", "YAML"]
+deps = ["AlgebraicMultigrid", "Base64", "CodecZlib", "Dates", "ForwardDiff", "HDF5", "HTTP", "IterativeSolvers", "JFEMAeroAdjoint", "JSON", "KrylovKit", "LinearAlgebra", "MsgPack", "NPZ", "PackageCompiler", "Pkg", "PrecompileTools", "Printf", "Random", "SHA", "Sockets", "SparseArrays", "StaticArrays", "Statistics", "VortexLattice", "WingFEGen", "WriteVTK", "YAML"]
 path = "."
 uuid = "5f27aa24-1c38-4f48-8d29-0194396c76b2"
 version = "0.1.0"
@@ -1383,7 +1389,7 @@ uuid = "ea10d353-3f73-51f8-a26c-33c1cb351aa5"
 version = "1.4.3"
 
 [[deps.WingFEGen]]
-deps = ["Base64", "CodecZlib", "Dates", "ForwardDiff", "HTTP", "JSON", "LinearAlgebra", "MsgPack", "Pkg", "Printf", "Random", "SHA", "Serialization", "Sockets", "SparseArrays", "TOML", "VortexLattice"]
+deps = ["Base64", "CodecZlib", "Dates", "ForwardDiff", "HTTP", "JFEMAeroAdjoint", "JSON", "LinearAlgebra", "MsgPack", "Pkg", "Printf", "Random", "SHA", "Serialization", "Sockets", "SparseArrays", "TOML", "VortexLattice"]
 path = "APPS/JFEM-Boxer"
 uuid = "88b3fba0-1c22-4de6-bb97-e868cbde42d1"
 version = "0.1.0"

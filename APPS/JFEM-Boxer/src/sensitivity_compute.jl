@@ -113,7 +113,7 @@ function compute_sensitivity(m,raw,dir;native=nothing,solve,progress=(data)->not
     end
     report("Preparing the single baseline deck (SOL$sol); first compilation may take several minutes","baseline_deck")
     baseline_started=time();stage_started=time();_,path=deck(params,"baseline")
-    nonlinear&&Base.invokelatest(sensitivity_nonlinear_supported_model,native,Base.invokelatest(native.bdf_to_model,path),objective)
+    nonlinear&&Base.invokelatest(sensitivity_nonlinear_supported_model,native,Base.invokelatest(native.bdf_to_model,path),objective,baseline)
     timings["baseline_deck"]=time()-stage_started
     report("Solving baseline analysis 1/1 (SOL$sol); no property solves will follow","forward")
     stage_started=time();forward=solve(path);timings["baseline_solve"]=time()-stage_started

@@ -122,6 +122,9 @@ function setup_projects(repo,options)
     path=abspath(repo)
     isfile(joinpath(path,"Project.toml"))||error("Repository Project.toml missing at $path")
     isfile(joinpath(path,"APPS","JFEM-Boxer","Project.toml"))||error("Extract the complete JFEM repository, including APPS/JFEM-Boxer")
+    adjoint=joinpath(path,"packages","JFEMAeroAdjoint")
+    isfile(joinpath(adjoint,"Project.toml")) && isfile(joinpath(adjoint,"src","JFEMAeroAdjoint.jl")) ||
+        error("Extract the complete JFEM repository, including packages/JFEMAeroAdjoint")
     JFEMEnvironmentSetup.check_runtime(path)
     ["JFEM"=>path]
 end

@@ -133,7 +133,7 @@ const SCHEMA = ParamSpec[
         help="Locate each bearing by movable-surface eta and a main-box rib/front or rear spar. Triangular shell lugs extend both rib/spar edges to the true hinge. Main-box lateral stay defaults on and connects its hinge tip to the next outboard main-box rib upper rear cap. Movable lateral stay defaults off and connects its hinge tip to the next outboard movable rib upper front cap. These independent options use RBE2 dependent translations 123 only and keep the relative hinge rotation free. They apply to shell lugs and need an outboard rib; legacy idealized RBE3/RBE2 fittings remain available. Physical hinges join relative local DOFs 12356, leaving rotation 4 free about hinge x. Selected actuator ribs add a finite-length CBUSH K1 in N/m between the main rear upper spar cap and the control front upper spar cap. Rigid joins all six relative DOFs. Lateral stays are rigid arms, not axial-only rods or actuators. Legacy idealized hinges retain finite translation/tilt stiffness. A zero actuator stiffness omits the actuator."),
 
     ParamSpec("engines.items", "Engine / pylon", :engines, Any[], "Engines";
-        help="Define each engine by its center of gravity in BASIC XYZ metres, mass, length, elastic moduli E/G, section A/I1/I2/J, front-spar attachment rib and aft attachment rib and x/c. Aerodynamic diameter (m) across opposite vertices enables an open eight-sided tube along the engine length in VLM. Zero omits it. The aerodynamic resultant acts at the CG. An attachment rib of 0, the default, is automatic: the interior physical rib in line with the engine, nearest its BASIC Y. Two elastic CBAR segments lie along BASIC X with the CG at their common node. One CONM2 at the CG carries the complete mass and line-mass inertia Iy=Iz=mL^2/12, Ix=0; the beam itself has zero density. An RBE3 joins the CG to the two upper front-spar-cap nodes on each side of the front rib. Another joins the aft beam end to the equivalent lower-cap nodes around the aft rib and its nearest lower-surface node to the requested x/c. There are no intermediate rigid arms. Engine mass is always included in modal analysis; Include structural inertia enables static acceleration loads. Set independent engine thrusts in Loads / Cases. Replace the illustrative stiffness defaults with the intended equivalent engine section."),
+        help="Enter the engine CG in BASIC XYZ metres, bare mass, length, elastic moduli E/G and section A/I1/I2/J. Two massless CBAR halves run along BASIC X. A CONM2 at the CG carries the engine mass with Iy=Iz=mL^2/12 and Ix=0. An optional VLM tube uses the diameter across opposite vertices of an open octagon in metres. Its resultant acts at the CG. Set thrust in Loads / Cases. Rib 0 selects the nearest interior physical rib in BASIC Y. RBE3s connect the CG to neighboring upper front-spar caps and the aft beam end to neighboring lower caps plus one, three or five consecutive lower nodes on the selected aft rib. These nodes share one unit of weight and include the node nearest the requested x/c. Rigid mounts use direct interpolation. Elastic mounts add a six-direction BASIC CBUSH per station, with per-mount stiffness and strength limits. Extra mount mass is split equally between the two wing-side reference points. All masses participate in modal analysis. Include structural inertia enables static acceleration loads. Replace the illustrative section, stiffness and strength values with verified data."),
 
     # --- planform ----------------------------------------------------------
     ParamSpec("planform.area", "Base lifting surface area", :float, 16.0, "Planform";
@@ -268,6 +268,8 @@ const SCHEMA = ParamSpec[
     # --- mesh --------------------------------------------------------------
     ParamSpec("mesh.elements_between_ribs", "Elements per rib bay", :int, 3, "Mesh";
               help = "Number of spanwise shell subdivisions between consecutive physical ribs. The box skins, spar webs and enabled leading-edge skins share these rows; geometry kinks may add rows or local splits. Refining this count adds mesh elements without adding physical ribs or changing their numbering"),
+    ParamSpec("mesh.span_refinement", "Local span subdivisions", :string, "", "Mesh";
+              help = "Optional per-bay element counts, for example 5-8=4,10=8. Bay 1 lies between physical ribs 1 and 2. Use non-overlapping ranges with counts from the global number of elements per rib bay through 1000. These add structural mesh rows without inserting ribs or increasing the requested VLM resolution."),
     ParamSpec("mesh.elements_stringer_height", "Elements through stringer blade height", :int, 2, "Mesh";
               help="Nominal number of shell elements from the skin attachment to the free blade edge, from 1 to 100. Applies only to shell stringers. Additional divisions may be inserted to share nodes where adjacent bays have different blade heights. Spanwise subdivisions follow Elements per rib bay; flange edges refine the skin automatically."),
     ParamSpec("mesh.elements_between_stringers", "Elements between stringers", :int, 1, "Mesh";
@@ -805,6 +807,10 @@ function coerce_value(spec::ParamSpec, v)
         leading_edge_disabled_bays(v)
         return strip(v) # preserve range notation; signatures compare the visible string
     end
+    if spec.key=="mesh.span_refinement"
+        v isa AbstractString||throw(ArgumentError("mesh.span_refinement must be text such as 5-8=4,10=8"))
+        return strip(v)
+    end
     if spec.key=="fuel.disabled_bays"
         v isa AbstractString||throw(ArgumentError("fuel.disabled_bays must be a string such as 2,4-6"))
         fuel_disabled_bays(v)
@@ -1220,7 +1226,7 @@ function validate_params(p::AbstractDict; check_cases::Bool = true)
     for key in ("loft.thickness_interpolation","loft.twist_interpolation","loft.vertical_shift_interpolation")
         get(p,key,"linear") in ("linear","cosine") || throw(ArgumentError("$key must be linear or cosine"))
     end
-    if p["fuel.enabled"] || p["leading_edge.enabled"] || !isempty(get(p,"ribs.masters",Any[])) || !isempty(p["properties.ribs"]) || !isempty(p["properties.spar_bays"]) || !isempty(get(p,"properties.components",Any[])) || get(p,"supports.mode","root")=="custom" && !isempty(support_sets)
+    if !isempty(strip(get(p,"mesh.span_refinement",""))) || p["fuel.enabled"] || p["leading_edge.enabled"] || !isempty(get(p,"ribs.masters",Any[])) || !isempty(p["properties.ribs"]) || !isempty(p["properties.spar_bays"]) || !isempty(get(p,"properties.components",Any[])) || get(p,"supports.mode","root")=="custom" && !isempty(support_sets)
         _, physical_ribs, _ = span_stations(make_wing(p), p)
         validate_component_property_bounds(p,length(physical_ribs))
         p["fuel.enabled"] && fuel_rib_bounds(p, length(physical_ribs))

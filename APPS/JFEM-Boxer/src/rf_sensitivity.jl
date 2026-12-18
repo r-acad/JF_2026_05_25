@@ -1,6 +1,8 @@
 # Full-equilibrium RF assessment/sizing orchestration. This is independent of
 # browser preview state; every derivative belongs to an accepted native solve.
 const RF_DERIVATIVE_VERSION=1
+include("rf_ritz_audit.jl")
+include("rf_ritz_repair.jl")
 
 function rf_json_safe(value)
     value isa Real&&return isfinite(value) ? value : nothing
@@ -21,6 +23,8 @@ function rf_signatures(m,request=Dict())
     if get(request,"operation","")=="optimize"
         assessment["required_rf"]=get(get(request,"options",Dict()),"minimum_rf",1.)
         assessment["response_ids"]=get(request,"response_ids",String[])
+        aero=aeroelastic_options(get(request,"options",Dict()))
+        aero["aero_strategy"]=="A"||(assessment["aeroelastic"]=aero)
     end
     hashvalue(x)=bytes2hex(SHA.sha256(JSON.json(sensitivity_canonical(x))))
     Dict("equilibrium"=>sensitivity_model_signature(m),
@@ -81,17 +85,26 @@ function rf_design_catalog(m;materialize=true)
     merge(catalog,Dict("variables"=>variables,"cases"=>cases,"rf_derivative_version"=>RF_DERIVATIVE_VERSION,
         "capabilities"=>Dict("SOL101"=>true,"SOL106"=>true,"fixed_geometry"=>true,
             "frozen_aerodynamics"=>true,"structural_inertia"=>true,"inertia_relief"=>false,
-            "aeroelastic_derivatives"=>false,"imported_engineering_criteria"=>false),
+            "aeroelastic_derivatives"=>false,"mass_aero_strategies"=>["A","B","C","D"],"imported_engineering_criteria"=>false),
         "note"=>"True equilibrium sensitivities of physical RF criteria. No fixed-force preview or finite-difference fallback. Unsupported states remain explicitly unassessed."))
 end
 
 function rf_optimization_options(options,response_ids)
     settings=Dict{String,Any}(string(k)=>v for (k,v) in options)
+    optimizer=get(settings,"optimizer","al")
+    optimizer in ("al","slp") || throw(ArgumentError("Choose augmented Lagrangian (al) or sequential linear programming (slp) for mass sizing"))
+    settings["optimizer"]=optimizer
+    merge!(settings,aeroelastic_options(options))
     controls=rf_sizing_controls(get(settings,"minimum_rf",1.),get(settings,"active_percentile",10.))
     all_rf=get(settings,"all_rf_constraints",isempty(response_ids))
     all_rf isa Bool||throw(ArgumentError("All RF constraints must be true or false"))
     all_rf||!isempty(response_ids)||throw(ArgumentError("Choose all RF checks or select specific physical constraints"))
     settings["all_rf_constraints"]=all_rf
+    if optimizer=="slp" && all_rf
+        settings["ritz_max_repairs"]=rf_ritz_limit(get(settings,"ritz_max_repairs",3))
+    else
+        delete!(settings,"ritz_max_repairs")
+    end
     settings["minimum_rf"]=controls.required_rf
     settings["active_percentile"]=controls.active_percentile
     settings
@@ -138,6 +151,14 @@ function rf_request(m,raw)
     operation!="assess"&&any(c->string(c.id) in string.(case_ids)&&get(c.params,"loads.follower_forces",false),cases)&&
         throw(ArgumentError("RF derivatives require fixed-direction loads in SOL101 and SOL106; design-dependent follower-load tangents are not silently omitted"))
     request["case_ids"]=case_ids
+    if get(options,"aero_strategy","A")!="A"
+        operation=="optimize"||throw(ArgumentError("Aeroelastic updates are available for RF mass optimization only."))
+        for case in cases
+            string(case.id) in string.(case_ids)||continue
+            get(case.params,"loads.method","")=="vortex_lattice"||
+                throw(ArgumentError("Load case $(case.id) needs vortex-lattice loads for aeroelastic updates. Choose strategy A to keep prescribed loads."))
+        end
+    end
     block=Int(get(request,"block_size",32));1<=block<=256||throw(ArgumentError("RF block size must be between 1 and 256"))
     request["block_size"]=block;request["version"]=RF_DERIVATIVE_VERSION
     request
@@ -259,7 +280,9 @@ function rf_sizing_derivative_rows!(cache,state,rows,indices;progress=_ -> nothi
         cancelled()&&throw(InterruptException())
         row=rows[i];id=row["response_id"]
         if get(row,"certified_bound",false)
-            cache[i]=rf_conservative_plate_response(state.rows[i])
+            # Rebuild the same certificate that supplied the primal RF.
+            cache[i]=rf_conservative_plate_response(state.rows[i];
+                strengthened=get(row,"basis_id","")=="all_modes_poincare_hessian_bound_v1")
         else
             push!(ids,id)
             modes=get(row,"selected_modes",nothing)
@@ -315,13 +338,75 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
     options=rf_optimization_options(get(request,"options",Dict()),get(request,"response_ids",String[]))
     minimum_rf=options["minimum_rf"];active_percentile=options["active_percentile"]
     all_rf=options["all_rf_constraints"];frozen_loads=Dict{String,Any}()
+    aero=aeroelastic_metadata(options)
+    strategy=aero["strategy"]
+    if strategy!="A"
+        aero["julia_version"]=string(VERSION)
+        aero["vlm_version"]=string(pkgversion(VortexLattice))
+    end
+    if strategy=="D"
+        aero["adjoint_version"]=string(pkgversion(JFEMAeroAdjoint))
+        aero["load_jacobians"]=0
+        aero["derivative_factorizations"]=0
+        aero["maximum_load_replay_error"]=0.
+    end
+    restart=get(request,"restart",nothing)
+    adaptive=options["optimizer"]=="slp" && all_rf
+    budget=get(options,"ritz_max_repairs",0)
+    first_round=restart===nothing ? 0 : rf_ritz_limit(get(restart,"ritz_round",0))
+    saved_policy=restart===nothing ? Dict() : get(restart,"ritz_policy",Dict())
+    ritz_policy=Ref(rf_ritz_policy(saved_policy))
+    ritz_round=Ref(first_round)
+    searches=Tuple{Int,Any}[]
+    baseline=Ref{Union{Nothing,Float64}}(restart===nothing ? nothing : get(restart,"ritz_initial_mass",nothing))
+    if baseline[]!==nothing && !(isfinite(baseline[]) && baseline[]>0)
+        throw(ArgumentError("Invalid original mass in the sizing checkpoint"))
+    end
+    if restart!==nothing
+        get(restart,"optimizer","al")==options["optimizer"] ||
+            throw(ArgumentError("This checkpoint belongs to a different sizing algorithm. Restore its algorithm or start a new optimization."))
+        aeroelastic_options(get(restart,"aeroelastic_options",Dict()))==aeroelastic_options(options)||
+            throw(ArgumentError("Resume with the saved aerodynamic strategy and tolerances or start a new optimization."))
+    end
     evaluations=Ref(0);last_design=Ref{Any}(nothing);cached=Ref{Any}(nothing)
     initial_ids=Ref{Any}(nothing);constraint_policy=RFOptimizationConstraintPolicy(get(request,"restart",nothing))
     base_request=merge(request,Dict("operation"=>"jacobian","quantity"=>"utilization"))
     all_rf&&(base_request["response_ids"]=String[])
     cases=[case for case in load_case_specs(m.params) if string(case.id) in string.(request["case_ids"])]
+    function counted_solve(path)
+        aero["structural_solves"]+=1
+        solve(path)
+    end
+    function refresh_loads(iteration,steps,trigger)
+        empty!(frozen_loads)
+        last_design[]=nothing
+        cached[]=nothing
+        message="Updating all aeroelastic load cases after $steps accepted sizing step(s). Rechecking the current design before continuing."
+        progress(Dict("phase"=>"aeroelastic","event"=>"batch_refresh","iteration"=>iteration,
+            "accepted_steps"=>steps,"trigger"=>trigger,"log_message"=>message,"detail"=>message))
+    end
+    function evaluate_cases(candidate,dir;verification=false)
+        update=strategy in ("C","D") || (strategy=="B" && (verification || isempty(frozen_loads)))
+        # A marginal RF pass can be smaller than the search's load residual.
+        # Re-equilibrate at the strictest supported tolerance for final checks.
+        controls=verification ? merge(options,Dict("aero_tolerance"=>aero["verification_tolerance"])) : options
+        # A failed evaluation must never publish a partial set of refreshed cases.
+        snapshot=update ? Dict{String,Any}() : frozen_loads
+        state=rf_evaluate_design(candidate,base_request,dir;native,solve=counted_solve,progress,cancelled,
+            frozen_loads=snapshot,derivatives=false,coupling=update ? controls : nothing)
+        if update
+            diagnostics=[state.forwards[string(case.id)].aeroelastic.diagnostics for case in cases]
+            sensitivity_json_write(joinpath(dir,"aeroelastic.json"),rf_json_safe(diagnostics))
+            aero["refresh_count"]+=1
+            verification && (aero["final_cases"]=diagnostics)
+            strategy=="B" && !verification && merge!(frozen_loads,snapshot)
+        end
+        state
+    end
     case_descriptions=[Dict("id"=>case.id,"label"=>case.label,"solution"=>string(get(case.params,"output.solution","101"))) for case in cases]
     start_message="Minimum-mass sizing started with $(length(design.variables)) independent dimensions, $(length(design.physical)) physical dimensions and $(length(cases)) load case(s). All selected RF checks use one shared structural design. Required RF $(rf_sizing_number(minimum_rf)). Derivatives use the worst $(rf_sizing_number(active_percentile))% plus ties, binding, violated and multiplier-active constraints"
+    algorithm=options["optimizer"]=="slp" ? "Sequential linear programming" : "Augmented Lagrangian"
+    start_message*=". $algorithm. Aerodynamic strategy $strategy. "*aero["gradient"]*"."
     progress(Dict("phase"=>"optimization","event"=>"start","detail"=>start_message,"log_message"=>start_message,
         "design_variable_count"=>length(design.variables),"physical_dimension_count"=>length(design.physical),
         "case_ids"=>request["case_ids"],"required_rf"=>minimum_rf,"active_percentile"=>active_percentile,
@@ -347,6 +432,46 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
         mass_gradient=Float64[rf_residual_design_column(native,first_context,v;cancelled).mass_derivative for v in design.physical]
         result["mass_gradient"]=transpose(design.P)*mass_gradient
         gradient_progress(:mass_ready)
+        # One aerodynamic linearization per equilibrium and active load case,
+        # shared by all multiplier updates at this design only.
+        solvers=Dict{String,Any}()
+        function coupled_transpose(id,context,rhs)
+            solver=get!(solvers,id) do
+                case=state.forwards[id]
+                interface=case.aeroelastic
+                function report(event)
+                    if get(event,"event",nothing)=="load_jacobian_ready"
+                        aero["load_jacobians"]+=1
+                        aero["derivative_factorizations"]+=event["factorizations"]
+                        aero["maximum_load_replay_error"]=max(aero["maximum_load_replay_error"],event["load_replay_error"])
+                    end
+                    progress(merge(event,Dict("case_id"=>case.aeroelastic.diagnostics["case_id"])))
+                end
+                aeroelastic_adjoint_solver(context,interface.surface,interface.q;
+                    progress=report,cancelled,equilibrium_loads=case.loads)
+            end
+            solver(rhs)
+        end
+        if options["optimizer"]=="slp"
+            result["jacobian_rows"]=indices->begin
+                message="Linearizing $(length(indices)) RF checks for the next mass step. Every selected check will be reanalyzed on the trial wing."
+                progress(Dict("phase"=>"adjoint","event"=>"slp_linearization","log_message"=>message,"detail"=>message))
+                rows=rf_sizing_derivative_rows!(partials,state,result["_rows"],indices;progress,cancelled)
+                for row in rows
+                    context_for(rf_response_case(row))
+                end
+                block=rf_response_jacobian(native,contexts,rows,design.physical;
+                    capacity_row_jvp=rf_capacity_callback,cancelled,progress,
+                    block_size=Int(get(request,"block_size",32)),
+                    adjoint_solve=strategy=="D" ? coupled_transpose : nothing)
+                if !block["complete"]
+                    reason=isempty(block["reasons"]) ? "Check for non-finite derivatives" : string(first(block["reasons"]))
+                    throw(ArgumentError("Incomplete RF linearization. "*reason))
+                end
+                block["jacobian"]*design.P
+            end
+            return result
+        end
         result["vjp"]=weights->begin
             active=count(value->!iszero(value),weights)
             gradient_progress(:weights;active_constraint_count=active)
@@ -358,7 +483,8 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
                 iszero(weights[i])||context_for(rf_response_case(result["_rows"][i]))
             end
             r=rf_vjp(native,contexts,rows,design.physical,weights[indices];
-                capacity_row_jvp=rf_capacity_callback,cancelled)
+                capacity_row_jvp=rf_capacity_callback,cancelled,
+                adjoint_solve=strategy=="D" ? coupled_transpose : nothing)
             active>0&&gradient_progress(:adjoint_ready;active_constraint_count=active,adjoint_rhs=r.adjoint_rhs)
             transpose(design.P)*r.values
         end
@@ -377,13 +503,13 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
         message="Evaluating sizing design $(evaluations[]) across $(length(cases)) load case(s)"
         progress(Dict("phase"=>"optimization","event"=>"evaluation_started","evaluation"=>evaluations[],
             "detail"=>message,"log_message"=>message))
-        # Every changed design reselects and verifies its critical plate modes.
-        # A frozen basis is used only when differentiating this identical state.
-        state=rf_evaluate_design(candidate,base_request,dir;native,solve,progress,cancelled,frozen_loads,
-            derivatives=false)
+        # Reselect the native plate modes, then retain any higher orders
+        # required by an independent verification in a previous round.
+        state=evaluate_cases(candidate,dir)
         all_rf&&rf_sizing_check_cases(state.rows,request["case_ids"],state.assessment["excluded_cases"])
         rows=rf_optimization_policy_responses!(constraint_policy,state.rows;derivatives=false)
         rf_sizing_check_rows(rows)
+        rows=rf_ritz_promoted_rows(state,rows,ritz_policy[];progress,cancelled)
         ids=String[r["response_id"] for r in rows]
         initial_ids[]===nothing ? (initial_ids[]=ids) : initial_ids[]==ids||throw(ArgumentError("Physical RF membership changed during sizing"))
         mass=weights_payload(candidate;include_mass_properties=false)["totals"]["structure_mass_kg"]
@@ -391,6 +517,7 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
             "required_rf"=>minimum_rf,"active_percentile"=>active_percentile,"all_rf_constraints"=>all_rf,
             "response_ids"=>ids,"complete"=>true,"_parameters"=>params,"_rows"=>rows,"_directory"=>dir,"_evaluation"=>state)
         merge!(result,rf_optimization_policy_metadata(constraint_policy))
+        rf_ritz_allowances!(result,ritz_policy[])
         summary=rf_sizing_constraint_summary(result)
         message="Sizing design $(evaluations[]) assessed, structural mass $(rf_sizing_number(mass)) kg; "*rf_sizing_constraint_message(summary)
         progress(merge(Dict("phase"=>"optimization","event"=>"evaluation_completed","evaluation"=>evaluations[],
@@ -403,44 +530,167 @@ function compute_rf_optimization(m,request,directory,design;native,solve,progres
     lower=Float64[v["lower_bound"] for v in design.variables]
     upper=Float64[v["upper_bound"] for v in design.variables]
     x0=Float64[v["value"] for v in design.variables]
-    checkpoint=data->sensitivity_json_write(joinpath(directory,"sizing_checkpoint.json"),rf_json_safe(data))
-    result=rf_optimize(evaluate,x0;lower,upper,minimum_rf,active_percentile,all_rf_constraints=all_rf,
-        max_iterations=Int(get(options,"max_iterations",60)),inner_iterations=Int(get(options,"inner_iterations",5)),
-        move_limit=Float64(get(options,"move_limit",.2)),
-        feasibility_tolerance=Float64(get(options,"tolerance",1e-4)),
-        optimality_tolerance=Float64(get(options,"optimality_tolerance",all_rf ? get(options,"tolerance",1e-4) : 1e-4)),
-        progress,cancelled,checkpoint,restart=get(request,"restart",nothing))
-    final_x=result["design"];final_params=deepcopy(m.params)
-    for (variable,value) in zip(design.physical,design.P*final_x);sensitivity_set!(final_params,variable,value);end
-    # Independent final forward solve. Never reuse a line-search RF estimate or
-    # a merely compatible browser result as final verification.
-    final_model=sensitivity_model(m,final_params)
-    verification_message="Independently solving and reassessing the final sizing design across all $(length(cases)) selected load case(s)"
-    progress(Dict("phase"=>"final_verification","event"=>"verification_started",
-        "detail"=>verification_message,"log_message"=>verification_message))
-    verified=rf_evaluate_design(final_model,base_request,joinpath(directory,"final_verification");
-        native,solve,progress,cancelled,frozen_loads,derivatives=false)
-    all_rf&&rf_sizing_check_cases(verified.rows,request["case_ids"],verified.assessment["excluded_cases"])
-    verified_constraints=rf_optimization_policy_responses!(constraint_policy,verified.rows;derivatives=false)
+    signatures=rf_signatures(m,request)
+    if adaptive && restart!==nothing && haskey(restart,"ritz_signatures")
+        restart["ritz_signatures"]==signatures ||
+            throw(ArgumentError("Restore the original wing, variables, bounds and load cases before resuming the saved Ritz search."))
+        point=get(restart,"design",nothing)
+        point isa AbstractVector && length(point)==length(x0) &&
+            all(i->point[i] isa Real && !(point[i] isa Bool) && isfinite(point[i]) &&
+                lower[i]<=point[i]<=upper[i],eachindex(x0)) ||
+            throw(ArgumentError("The saved Ritz design is invalid or outside the original sizing bounds."))
+        x0=Float64.(point)
+    end
     tolerance=Float64(get(options,"tolerance",1e-4))
+    function checkpoint(data)
+        saved=merge(data,Dict{String,Any}("optimizer"=>options["optimizer"],"aeroelastic_options"=>aeroelastic_options(options)))
+        if adaptive
+            saved["ritz_round"]=ritz_round[]
+            saved["ritz_policy"]=ritz_policy[]
+            saved["ritz_initial_mass"]=something(baseline[],data["mass_scale"])
+            saved["ritz_signatures"]=signatures
+        end
+        sensitivity_json_write(joinpath(directory,"sizing_checkpoint.json"),rf_json_safe(saved))
+    end
+    function search_round(start,policy,round)
+        # A repaired problem must not inherit stale prices, cached analyses
+        # or a Strategy B snapshot from the less resolved problem.
+        ritz_round[]=round;ritz_policy[]=policy
+        last_design[]=nothing;cached[]=nothing
+        strategy=="B" && empty!(frozen_loads)
+        sized=rf_optimize(evaluate,start;lower,upper,minimum_rf,active_percentile,all_rf_constraints=all_rf,
+            optimizer=options["optimizer"],max_iterations=Int(get(options,"max_iterations",60)),
+            inner_iterations=Int(get(options,"inner_iterations",5)),move_limit=Float64(get(options,"move_limit",.2)),
+            feasibility_tolerance=tolerance,
+            optimality_tolerance=Float64(get(options,"optimality_tolerance",all_rf ? tolerance : 1e-4)),
+            progress,cancelled,checkpoint,restart=round==first_round ? restart : nothing,
+            load_batch_size=strategy=="B" ? aero["batch_size"] : 0,
+            refresh_loads=strategy=="B" ? refresh_loads : nothing)
+        if adaptive
+            baseline[]===nothing && (baseline[]=sized["initial_mass"])
+            push!(searches,(round,sized))
+        end
+        sized
+    end
+    final_dir=joinpath(directory,"final_verification")
+    round_dir(k)=adaptive ? joinpath(directory,"ritz_verification_$k") : final_dir
+    function verify_round(sized,policy,round)
+        params=deepcopy(m.params)
+        for (variable,value) in zip(design.physical,design.P*sized["design"])
+            sensitivity_set!(params,variable,value)
+        end
+        final_model=sensitivity_model(m,params)
+        message="Independently solving and reassessing the sizing design across all $(length(cases)) selected load case(s)"
+        strategy=="A"||(message*=". Starting from the original wing with FE/VLM tolerance $(aero["verification_tolerance"]).")
+        progress(Dict("phase"=>"final_verification","event"=>"verification_started",
+            "detail"=>message,"log_message"=>message,"ritz_round"=>round))
+        path=round_dir(round)
+        adaptive && ispath(path) && throw(ArgumentError("Use a new sizing output directory for each run"))
+        state=evaluate_cases(final_model,path;verification=true)
+        all_rf&&rf_sizing_check_cases(state.rows,request["case_ids"],state.assessment["excluded_cases"])
+        rows=rf_optimization_policy_responses!(constraint_policy,state.rows;derivatives=false)
+        rf_sizing_check_rows(rows;require_status=all_rf)
+        rows=rf_ritz_promoted_rows(state,rows,policy;progress,cancelled)
+        (;state,rows,params,path)
+    end
+    campaign=rf_ritz_repair_loop(search_round,verify_round,x0;minimum_rf,max_repairs=budget,tolerance,
+        enabled=adaptive,initial_policy=saved_policy,first_round,progress,cancelled,
+        save_audit=(round,test)->sensitivity_json_write(joinpath(round_dir(round),"ritz_audit.json"),rf_json_safe(test.report)))
+    result=campaign.result;verification=campaign.verification
+    final_x=result["design"];final_params=verification.params
+    verified=verification.state;audit=verification.audit
+    if adaptive
+        rf_ritz_campaign_result!(result,searches,baseline[])
+        mv(verification.path,final_dir)
+        sensitivity_json_write(joinpath(final_dir,"ritz_repair.json"),rf_json_safe(campaign.report))
+    end
+    verified_constraints=audit===nothing ? verification.rows : audit.rows
+    search_u=result["utilizations"]
+    replay_u=Float64[r["utilization"] for r in verification.rows]
     rf_finalize_optimization_constraints!(result,constraint_policy,verified_constraints;
         tolerance,checkpoint,progress)
+    result["stationarity_basis"]=aero["gradient"]
+    if adaptive
+        result["final_verification"]["ritz_repair"]=campaign.report
+        if !isempty(campaign.policy)
+            result["stationarity_basis"]*=" Stationarity refers to the repaired search inequalities including the numerical allowances."
+            result["kkt_valid_for_final_constraint_policy"]=false
+        end
+    end
+    result["final_verification"]["aeroelastic_equilibrium"]=strategy!="A"
+    if strategy!="A"
+        drift=maximum(abs.(replay_u.-search_u))
+        result["final_verification"]["maximum_utilization_change"]=drift
+        if minimum_rf*drift>tolerance && !result["final_verification"]["constraint_policy_changed"]
+            result["kkt_valid_for_final_constraint_policy"]=false
+            if result["converged"]
+                result["converged"]=false
+                result["status"]="partial"
+                result["termination_reason"]="final_aeroelastic_verification_changed_utilization"
+            end
+            message="Tighter aeroelastic verification changed utilization by up to $(rf_sizing_number(drift)). Use a tighter search tolerance to check stationarity."
+            progress(Dict("phase"=>"final_verification","event"=>"aerodynamic_drift","detail"=>message,"log_message"=>message))
+        end
+    end
+    if strategy in ("B","C")
+        result["kkt_valid_for_final_constraint_policy"]=false
+        result["converged"]&&(result["termination_reason"]="feasible_frozen_load_stationary_point")
+        message="Strategy $strategy checks stationarity with frozen aerodynamic loads. The final RF checks include aeroelastic equilibrium. Use D to include aerodynamic feedback in the gradient."
+        progress(Dict("phase"=>"final_verification","event"=>"gradient_scope","detail"=>message,"log_message"=>message))
+    end
+    if audit!==nothing
+        result["final_verification"]["ritz_audit"]=audit.report
+        if !isempty(audit.report["basis_limit_ids"])
+            result["feasible"]=false
+            result["final_verification"]["feasible"]=false
+            result["kkt_valid_for_final_constraint_policy"]=false
+            result["converged"]=false
+            result["status"]="partial"
+            result["termination_reason"]="ritz_basis_limit"
+            result["best_feasible"]=nothing
+            message="A critical plate needs more than 2500 Ritz modes for the next check. Its margin remains unverified."
+            progress(Dict("phase"=>"final_verification","event"=>"plate_resolution","detail"=>message,"log_message"=>message))
+        end
+        failures=audit.report["new_failures"]
+        if isempty(audit.report["basis_limit_ids"]) && (failures>0 || minimum_rf*audit.report["maximum_utilization_increase"]>tolerance)
+            result["kkt_valid_for_final_constraint_policy"]=false
+            result["converged"]=false
+            result["status"]="partial"
+            result["best_feasible"]=nothing
+            result["termination_reason"]=failures>0 ? "ritz_refinement_below_target" : "ritz_refinement_changed_utilization"
+            message=failures>0 ? "The larger Ritz basis exposed $failures additional margin failure(s). Review the critical plates before applying this design." :
+                "The larger Ritz basis changed a critical utilization beyond the sizing tolerance. Feasibility has been rechecked, but stationarity needs further study."
+            progress(Dict("phase"=>"final_verification","event"=>"plate_resolution","detail"=>message,"log_message"=>message))
+        end
+    end
     final_summary=result["final_verification"]
-    verified_message=result["final_verification"]["feasible"] ? "passed" : "found checks that fail the margin policy"
+    verified_message=if adaptive && campaign.report["status"]=="basis_limit"
+        "could not verify the critical plates within the Ritz basis limit"
+    elseif !result["final_verification"]["feasible"]
+        "found checks that fail the margin policy"
+    elseif adaptive && campaign.report["status"]!="passed"
+        "met the RF target but left the Ritz refinement unresolved"
+    else
+        "passed"
+    end
     final_message="Final independent verification $verified_message after $(length(result["history"])) iterations. Structural mass $(rf_sizing_number(result["mass"])) kg, change $(rf_sizing_number(result["mass_change_kg"])) kg; "*rf_sizing_constraint_message(final_summary)
     progress(merge(Dict("phase"=>"final_verification","event"=>"verification_completed",
         "detail"=>final_message,"log_message"=>final_message,"mass"=>result["mass"],
         "status"=>result["status"],"iteration"=>length(result["history"]),
         "constraint_count"=>length(verified_constraints)),final_summary))
+    # Show the refined physical values in the RF map. Keep any certified
+    # bound separate in the optimization constraint table.
+    physical_rows=adaptive ? [get(row,"certified_bound",false) ? verified.rows[i] : row
+                              for (i,row) in enumerate(verified_constraints)] : verified.rows
     merge!(result,Dict("format"=>"jfem-rf-sizing-1","operation"=>"optimize","quantity"=>"utilization",
         "all_rf_constraints"=>all_rf,"iteration_count"=>length(result["history"]),
-        "variables"=>design.variables,"optimized_params"=>final_params,"responses"=>[rf_public_response(r) for r in verified.rows],
+        "variables"=>design.variables,"optimized_params"=>final_params,"responses"=>[rf_public_response(r) for r in physical_rows],
         "dimension_updates"=>rf_optimization_dimension_updates(design,final_x),"load_cases"=>case_descriptions,
         "optimization_constraints"=>[rf_public_response(r) for r in verified_constraints],
-        "property_envelopes"=>rf_property_envelopes(verified.rows),
-        "signatures"=>rf_signatures(m,request),"mass_label"=>"Structural mass including fixed non-structural mass",
+        "property_envelopes"=>rf_property_envelopes(physical_rows),
+        "signatures"=>signatures,"mass_label"=>"Structural mass including fixed non-structural mass",
         "model_modified"=>false,"study_saved"=>false,"metadata"=>Dict("full_equilibrium_evaluations"=>evaluations[],
-            "fixed_force_estimate"=>false,"method"=>result["method"],
+            "fixed_force_estimate"=>false,"method"=>result["method"],"optimizer"=>options["optimizer"],"aeroelastic"=>aero,
             "load_case_policy"=>"One shared design must satisfy every selected RF constraint in every selected load case")))
     sensitivity_json_write(joinpath(directory,"optimized_parameters.json"),final_params)
     rf_json_safe(result)
@@ -516,6 +766,7 @@ function rf_native_input(m,case_records;request=Dict(),metadata=nothing)
             "componentBuckling"=>component_buckling_payload(m))
     end
     merge(Dict{String,Any}("elements"=>elements,"cases"=>case_records,
+        "attachmentChecks"=>attachment_checks(m),
         "allowables"=>get(m.params,"materials.allowables",Any[]),
         "response_ids"=>get(request,"response_ids",String[]),
         "method"=>get(request,"method","maximum"),"percentile"=>get(request,"percentile",95),
@@ -536,20 +787,32 @@ function rf_assessment_catalog(m,request=Dict())
     merge(rf_design_catalog(m),Dict("responses"=>responses,"signatures"=>rf_signatures(m,request)))
 end
 
-function rf_case_forward(source,spec,directory;native,solve,frozen_load=nothing,progress=_ -> nothing,cancelled=()->false)
+function rf_case_forward(source,spec,directory;native,solve,frozen_load=nothing,coupling=nothing,progress=_ -> nothing,cancelled=()->false)
     cancelled()&&throw(InterruptException())
     params=deepcopy(spec.params);params["loads.cases"]=Any[];params["loads.label"]=spec.label
     solution=string(get(params,"output.solution","101"))
     solution in ("101","106")||throw(ArgumentError("RF derivatives require physical SOL101/SOL106 equilibrium; case $(spec.id) requests SOL$solution"))
-    candidate=sensitivity_model(source,params);loads=frozen_load===nothing ? aerodynamic_loads(candidate) : frozen_load
+    candidate=sensitivity_model(source,params)
     mkpath(directory);path=joinpath(directory,"baseline.bdf")
     message="Solving LIMIT load case $(spec.id), $(spec.label), SOL$solution"
     progress(Dict("phase"=>"forward","event"=>"case_solve_started","case_id"=>spec.id,
         "case_label"=>spec.label,"detail"=>message,"log_message"=>message))
-    open(path,"w") do io
-        write_deck(IOContext(io,:full_precision=>true),candidate;frozen_load_cases=[(id=1,label=spec.label,params,loads)])
+    function solve_structure(applied)
+        cancelled()&&throw(InterruptException())
+        open(path,"w") do io
+            write_deck(IOContext(io,:full_precision=>true),candidate;
+                frozen_load_cases=[(id=1,label=spec.label,params,loads=applied)])
+        end
+        solve(path)
     end
-    forward=solve(path)
+    if coupling===nothing
+        loads=frozen_load===nothing ? aerodynamic_loads(candidate) : frozen_load
+        forward=solve_structure(loads)
+        aeroelastic=nothing
+    else
+        frozen_load===nothing||throw(ArgumentError("A fresh FE/VLM equilibrium cannot reuse frozen loads."))
+        (;loads,forward,aeroelastic)=aeroelastic_equilibrium(candidate,spec.id,solve_structure,coupling;progress,cancelled)
+    end
     cancelled()&&throw(InterruptException())
     # Only fields required for RF assessment are exported. No VTK, HTML report,
     # eigenmodes, screenshots or unrelated output is requested.
@@ -573,16 +836,16 @@ function rf_case_forward(source,spec,directory;native,solve,frozen_load=nothing,
     message="Recovered displacements, element forces, stresses and strains for load case $(spec.id), $(spec.label)"
     progress(Dict("phase"=>"forward","event"=>"case_solve_completed","case_id"=>spec.id,
         "case_label"=>spec.label,"detail"=>message,"log_message"=>message))
-    (;wing=candidate,forward,records,loads)
+    (;wing=candidate,forward,records,loads,aeroelastic)
 end
 
 function rf_evaluate_design(m,request,directory;native,solve,progress=_ -> nothing,cancelled=()->false,
-        frozen_loads=Dict{String,Any}(),frozen_bases=Dict(),derivatives=true)
+        frozen_loads=Dict{String,Any}(),frozen_bases=Dict(),derivatives=true,coupling=nothing)
     specs=[c for c in load_case_specs(m.params) if string(c.id) in string.(request["case_ids"])]
     records=Dict{String,Any}();contexts=Dict{String,Any}();factors=Dict{String,Any}();forwards=Dict{String,Any}()
     for spec in specs
         id=string(spec.id);case=rf_case_forward(m,spec,joinpath(directory,"case_$id");native,solve,
-            frozen_load=get(frozen_loads,id,nothing),progress,cancelled)
+            frozen_load=get(frozen_loads,id,nothing),coupling,progress,cancelled)
         records[id]=case.records;frozen_loads[id]=case.loads;forwards[id]=case
         derivatives&&(contexts[id]=rf_derivative_context(native,case.forward,case.wing;factorizations=factors,progress,cancelled))
     end

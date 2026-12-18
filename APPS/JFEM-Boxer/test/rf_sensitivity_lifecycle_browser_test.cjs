@@ -84,7 +84,8 @@ const catalog = {
           converged: true,
           mass: 98,
           optimized_params: { skin_upper: .001796823456, skin_lower: .0015 },
-          final_verification: { complete: true, feasible: true, maximum_utilization: .99 },
+          metadata: mode === 'legacy' ? {} : { optimizer: payload.options.optimizer },
+          final_verification: { complete: true, independent_forward_solve: mode !== 'unchecked', feasible: mode !== 'infeasible', maximum_utilization: mode === 'infeasible' ? 1.1 : .99 },
           history: [
             { iteration: 1, mass: 100, maximum_utilization: 1.2 },
             { iteration: 2, mass: 98, maximum_utilization: .99, constraint_violation: 0 }
@@ -172,14 +173,19 @@ const catalog = {
 
     const operation = page.getByText('Operation', { exact: true }).locator('..').locator('select');
     const inner = page.getByText('Inner iterations', { exact: true }).locator('..').locator('input');
+    const optimizer = page.getByText('Sizing algorithm', { exact: true }).locator('..').locator('select');
+    assert.equal(await optimizer.isVisible(), false);
     assert.equal(await inner.isVisible(), false);
     await operation.selectOption('optimize');
+    assert.equal(await optimizer.inputValue(), 'al');
     assert.equal(await inner.inputValue(), '5');
     await inner.fill('16');
     mode = 'hold';
     await run();
     await page.waitForFunction(() => ui.busy);
     assert.equal(payload.options.inner_iterations, 16);
+    assert.equal(payload.options.optimizer, 'al');
+    assert.equal(await optimizer.isDisabled(), true);
     assert.equal(await inner.isDisabled(), true);
     await page.evaluate(() => { uiContext = { ...uiContext, definitionSignature: 'edited during run' }; });
     mode = 'complete';
@@ -189,9 +195,30 @@ const catalog = {
     checks.push('A completed result for an edited Study does not overwrite the current properties.');
 
     await readCatalog();
+    await optimizer.selectOption('slp');
+    assert.equal(await inner.isVisible(), false);
+    for (const [fixture, pattern] of [
+      ['legacy', /did not confirm the requested sizing algorithm/],
+      ['unchecked', /Independent RF verification is incomplete/],
+      ['infeasible', /exceed their limits/]
+    ]) {
+      mode = fixture;
+      await run();
+      await waitDone();
+      assert.equal(payload.options.optimizer, 'slp');
+      assert.equal(payload.options.inner_iterations, undefined);
+      assert.equal(await page.evaluate(() => applied.length), 0);
+      assert.match(await page.locator('.rf-sensitivity-status').innerText(), pattern);
+      assert.match(await page.locator('.rf-sensitivity-history').innerText(), pattern);
+      assert.equal(await page.getByRole('button', { name: 'Apply optimized dimensions', exact: true }).isDisabled(), true);
+      assert.equal(await page.locator('.rf-sizing-dimensions tbody tr').count(), 2);
+    }
+    checks.push('SLP requested for selected RFs. Failed verification or a mismatched solver leaves the Study intact and the candidate available for review.');
+    mode = 'complete';
     await run();
     await waitDone();
     assert.equal(await page.evaluate(() => applied.length), 1);
+    assert.match(await page.locator('.rf-sensitivity-history').innerText(), /Sequential linear programming/);
     assert.equal(await page.evaluate(() => currentParameters.skin_upper), .001796823456);
     assert.equal(await page.getByRole('button', { name: 'Optimized dimensions applied', exact: true }).isDisabled(), true);
     assert.equal(await page.locator('.rf-sizing-dimensions tbody tr').count(), 2);
@@ -221,7 +248,7 @@ const catalog = {
     await readCatalog();
     await run();
     await page.waitForFunction(() => releaseApply !== null);
-    for (const label of ['Operation', 'Strength envelope', 'Maximum sizing iterations', 'Sizing tolerance']) {
+    for (const label of ['Operation', 'Strength envelope', 'Sizing algorithm', 'Maximum sizing iterations', 'Sizing tolerance']) {
       assert.equal(await page.getByText(label, { exact: true }).locator('..').locator('select,input').isDisabled(), true);
     }
     assert.equal(await page.getByRole('button', { name: 'Read RFs and design variables', exact: true }).isDisabled(), true);

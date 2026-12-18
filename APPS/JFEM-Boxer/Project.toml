@@ -8,6 +8,7 @@ CodecZlib = "944b1d66-785c-5afd-91f1-9de20f533193"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+JFEMAeroAdjoint = "4de18d92-f4c8-48f8-b036-db13729ffd6f"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 MsgPack = "99f44e22-a591-53d1-9472-aa23ef4bd671"
@@ -20,6 +21,9 @@ Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 VortexLattice = "7a09bdf8-3785-11e9-0bdd-57d0ec69af3f"
+
+[sources]
+JFEMAeroAdjoint = {path = "../../packages/JFEMAeroAdjoint"}
 
 [compat]
 CodecZlib = "=0.7.9"

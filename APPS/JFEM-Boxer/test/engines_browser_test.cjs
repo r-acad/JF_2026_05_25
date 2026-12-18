@@ -42,6 +42,31 @@ if(!out)throw Error('Expected output folder');fs.mkdirSync(out,{recursive:true})
   assert.equal(before['engines.items'][0].E,68e9);assert.equal(before['engines.items'][0].G,25e9);assert.equal(before['engines.items'][0].J,.0003);
   await page.locator('#engine-edit').selectOption('0');await page.locator('#engine-edit').selectOption('1');
   assert.deepEqual(await page.evaluate(()=>editor.readDrafts()),before);assert.equal(await page.evaluate(()=>edits.length),editCount);
+  const mountField=key=>visible().locator('[data-engine-field='+key+']');
+  const pad=mountField('aft_cap_length_m');
+  assert.equal(await pad.inputValue(),'0');assert(await pad.isVisible());
+  await pad.fill('-0.2');
+  assert.match(await page.locator('.engine-error').textContent(),/aft cap length/);
+  await pad.fill('0.175');
+  assert(await page.locator('.engine-error').isHidden());
+  assert.equal(await page.evaluate(()=>JSON.parse(document.getElementById('p-engines.items').value)[1].aft_cap_length_m),.175);
+  assert(await mountField('mount_mass_kg').isHidden());
+  await mountField('mount_model').selectOption('elastic');
+  await mountField('aft_patch_nodes').selectOption('5');
+  for(const [key,value] of Object.entries({mount_k_translation:25e6,mount_k_rotation:180000,mount_mass_kg:8.5,
+    mount_force_allowable_N:80000,mount_moment_allowable_Nm:14000})) await mountField(key).fill(String(value));
+  const mount=await page.evaluate(()=>editor.readDrafts()['engines.items'][1]);
+  assert.equal(mount.aft_cap_length_m,.175);assert(await pad.isVisible());
+  assert.deepEqual([mount.mount_model,mount.aft_patch_nodes,mount.mount_k_translation,mount.mount_k_rotation,mount.mount_mass_kg,
+    mount.mount_force_allowable_N,mount.mount_moment_allowable_Nm],['elastic',5,25e6,180000,8.5,80000,14000]);
+  await mountField('mount_model').selectOption('rigid');
+  assert.match(await page.locator('.engine-error').textContent(),/zero additional/);
+  assert(await mountField('mount_mass_kg').isVisible());
+  await mountField('mount_model').selectOption('elastic');
+  assert(await page.locator('.engine-error').isHidden());
+  before['engines.items'][1]=mount;
+  checks.push('Aft cap length in metres persists independently of the rib patch and mount type. Negative lengths are rejected.');
+  checks.push('Elastic mount settings persist per engine and switching to rigid with extra mass requires an explicit correction');
   checks.push('Flexible beam stiffness is editable; E/G display in GPa and persist in Pa; engine dropdown preserves independent physical definitions without dirtying a study when browsing');
   await page.locator('#engine-edit').selectOption('0');await page.evaluate(()=>{window.originalRibs=ribs;ribs=[];editor.refresh();});
   assert(await visible().locator('[data-engine-rib=front_rib]').isDisabled());assert.match(await visible().locator('[data-engine-rib=front_rib]').textContent(),/R3.*awaiting FEM/);
@@ -56,12 +81,16 @@ if(!out)throw Error('Expected output folder');fs.mkdirSync(out,{recursive:true})
   await visible().locator('[data-engine-field=mass]').fill('2300');await page.locator('#engine-create-fem').click();assert.equal(await page.evaluate(()=>created),1);
   await page.evaluate(()=>{locked=true;document.getElementById('group-engines').dispatchEvent(new Event('parameterlockchange'));});
   assert(await visible().locator('[data-engine-field=x]').isDisabled());assert(await page.locator('#engine-add').isDisabled());assert(!(await page.locator('#engine-edit').isDisabled()));
+  assert(await mountField('aft_patch_nodes').isDisabled());assert(await mountField('mount_model').isDisabled());assert(await pad.isDisabled());
   await page.locator('#engine-edit').selectOption('1');await page.evaluate(()=>{locked=false;document.getElementById('group-engines').dispatchEvent(new Event('parameterlockchange'));});
   await visible().locator('[data-engine-field=enabled]').uncheck();assert.match(await page.locator('#engine-edit option').last().textContent(),/disabled/);
   checks.push('Physical validation prevents invalid model requests; mesh lock protects edits while allowing engine selection; Include in FEM preserves disabled engine data');
   const saved=await page.evaluate(()=>editor.readDrafts());
   await page.evaluate(saved=>{editor.destroy();document.getElementById('p-engines.items').value=JSON.stringify(saved['engines.items']);window.editor=install();},saved);
   assert.deepEqual(await page.evaluate(()=>editor.readDrafts()),saved);
+  assert.equal(await pad.inputValue(),'0');
+  await page.locator('#engine-edit').selectOption('1');assert.equal(await pad.inputValue(),'0.175');
+  await page.locator('#engine-edit').selectOption('0');
   const overflow=await page.locator('#group-engines').evaluate(e=>e.scrollWidth>e.clientWidth);assert.equal(overflow,false);
   await page.locator('#group-engines').screenshot({path:path.join(out,'engine-editor.png')});
   checks.push('Study definitions round-trip with all engines and settings; compact editor has no horizontal overflow');

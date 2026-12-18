@@ -2,8 +2,15 @@
 const assert=require('node:assert/strict'),U=require('../web/parameter_units.js');
 let checks=0;const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
 test('Component gauges, section dimensions and movable attachment thicknesses use mm',()=>{
- assert.equal(U.DIMENSION_KEYS.length,21);assert.equal(new Set(U.DIMENSION_KEYS).size,21);
+ assert.equal(U.DIMENSION_KEYS.length,23);assert.equal(new Set(U.DIMENSION_KEYS).size,23);
  for(const key of U.DIMENSION_KEYS){assert(U.isMillimetreKey(key));assert.equal(U.displayUnit(key,'m'),'mm');assert.equal(U.toDisplay(key,.0015),1.5);assert.equal(U.toModel(key,1.5),.0015);assert.equal(U.displayStep(key),'0.1');}
+});
+test('Axial tube inputs retain SI values in Studies',()=>{
+ for(const [field,unit,si,display] of [['stay_E','GPa',73.1e9,73.1],['stay_allowable_Pa','MPa',200e6,200],['stay_outer_diameter_m','mm',.03,30],['stay_wall_m','mm',.002,2]]){
+  const key='movable_structure.attachments#'+field,input={dataset:{},value:''};
+  U.writeModel(input,key,si);assert.equal(input.value,String(display));assert.equal(input.dataset.parameterDisplayUnit,unit);assert.equal(U.readModel(input),si);
+  input.value=String(display/2);assert(Math.abs(U.readModel(input)/(si/2)-1)<1e-14);
+ }
 });
 test('Geometry, mass densities and stiffness units remain unchanged',()=>{
  for(const key of['planform.span','planform.root_chord','stringers.pitch','planform.x0','engine.length','movable_surfaces.items#clearance_inboard_m','nsm.upper_skin','nsm.stringers','movable_structure.attachments#actuator_stiffness']){

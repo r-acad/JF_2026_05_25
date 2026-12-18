@@ -1,5 +1,6 @@
 # Multi-response RF derivatives of the actual constrained equilibrium.
-# No perturbed decks, property steps or finite-difference fallbacks.
+# No perturbed decks or property steps. A coupled case may supply its own
+# checked transpose solve, including the aerodynamic load linearization.
 using LinearAlgebra
 using SparseArrays
 
@@ -217,65 +218,140 @@ function rf_derivative_row_status(row)
     status in ("ok","complete","analytic_local","no_demand","directional_zero_demand","approximate_fixed_basis","approximate","piecewise_smooth") ? status : "unavailable"
 end
 
+# A structural factorization can solve several columns at once. The coupled
+# solver has a vector contract and checks each column against its own tangent.
+# Copy each returned vector before the next call in case the solver reuses it.
+function rf_block_adjoint(id,context,rhs,adjoint_solve,cancelled)
+    n=length(first(rhs))
+    structural=Int[]
+    if adjoint_solve===nothing
+        append!(structural,eachindex(rhs))
+    else
+        lambda=Matrix{Float64}(undef,n,length(rhs))
+        for k in eachindex(rhs)
+            cancelled()&&throw(InterruptException())
+            solution=adjoint_solve(id,context,rhs[k])
+            if solution===nothing
+                push!(structural,k)
+            else
+                solution isa AbstractVector && length(solution)==n && all(isfinite,solution) ||
+                    error("Invalid coupled RF adjoint for case $id, block column $k")
+                lambda[:,k]=solution
+            end
+        end
+    end
+    if !isempty(structural)
+        cancelled()&&throw(InterruptException())
+        B=hcat(rhs[structural]...)
+        X=adjoint(context.factor)\B
+        residual=transpose(context.A)*X-B
+        for k in axes(B,2)
+            relative=norm(view(residual,:,k))/max(norm(view(B,:,k)),eps())
+            relative<1e-8||error("RF adjoint residual failed for case $id, block column $(structural[k]) ($relative)")
+        end
+        if adjoint_solve===nothing
+            lambda=X
+        else
+            lambda[:,structural]=X
+        end
+    end
+    (;lambda,coupled_rhs=length(rhs)-length(structural))
+end
+
 """Blocked physical-response Jacobian. Matrices use utilization unless requested.
 
 Each valid block reuses the checked case factorization; unavailable cells carry
 NaN and a reason, never fabricated zeros. `block_sink` can stream matrix blocks.
+As in rf_vjp, adjoint_solve(id,context,rhs) supplies a checked coupled
+transpose solution or returns nothing for a structural right-hand side.
 """
 function rf_response_jacobian(native,contexts,responses,variables;capacity_jvp=nothing,capacity_row_jvp=nothing,measure="utilization",block_size=32,
-        cancelled=()->false,progress=(_)->nothing,block_sink=nothing,retain_matrix=true)
+        adjoint_solve=nothing,cancelled=()->false,progress=(_)->nothing,block_sink=nothing,retain_matrix=true)
     measure in ("utilization","reserve_factor")||throw(ArgumentError("RF derivative measure must be utilization or reserve_factor"))
     block_size>0||throw(ArgumentError("RF derivative block size must be positive"))
     M=length(responses);N=length(variables);J=retain_matrix ? fill(NaN,M,N) : nothing
-    reasons=Dict{String,Any}();solves=0;complete=true;mapping_classes=Dict{String,String}()
+    reasons=Dict{String,Any}();solves=0;coupled_rhs=0;complete=true;mapping_classes=Dict{String,String}()
     for start in 1:block_size:M
         stop=min(M,start+block_size-1);cancelled()&&throw(InterruptException())
         block=fill(NaN,stop-start+1,N);grouped=Dict{String,Vector{Int}}()
         for i in start:stop
             status=rf_derivative_row_status(responses[i])
-            if status=="unavailable";reasons[string(i)]=rfd_get(responses[i],"reason","Response derivative unavailable");continue;end
+            if status=="unavailable" || rfd_get(responses[i],"complete",true)!==true || rfd_get(responses[i],"status","ok")=="unavailable"
+                reasons[string(i)]=rfd_get(responses[i],"reason","Response derivative unavailable")
+                continue
+            end
             push!(get!(grouped,rf_response_case(responses[i]),Int[]),i)
         end
-        for (_,indices) in grouped
+        for (id,indices) in grouped
             context=rf_case_context(contexts,responses[first(indices)]);good=Int[];rhs=Vector{Float64}[]
             for i in indices
-                try;push!(rhs,rf_response_state_rhs(native,context,responses[i]));push!(good,i)
-                catch failure;reasons[string(i)]=sprint(showerror,failure);end
+                cancelled()&&throw(InterruptException())
+                row=responses[i]
+                try
+                    # Check before building the ownership index. Otherwise a
+                    # missing capacity descriptor could drop a direct term.
+                    keys=rfd_get(row,"capacity_keys",Any[])
+                    weights=rfd_get(row,"capacity_gradient",Float64[])
+                    isempty(keys)&&isempty(rfd_get(row,"feature_keys",Any[]))&&
+                        throw(ArgumentError("Missing local RF partials. Recompute the derivative on the accepted case."))
+                    length(keys)==length(weights)||throw(ArgumentError("RF capacity/gradient lengths differ"))
+                    all(isfinite,weights)||throw(ArgumentError("Nonfinite RF capacity derivative"))
+                    all(isfinite,rfd_get(row,"feature_gradient",Float64[]))||throw(ArgumentError("Nonfinite RF feature derivative"))
+                    column=rf_response_state_rhs(native,context,row)
+                    all(isfinite,column)||throw(ArgumentError("Nonfinite RF state derivative"))
+                    push!(rhs,column)
+                    push!(good,i)
+                catch failure
+                    failure isa InterruptException&&rethrow()
+                    reasons[string(i)]=sprint(showerror,failure)
+                end
             end
             isempty(good)&&continue
-            B=hcat(rhs...);lambda=adjoint(context.factor)\B;solves+=length(good)
-            residual=norm(transpose(context.A)*lambda-B)/max(norm(B),eps())
-            residual<1e-8||error("RF adjoint block failed residual verification ($residual)")
+            ownership=rf_explicit_ownership(native,context,responses,good)
+            solution=rf_block_adjoint(id,context,rhs,adjoint_solve,cancelled)
+            solves+=length(good);coupled_rhs+=solution.coupled_rhs
             for (j,variable) in enumerate(variables)
                 cancelled()&&throw(InterruptException())
                 column=try rf_residual_design_column(native,context,variable;cancelled) catch failure
+                    failure isa InterruptException&&rethrow()
                     for i in good;reasons["$i:$j"]=sprint(showerror,failure);end;nothing
                 end
                 column===nothing&&continue
                 mapping_classes[string(j)]=rfd_get(column,"property_mapping_class","ordinary")
+                candidates=rf_explicit_candidates(ownership,column.directions)
                 for (k,i) in enumerate(good)
                     try
-                        value=rf_response_explicit(native,context,responses[i],variable,column.directions;capacity_jvp,capacity_row_jvp)-dot(view(lambda,:,k),column.residual)
+                        # The adjoint always sees redistribution across the
+                        # entire model. Only the local, fixed-state term is sparse.
+                        value=-dot(view(solution.lambda,:,k),column.residual)
+                        if i in candidates
+                            value+=rf_response_explicit(native,context,responses[i],variable,column.directions;capacity_jvp,capacity_row_jvp)
+                        end
                         if measure=="reserve_factor"
                             u=Float64(rfd_get(responses[i],"utilization",NaN))
-                            u>0||throw(ArgumentError("No finite RF derivative at zero demand; use utilization"))
+                            isfinite(u)&&u>0||throw(ArgumentError("No finite RF derivative at zero or invalid demand; use utilization"))
                             value=-value/u^2
                         end
+                        isfinite(value)||throw(ArgumentError("Nonfinite RF derivative"))
                         block[i-start+1,j]=value
-                    catch failure;reasons["$i:$j"]=sprint(showerror,failure);end
+                    catch failure
+                        failure isa InterruptException&&rethrow()
+                        reasons["$i:$j"]=sprint(showerror,failure)
+                    end
                 end
             end
         end
         complete&=all(isfinite,block)
         retain_matrix&&(J[start:stop,:].=block)
         block_sink===nothing||block_sink(start,stop,block)
-        progress(Dict("phase"=>"rf_derivatives","completed"=>stop,"total"=>M,"adjoint_rhs"=>solves))
+        progress(Dict("phase"=>"rf_derivatives","completed"=>stop,"total"=>M,"adjoint_rhs"=>solves,"coupled_adjoint_rhs"=>coupled_rhs))
     end
     Dict{String,Any}("jacobian"=>J,"measure"=>measure,"rows"=>responses,"variables"=>variables,
         "reasons"=>reasons,"complete"=>complete,"shape"=>[M,N],"retained_matrix"=>retain_matrix,
         "property_mapping_class"=>mapping_classes,
-        "adjoint_rhs"=>solves,"factorizations"=>length(unique(context.signature for context in values(contexts))),
-        "method"=>"analytic_equilibrium_adjoint","perturbed_forward_solves"=>0)
+        "adjoint_rhs"=>solves,"coupled_adjoint_rhs"=>coupled_rhs,
+        "factorizations"=>length(unique(context.signature for context in values(contexts))),
+        "method"=>(coupled_rhs>0 ? "coupled_equilibrium_adjoint" : "analytic_equilibrium_adjoint"),"perturbed_forward_solves"=>0)
 end
 
 """J*v with one tangent RHS per case and exact local explicit chains."""
@@ -311,10 +387,15 @@ function rf_jvp(native,contexts,responses,variables,direction;capacity_jvp=nothi
     (;values=result,reasons,method="analytic_equilibrium_tangent")
 end
 
-"""J^T*w with one weighted adjoint RHS per participating case."""
-function rf_vjp(native,contexts,responses,variables,weights;capacity_jvp=nothing,capacity_row_jvp=nothing,cancelled=()->false)
+"""J^T*w with one weighted adjoint RHS per participating case.
+
+`adjoint_solve(id,context,rhs)` can solve and verify a coupled transpose
+system, returning `nothing` for cases using the ordinary structural tangent.
+"""
+function rf_vjp(native,contexts,responses,variables,weights;capacity_jvp=nothing,capacity_row_jvp=nothing,
+        adjoint_solve=nothing,cancelled=()->false)
     length(responses)==length(weights)||throw(ArgumentError("RF response weights have wrong length"))
-    gradient=zeros(length(variables));solves=0
+    gradient=zeros(length(variables));solves=0;coupled=false
     for id in unique(rf_response_case(row) for row in responses)
         indices=findall(i->rf_response_case(responses[i])==id&&!iszero(weights[i]),eachindex(responses));isempty(indices)&&continue
         context=rf_case_context(contexts,responses[first(indices)])
@@ -342,8 +423,15 @@ function rf_vjp(native,contexts,responses,variables,weights;capacity_jvp=nothing
             push!(get!(features_by_pid,pid,Any[]),(key,partial))
         end
         rhs=sensitivity_reduce_gradient(context.op,physical)
-        lambda=adjoint(context.factor)\rhs;solves+=1
-        norm(transpose(context.A)*lambda-rhs)/max(norm(rhs),eps())<1e-8||error("RF weighted adjoint residual failed")
+        lambda=adjoint_solve===nothing ? nothing : adjoint_solve(id,context,rhs)
+        if lambda===nothing
+            lambda=adjoint(context.factor)\rhs
+            norm(transpose(context.A)*lambda-rhs)/max(norm(rhs),eps())<1e-8||error("RF weighted adjoint residual failed")
+        else
+            size(lambda)==size(rhs)&&all(isfinite,lambda)||error("Invalid coupled RF adjoint for case $id")
+            coupled=true
+        end
+        solves+=1
         for (j,variable) in enumerate(variables)
             cancelled()&&throw(InterruptException());column=rf_residual_design_column(native,context,variable;cancelled)
             explicit=0.
@@ -356,7 +444,7 @@ function rf_vjp(native,contexts,responses,variables,weights;capacity_jvp=nothing
             gradient[j]+=explicit-dot(lambda,column.residual)
         end
     end
-    (;values=gradient,adjoint_rhs=solves,method="analytic_equilibrium_weighted_adjoint")
+    (;values=gradient,adjoint_rhs=solves,method=coupled ? "coupled_equilibrium_weighted_adjoint" : "analytic_equilibrium_weighted_adjoint")
 end
 
 """Response derivative along a design direction, including a clustered pencil.

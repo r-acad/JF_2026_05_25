@@ -7,6 +7,7 @@ include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_recovery.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_adjoint.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_conservative_buckling.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_optimization.jl"))
+include(joinpath(REPO,"APPS","JFEM-Boxer","src","aeroelastic_equilibrium.jl"))
 include(joinpath(REPO,"APPS","JFEM-Boxer","src","rf_sensitivity.jl"))
 
 @testset "Conservative KS and derivative weights" begin
@@ -31,7 +32,8 @@ end
 
 @testset "Sizing RF target, adjoint screening and full verification" begin
     settings=rf_optimization_options(Dict(),String[])
-    @test settings==Dict("minimum_rf"=>1.,"active_percentile"=>10.,"all_rf_constraints"=>true)
+    @test settings==Dict("optimizer"=>"al","minimum_rf"=>1.,"active_percentile"=>10.,"all_rf_constraints"=>true,
+        "aero_strategy"=>"A","aero_batch_size"=>5,"aero_max_iterations"=>30,"aero_tolerance"=>1e-4)
     @test !rf_optimization_options(Dict(),["plate"])["all_rf_constraints"]
     @test_throws ArgumentError rf_optimization_options(Dict("all_rf_constraints"=>false),String[])
     for bad in (0,-1,true,"10",Inf,NaN,nothing)
@@ -465,6 +467,34 @@ end
     @test unchanged["utilizations"]==[.2]&&unchanged["maximum_utilization"]==.2
     @test_throws ArgumentError rf_finalize_optimization_constraints!(deepcopy(search),RFOptimizationConstraintPolicy(),
         [Dict("response_id"=>"another","utilization"=>.2)])
+end
+
+@testset "Aeroelastic batch scheduling counts only accepted designs" begin
+    updates=Any[]
+    trials=Ref(0)
+    function evaluate(x;need_gradient=true)
+        if !need_gradient
+            trials[]+=1
+            trials[]==1&&throw(ArgumentError("simulated invalid trial"))
+        end
+        Dict{String,Any}("mass"=>x[1],"mass_gradient"=>[1.],
+            "utilizations"=>[.4],"jacobian"=>zeros(1,1),"complete"=>true)
+    end
+    refresh=(i,n,why)->push!(updates,(i,n,why))
+    result=rf_optimize(evaluate,[2.];lower=[.5],upper=[3.],max_iterations=3,move_limit=.1,
+        load_batch_size=2,refresh_loads=refresh)
+    @test trials[]==4
+    @test updates==[(2,2,"batch"),(3,1,"iteration_limit")]
+    @test [r["accepted_steps_since_aero_update"] for r in result["history"]]==[0,1,0]
+    @test !result["converged"]
+    empty!(updates)
+    # A batch cannot report stationarity at the lower bound without refreshing.
+    result=rf_optimize(evaluate,[2.];lower=[1.8],upper=[3.],max_iterations=4,move_limit=.1,
+        load_batch_size=5,refresh_loads=refresh)
+    @test updates==[(1,1,"stationarity")]
+    @test result["converged"]
+    @test result["design"]≈[1.8]
+    @test_throws ArgumentError rf_optimize(evaluate,[2.];lower=[.5],upper=[3.],load_batch_size=1)
 end
 
 end # RFSizingOptimizerTests

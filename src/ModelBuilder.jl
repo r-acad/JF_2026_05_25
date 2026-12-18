@@ -922,8 +922,6 @@ function build_model(cards, cc)
         "MATs"        => mats,
         "MATT1s"      => haskey(cards,"MATT1") ? ReferenceParser.extract_matt1(cards["MATT1"]) : Dict{String,Dict{String,Any}}(),
         "TABLEM1s"    => haskey(cards,"TABLEM1") ? ReferenceParser.extract_tablem1(cards["TABLEM1"]) : Dict{String,Dict{String,Any}}(),
-        "FORCEs"      => haskey(cards,"FORCE")  ? ReferenceParser.extract_loads(cards["FORCE"]) : [],
-        "MOMENTs"     => haskey(cards,"MOMENT") ? ReferenceParser.extract_moments(cards["MOMENT"]) : [],
         "FORCE1s" => haskey(cards,"FORCE1") ? ReferenceParser.extract_unsupported_directional_loads(cards["FORCE1"],"FORCE1") : [],
         "FORCE2s" => haskey(cards,"FORCE2") ? ReferenceParser.extract_unsupported_directional_loads(cards["FORCE2"],"FORCE2") : [],
         "MOMENT1s" => haskey(cards,"MOMENT1") ? ReferenceParser.extract_unsupported_directional_loads(cards["MOMENT1"],"MOMENT1") : [],
@@ -975,6 +973,14 @@ function build_model(cards, cc)
             end
         end
     end
+
+    # Reference decks retain the single-precision input convention. Internal
+    # sensitivity decks need continuous loads down to the requested tolerance.
+    precision=get(model,"PARAM_JFLOAD64",0)
+    precision in (0,1)||throw(ArgumentError("PARAM,JFLOAD64 must be 0 or 1"))
+    full_precision=precision==1
+    model["FORCEs"]=ReferenceParser.extract_loads(get(cards,"FORCE",Any[]);full_precision)
+    model["MOMENTs"]=ReferenceParser.extract_moments(get(cards,"MOMENT",Any[]);full_precision)
 
     opt = _build_optimization_definition(model, cc)
     if !isnothing(opt)
